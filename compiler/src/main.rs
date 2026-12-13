@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use delight::driver::{self, Flavor};
+use delight::driver;
 
 const USAGE: &str = "\
 usage:
@@ -11,8 +11,9 @@ usage:
   delight run   <file.dl> [--release] [-- <app args>]
                                             app args: --tap <button>, --snapshot, --html, --stats
   delight test  <file.dl>                    run the file's `test` blocks
-  delight staticlib <file.dl> -o <lib.a> [--target <rust triple>] [--release]
-                                            a C library for native hosts (ffi/include/delight.h)";
+  delight staticlib <file.dl>... -o <lib.a> [--target <rust triple>] [--release]
+                                            one C library for native hosts holding every app
+                                            (ffi/include/delight.h, docs/protocol.md)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -31,7 +32,7 @@ fn run(args: &[String]) -> Result<(), String> {
         Some(i) => (&rest[..i], &rest[i + 1..]),
         None => (rest, &[][..]),
     };
-    let mut file = None;
+    let mut files = Vec::new();
     let mut out = None;
     let mut release = false;
     let mut target = None;
@@ -41,23 +42,36 @@ fn run(args: &[String]) -> Result<(), String> {
             "--release" => release = true,
             "-o" => out = Some(PathBuf::from(it.next().ok_or(USAGE)?)),
             "--target" => target = Some(it.next().ok_or(USAGE)?.clone()),
-            _ if file.is_none() && !arg.starts_with('-') => file = Some(PathBuf::from(arg)),
+            _ if !arg.starts_with('-') => files.push(PathBuf::from(arg)),
             _ => return Err(USAGE.into()),
         }
     }
-    let file = file.ok_or(USAGE)?;
+    if command == "staticlib" {
+        let out = out.ok_or(USAGE)?;
+        if files.is_empty() {
+            return Err(USAGE.into());
+        }
+        let project = driver::write_library(&files)?;
+        let lib = driver::build_staticlib(&project, target.as_deref(), release)?;
+        std::fs::copy(&lib, &out).map_err(|e| format!("{}: {e}", out.display()))?;
+        println!("built {}", out.display());
+        return Ok(());
+    }
+    let [file] = files.as_slice() else {
+        return Err(USAGE.into());
+    };
     match command.as_str() {
         "check" => {
-            let compiled = driver::read_and_compile(&file)?;
+            let compiled = driver::read_and_compile(file)?;
             println!("{}: ok ({})", file.display(), compiled.app_name);
             Ok(())
         }
         "emit" => {
-            print!("{}", driver::read_and_compile(&file)?.rust);
+            print!("{}", driver::read_and_compile(file)?.rust);
             Ok(())
         }
         "build" => {
-            let project = driver::write_project(&file, Flavor::Bin)?;
+            let project = driver::write_project(file)?;
             let binary = driver::build(&project, release)?;
             let out = out.unwrap_or_else(|| {
                 Path::new(&file.file_stem().unwrap_or_default())
@@ -68,7 +82,7 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         "run" => {
-            let project = driver::write_project(&file, Flavor::Bin)?;
+            let project = driver::write_project(file)?;
             let binary = driver::build(&project, release)?;
             let mut cmd = Command::new(binary);
             cmd.args(app_args);
@@ -80,16 +94,8 @@ fn run(args: &[String]) -> Result<(), String> {
             }
         }
         "test" => {
-            let project = driver::write_project(&file, Flavor::Bin)?;
+            let project = driver::write_project(file)?;
             driver::status(driver::cargo(&project, &["test"]))
-        }
-        "staticlib" => {
-            let out = out.ok_or(USAGE)?;
-            let project = driver::write_project(&file, Flavor::Staticlib)?;
-            let lib = driver::build_staticlib(&project, target.as_deref(), release)?;
-            std::fs::copy(&lib, &out).map_err(|e| format!("{}: {e}", out.display()))?;
-            println!("built {}", out.display());
-            Ok(())
         }
         _ => Err(USAGE.into()),
     }

@@ -71,3 +71,25 @@ fn a_host_reads_ops_and_taps() {
     assert!(!delight_ffi::tap(handle, 1));
     assert_eq!(delight_ffi::ops_len(handle), 0);
 }
+
+#[test]
+fn events_arrive_as_json_and_apps_open_by_name() {
+    let apps: &[delight_ffi::Entry] = &[("One", delight_ffi::session::<One>)];
+    assert_eq!(delight_ffi::open_named(b"Two", apps), 0);
+    let handle = delight_ffi::open_named(b"One", apps);
+    assert_ne!(handle, 0);
+    delight_ffi::ops_len(handle);
+    let mut buf = vec![0u8; delight_ffi::ops_len(handle)];
+    delight_ffi::ops_copy(handle, &mut buf);
+
+    assert!(delight_ffi::event(handle, br#"{"event":"tap","node":1}"#));
+    assert!(!delight_ffi::event(handle, br#"{"event":"tap","node":99}"#));
+    assert!(!delight_ffi::event(handle, b"not json"));
+    let mut buf = vec![0u8; delight_ffi::ops_len(handle)];
+    delight_ffi::ops_copy(handle, &mut buf);
+    assert_eq!(
+        String::from_utf8(buf).unwrap(),
+        "{\"op\":\"set\",\"node\":1,\"prop\":\"content\",\"value\":\"1\"}\n"
+    );
+    delight_ffi::close(handle);
+}

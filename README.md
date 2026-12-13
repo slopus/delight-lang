@@ -43,7 +43,7 @@ cargo run -- test  examples/counter.dl     # the file's `test` blocks
 cargo run -- run   examples/counter.dl     # an interactive terminal window
 cargo run -- run   examples/counter.dl -- --tap + --snapshot   # or --html, --ops, --stats
 cargo run -- emit  examples/counter.dl     # the generated Rust
-cargo run -- staticlib examples/counter.dl --target aarch64-apple-ios-sim -o libdelight_app.a
+cargo run -- staticlib examples/*.dl --target aarch64-apple-ios-sim -o libdelight_app.a   # every app in one library
 ```
 
 On a Mac, the counter as an iOS app (see [iOS](#ios)):
@@ -117,10 +117,12 @@ tests.
 - **Native hosts apply ops.** The runtime never draws on a device. It emits
   batches of ops (`create`, `set`, `children`, `remove`; see
   [runtime/src/ops.rs](runtime/src/ops.rs)), and a host applies each batch in
-  one transaction. On iOS the host maps them onto UltraView nodes, which lay
+  one transaction, and sends back events (taps, text edits, submits, moves).
+  [docs/protocol.md](docs/protocol.md) is the reference a host follows. On iOS the host maps them onto UltraView nodes, which lay
   out, measure text and draw off the main thread. `delight staticlib` builds
-  an app as a C library with the interface in
-  [ffi/include/delight.h](ffi/include/delight.h).
+  one or more apps as one C library with the interface in
+  [ffi/include/delight.h](ffi/include/delight.h); `delight_open_app` picks
+  an app by name.
 - **Terminal and HTML** renderers are built in, for tests, snapshots and quick
   previews.
 

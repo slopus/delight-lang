@@ -1,4 +1,4 @@
-use crate::{App, Kind, Op, Prop, Source, Template, Value};
+use crate::{App, Event, Kind, Op, Prop, Source, Template, Value};
 
 /// A mounted element: its node id, resolved properties and children.
 pub struct LiveElement<S> {
@@ -125,6 +125,15 @@ impl<A: App> Ui<A> {
                 true
             }
             None => false,
+        }
+    }
+
+    /// Handles one event from a host. Returns false when its node is gone or the
+    /// event doesn't fit it.
+    pub fn event(&mut self, event: &Event) -> bool {
+        match event {
+            Event::Tap { node } => self.tap_node(*node),
+            Event::Text { .. } | Event::Submit { .. } | Event::Move { .. } => false,
         }
     }
 

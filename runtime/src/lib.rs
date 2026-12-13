@@ -7,12 +7,14 @@
 
 #![forbid(unsafe_code)]
 
+mod event;
 mod html;
 mod layout;
 mod ops;
 mod term;
 mod ui;
 
+pub use event::Event;
 pub use html::render_html;
 pub use layout::{Canvas, render_text};
 pub use ops::{Op, encode_ops};

@@ -1,9 +1,9 @@
-//! The C interface a native host links: open an app, tap its buttons, and read the
-//! ops to apply, as JSON lines (see `delight_runtime::Op`). `include/delight.h`
-//! declares it.
+//! The C interface a native host links: open an app, send it events, and read the
+//! ops to apply, as JSON lines (see `delight_runtime::Op` and docs/protocol.md).
+//! `include/delight.h` declares it. One library can hold several apps.
 //!
-//! This is the only crate where `unsafe` appears, for copying ops into the host's
-//! buffer. Sessions live in a table behind a mutex and are named by handles, so no
+//! This is the only crate where `unsafe` appears, for reading the host's bytes and
+//! copying ops into its buffer. Sessions live in a table behind a mutex and are named by handles, so no
 //! pointer to Rust memory ever crosses the boundary.
 
 #![deny(unsafe_code)]
@@ -11,11 +11,12 @@
 use std::sync::Mutex;
 
 pub use delight_runtime;
-use delight_runtime::{App, Op, Ui, encode_ops};
+use delight_runtime::{App, Event, Op, Ui, encode_ops};
 
 pub trait Session: Send {
     fn take_ops(&mut self) -> Vec<Op>;
     fn tap_node(&mut self, node: u32) -> bool;
+    fn event(&mut self, event: &Event) -> bool;
 }
 
 impl<A: App> Session for Ui<A>
@@ -28,6 +29,29 @@ where
 
     fn tap_node(&mut self, node: u32) -> bool {
         Ui::tap_node(self, node)
+    }
+
+    fn event(&mut self, event: &Event) -> bool {
+        Ui::event(self, event)
+    }
+}
+
+/// A new session of one app, for the table [`open_named`] picks from.
+pub fn session<A: App + 'static>() -> Box<dyn Session>
+where
+    A::State: Send,
+{
+    Box::new(Ui::<A>::new())
+}
+
+/// One linked app: its name and how to start it.
+pub type Entry = (&'static str, fn() -> Box<dyn Session>);
+
+/// Starts the app called `name`, or returns 0 when none is.
+pub fn open_named(name: &[u8], apps: &[Entry]) -> u64 {
+    match apps.iter().find(|(n, _)| n.as_bytes() == name) {
+        Some((_, start)) => open(start()),
+        None => 0,
     }
 }
 
@@ -70,6 +94,15 @@ pub fn tap(handle: u64, node: u32) -> bool {
     with_slot(handle, |slot| slot.session.tap_node(node)).unwrap_or(false)
 }
 
+/// Handles one JSON event (docs/protocol.md). False when it doesn't parse, or
+/// its node is gone or doesn't take it.
+pub fn event(handle: u64, json: &[u8]) -> bool {
+    let Some(event) = std::str::from_utf8(json).ok().and_then(Event::parse) else {
+        return false;
+    };
+    with_slot(handle, |slot| slot.session.event(&event)).unwrap_or(false)
+}
+
 /// Encodes the ops made since the last call and returns how many bytes are waiting.
 pub fn ops_len(handle: u64) -> usize {
     with_slot(handle, |slot| {
@@ -107,13 +140,36 @@ pub unsafe fn ops_copy_raw(handle: u64, buf: *mut u8, cap: usize) -> usize {
     ops_copy(handle, out)
 }
 
+/// # Safety
+/// `ptr` must be valid for reads of `len` bytes for the call, or null.
+#[allow(unsafe_code)]
+pub unsafe fn bytes_raw<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
+    if ptr.is_null() || len == 0 {
+        return &[];
+    }
+    // SAFETY: the caller promises `ptr` is valid for `len` bytes, and the slice
+    // does not outlive the C call it was made in.
+    unsafe { std::slice::from_raw_parts(ptr, len) }
+}
+
 /// Exports the C functions in `include/delight.h` for one app.
 #[macro_export]
 macro_rules! export {
-    ($app:ty) => {
+    ($first:ty $(, $app:ty)* $(,)?) => {
         #[unsafe(no_mangle)]
         pub extern "C" fn delight_open() -> u64 {
-            $crate::open(Box::new($crate::delight_runtime::Ui::<$app>::new()))
+            $crate::open($crate::session::<$first>())
+        }
+
+        /// # Safety
+        /// `name` must be valid for reads of `len` bytes.
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn delight_open_app(name: *const u8, len: usize) -> u64 {
+            let apps: &[$crate::Entry] = &[
+                (<$first as $crate::delight_runtime::App>::NAME, $crate::session::<$first>),
+                $((<$app as $crate::delight_runtime::App>::NAME, $crate::session::<$app>),)*
+            ];
+            $crate::open_named(unsafe { $crate::bytes_raw(name, len) }, apps)
         }
 
         #[unsafe(no_mangle)]
@@ -124,6 +180,13 @@ macro_rules! export {
         #[unsafe(no_mangle)]
         pub extern "C" fn delight_tap(handle: u64, node: u32) -> bool {
             $crate::tap(handle, node)
+        }
+
+        /// # Safety
+        /// `json` must be valid for reads of `len` bytes.
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn delight_event(handle: u64, json: *const u8, len: usize) -> bool {
+            $crate::event(handle, unsafe { $crate::bytes_raw(json, len) })
         }
 
         #[unsafe(no_mangle)]
