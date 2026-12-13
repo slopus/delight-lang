@@ -52,10 +52,13 @@ created before it is set or placed.
 - `create`: a new node of a kind. `tappable` says whether a tap on it should
   be sent as a `tap` event.
 - `set`: one property's new value (a JSON string, number or bool).
-- `children`: the complete, ordered child list of a node. Children are always
-  nodes created earlier; a node is in at most one child list.
+- `children`: the complete, ordered child list of a node. Children are
+  nodes created earlier, except the rows of a windowed `list` (below), which
+  may be ids that have no node yet; a node is in at most one child list.
 - `remove`: the node and everything under it are gone. A removed node no
-  longer appears in any later `children`.
+  longer appears in any later `children`, except a row of a windowed `list`
+  that was dropped from its window (below). `remove` is only ever sent for a
+  node that was created.
 
 ### Kinds
 
@@ -111,11 +114,48 @@ A reorder in the app (sorting, moving an item) sends exactly one `children` op
 for the list and nothing else: no row is re-created and no row property is
 sent. Rows whose content changed get `set` ops for those properties only.
 
-The core sends every row of a list, and the host creates views only for the
-rows near the viewport. For the 10,000-post feed (examples/feed.dl, release
-build) opening is 210,023 ops and 12.6 MB; a sort is one 58 KB `children` op
-(plus the caption the app changes);
-a like is one 61-byte `set`.
+### Windowed lists
+
+A `list` whose rows come from one `for` with one element per item (every
+reorderable list, and the feed's) is **windowed**: its `children` always hold
+every row's id, in order, so the host knows the count, each row's identity and
+every move, but the core makes the content of a row (its `create`, its `set`s
+and everything under it) only while the row is in the list's **window**.
+
+- The window is a range of row indices, `from` up to but not including `to`.
+  It starts as the first 30 rows; the host moves it with a `window` event
+  (below), usually to the rows on screen plus about a screen either side.
+- **Filled and unfilled rows.** After applying a batch, a host looks at each id
+  in a windowed list's `children`: if it has a node for that id, the row is
+  filled; if it has none (never created, or `remove`d while its id stayed in
+  the list), the row is **unfilled**, a placeholder of estimated height with
+  nothing in it. A host decides this per batch, after all of its ops.
+- **Filling.** When a row enters the window the core sends its `create`
+  (with the row id already in `children`), its `set`s and its subtree, all
+  showing the row's current state. No `children` op for the list comes with
+  it unless the order changed too. A row that is filled again after a drop is
+  created again with the same row id; the nodes under it get new ids.
+- **Dropping.** The core keeps the rows within one window's length either side
+  of the window (`from - n` to `to + n`, where `n = to - from`) and drops the
+  filled rows beyond that: each gets a `remove`, and its id **stays** in the
+  list's `children`. A drop is not a removal: the host shows nothing leaving,
+  keeps the row's last measured height as its estimate, and the row becomes
+  unfilled.
+- **Removal.** A row whose item is gone leaves the list's `children` (the next
+  `children` op of the list doesn't have its id). Only that is a removal, which
+  the host animates. A filled row also gets a `remove`; an unfilled one gets
+  none, since it was never created.
+- **Changes.** The window stays at the same indices when the list changes. A
+  sort or move is still one `children` op, plus the filling of rows that are
+  now in the window and were not before, plus drops of filled rows that moved
+  far from it, in the same batch. A change to an unfilled row's item costs
+  nothing (no evaluation, no op); when it enters the window it shows the
+  change. A change to a filled row sends `set`s for what changed, as before.
+
+Other lists, and rows of a `for` outside a `list`, are always fully sent.
+
+Before windowing, opening the 10,000-post feed (examples/feed.dl) sent
+210,023 ops and 12.6 MB.
 
 ### Animation
 
@@ -146,6 +186,7 @@ extra keys are ignored.
 {"event":"text","node":9,"value":"Buy oat milk"}
 {"event":"submit","node":9}
 {"event":"move","node":5,"from":3,"to":0}
+{"event":"window","node":5,"from":40,"to":90}
 ```
 
 - `tap`: the node was tapped. The same as `delight_tap(handle, 7)`.
@@ -160,6 +201,12 @@ extra keys are ignored.
 - `move`: a drag in a `reorderable` list was dropped. `from` and `to` are
   indices in the list's current children: the row at `from` is taken out and
   inserted so that it ends up at index `to`.
+- `window`: the rows of a windowed `list` the host wants filled, `from` up to
+  but not including `to` (row indices, clamped to the list's length; `from`
+  must not be greater than `to`). The core answers with the rows entering the
+  window and drops the ones far outside it, as described in
+  [Windowed lists](#windowed-lists). A host that never sends one sees the
+  first 30 rows filled. For a list that isn't windowed it changes nothing.
 
 ### Dragging
 
