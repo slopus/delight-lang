@@ -35,3 +35,10 @@ what Delight is meant to be.
 ## First renderer
 
 9. The first renderer is iOS: a bootstrap iOS app generated with XcodeGen and buildable with [xtool](https://xtool.sh/documentation/xtool/), built on a Mac mini other than Kirills-Mini.
+
+## Apps and animation
+
+10. A todo app: drag to reorder, a single tap edits a todo in place, and an image as the background.
+11. A highly efficient feed with reordering animations.
+12. Animations run efficiently in the renderer process (Core Animation's render server on iOS, compositor animations in CSS on the web), yet stay interactive and can be mixed with gestures and with each other. See [docs/animation.md](docs/animation.md).
+13. Animations are always continuous: an interrupted, retargeted or grabbed animation never jumps in position and never loses its velocity.
