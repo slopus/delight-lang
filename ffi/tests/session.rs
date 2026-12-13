@@ -1,0 +1,73 @@
+use delight_runtime::{App, Element, Kind, Prop, Source, Template, Ui, Value};
+
+#[derive(Clone, Debug, PartialEq)]
+struct State {
+    count: i64,
+}
+
+struct One;
+
+impl App for One {
+    type State = State;
+    const NAME: &'static str = "One";
+
+    fn init() -> State {
+        State { count: 0 }
+    }
+
+    fn changed(old: &State, new: &State) -> u64 {
+        (old.count != new.count) as u64
+    }
+
+    fn view() -> Vec<Template<State>> {
+        vec![Template::Element(Element {
+            kind: Kind::Button,
+            id: None,
+            props: vec![(
+                Prop::Content,
+                Source::Dyn {
+                    mask: 1,
+                    eval: |s| Value::Str(format!("{}", s.count)),
+                },
+            )],
+            action: Some(|s| s.count += 1),
+            children: vec![],
+        })]
+    }
+}
+
+#[test]
+fn a_host_reads_ops_and_taps() {
+    let handle = delight_ffi::open(Box::new(Ui::<One>::new()));
+    assert_ne!(handle, 0);
+    let len = delight_ffi::ops_len(handle);
+    let mut short = vec![0u8; len - 1];
+    assert_eq!(
+        delight_ffi::ops_copy(handle, &mut short),
+        0,
+        "a short buffer copies nothing"
+    );
+    let mut buf = vec![0u8; delight_ffi::ops_len(handle)];
+    assert_eq!(
+        delight_ffi::ops_copy(handle, &mut buf),
+        len,
+        "nothing was lost"
+    );
+    assert!(
+        String::from_utf8(buf)
+            .unwrap()
+            .contains("\"kind\":\"button\"")
+    );
+
+    assert!(delight_ffi::tap(handle, 1));
+    let mut buf = vec![0u8; delight_ffi::ops_len(handle)];
+    delight_ffi::ops_copy(handle, &mut buf);
+    assert_eq!(
+        String::from_utf8(buf).unwrap(),
+        "{\"op\":\"set\",\"node\":1,\"prop\":\"content\",\"value\":\"1\"}\n"
+    );
+
+    delight_ffi::close(handle);
+    assert!(!delight_ffi::tap(handle, 1));
+    assert_eq!(delight_ffi::ops_len(handle), 0);
+}

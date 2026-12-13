@@ -1,0 +1,12 @@
+[package]
+name = "delight"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "delight"
+path = "src/main.rs"
+
+[dependencies]
