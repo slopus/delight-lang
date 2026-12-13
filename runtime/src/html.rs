@@ -7,6 +7,9 @@ use crate::{Kind, Prop, Value};
 const PAGE_STYLE: &str = "body{margin:0;padding:24px;font:15px/1.4 -apple-system,system-ui,sans-serif;\
 color:#1d1d1f;background:#fff}.v{display:flex;flex-direction:column;align-items:flex-start}\
 .h{display:flex;flex-direction:row;align-items:center}.s{flex:1}\
+.z{display:grid}.z>*{grid-area:1/1}.l{display:flex;flex-direction:column;overflow-y:auto}\
+.i{display:flex;align-items:center;justify-content:center;min-height:48px;background:rgba(127,127,127,.15);color:#86868b}\
+input{font:inherit;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:4px 6px}\
 button{font:inherit;color:#0a64ff;background:none;border:0;padding:0;cursor:pointer}\
 @media(prefers-color-scheme:dark){body{color:#f5f5f7;background:#111}button{background:#1c2a44;color:#6aa3ff}}";
 
@@ -74,6 +77,17 @@ fn element<S>(e: &LiveElement<S>, out: &mut String) {
     if let Some(v) = token(Prop::Background) {
         css += &format!("background:{};", color(&v));
     }
+    if let Some(Value::Float(x)) = e.prop(Prop::Opacity) {
+        css += &format!("opacity:{x};");
+    }
+    let (dx, dy, scale) = (
+        e.prop(Prop::OffsetX).map_or(0.0, float),
+        e.prop(Prop::OffsetY).map_or(0.0, float),
+        e.prop(Prop::Scale).map_or(1.0, float),
+    );
+    if dx != 0.0 || dy != 0.0 || scale != 1.0 {
+        css += &format!("transform:translate({dx}px,{dy}px) scale({scale});");
+    }
     if let Some(v) = e.prop(Prop::Font) {
         css += match v.as_str().as_str() {
             "title" => "font-size:28px;font-weight:700;",
@@ -90,19 +104,50 @@ fn element<S>(e: &LiveElement<S>, out: &mut String) {
     } else {
         format!(" style=\"{css}\"")
     };
-    let content = || escape(&e.prop(Prop::Content).map(Value::as_str).unwrap_or_default());
+    let text = |p| escape(&e.prop(p).map(Value::as_str).unwrap_or_default());
     match e.kind {
-        Kind::Text => *out += &format!("<span{id}{style}>{}</span>\n", content()),
-        Kind::Button => *out += &format!("<button{id}{style}>{}</button>\n", content()),
+        Kind::Text => *out += &format!("<span{id}{style}>{}</span>\n", text(Prop::Content)),
+        Kind::Button => *out += &format!("<button{id}{style}>{}</button>\n", text(Prop::Content)),
         Kind::Spacer => *out += "<div class=\"s\"></div>\n",
-        Kind::Column | Kind::Row => {
-            let class = if e.kind == Kind::Column { "v" } else { "h" };
+        Kind::Image => {
+            *out += &format!(
+                "<div class=\"i\"{id}{style} data-source=\"{0}\" data-fit=\"{1}\">{0}</div>\n",
+                text(Prop::Source),
+                text(Prop::Fit)
+            )
+        }
+        Kind::Field => {
+            let autofocus = if e.prop(Prop::Editing) == Some(&Value::Bool(true)) {
+                " autofocus"
+            } else {
+                ""
+            };
+            *out += &format!(
+                "<input{id}{style} value=\"{}\" placeholder=\"{}\"{autofocus}>\n",
+                text(Prop::Value),
+                text(Prop::Placeholder)
+            )
+        }
+        Kind::Column | Kind::Row | Kind::Stack | Kind::List => {
+            let class = match e.kind {
+                Kind::Column => "v",
+                Kind::Row => "h",
+                Kind::Stack => "z",
+                _ => "l",
+            };
             *out += &format!("<div class=\"{class}\"{id}{style}>\n");
             for kid in flatten(&e.children) {
                 element(kid, out);
             }
             *out += "</div>\n";
         }
+    }
+}
+
+fn float(v: &Value) -> f64 {
+    match v {
+        Value::Float(x) => *x,
+        other => other.as_int() as f64,
     }
 }
 

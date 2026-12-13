@@ -34,9 +34,9 @@ pub struct Token {
     pub pos: Pos,
 }
 
-const SYMBOLS: [&str; 26] = [
-    "->", "&&", "||", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "(", ")", ",", ":", "=", "+",
-    "-", "*", "/", "%", "<", ">", "!", ";", "?",
+const SYMBOLS: [&str; 29] = [
+    "->", "&&", "||", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "(", ")", "[", "]", ",", ":",
+    "=", "+", "-", "*", "/", "%", "<", ">", "!", ";", "?", ".",
 ];
 
 /// Lexes a whole file: a line that starts deeper than the one before opens a block.
@@ -178,8 +178,8 @@ impl Lexer {
                     self.bump();
                 }
                 match *sym {
-                    "(" => parens += 1,
-                    ")" => parens = parens.saturating_sub(1),
+                    "(" | "[" => parens += 1,
+                    ")" | "]" => parens = parens.saturating_sub(1),
                     _ => {}
                 }
                 Tok::Sym(sym)

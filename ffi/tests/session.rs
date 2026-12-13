@@ -21,17 +21,18 @@ impl App for One {
 
     fn view() -> Vec<Template<State>> {
         vec![Template::Element(Element {
-            kind: Kind::Button,
-            id: None,
-            props: vec![(
-                Prop::Content,
-                Source::Dyn {
-                    mask: 1,
-                    eval: |s| Value::Str(format!("{}", s.count)),
-                },
-            )],
-            action: Some(|s| s.count += 1),
-            children: vec![],
+            action: Some(|s, _| s.count += 1),
+            ..Element::new(
+                Kind::Button,
+                vec![(
+                    Prop::Content,
+                    Source::Dyn {
+                        mask: 1,
+                        eval: |s, _| Value::Str(format!("{}", s.count)),
+                    },
+                )],
+                vec![],
+            )
         })]
     }
 }

@@ -111,6 +111,12 @@ A reorder in the app (sorting, moving an item) sends exactly one `children` op
 for the list and nothing else: no row is re-created and no row property is
 sent. Rows whose content changed get `set` ops for those properties only.
 
+The core sends every row of a list, and the host creates views only for the
+rows near the viewport. For the 10,000-post feed (examples/feed.dl, release
+build) opening is 210,023 ops and 12.6 MB; a sort is one 58 KB `children` op
+(plus the caption the app changes);
+a like is one 61-byte `set`.
+
 ### Animation
 
 See [animation.md](animation.md). `animate` chooses how a node's frame and its
@@ -159,10 +165,10 @@ extra keys are ignored.
 
 During a drag the host moves the rows itself on the main lane (the dragged row
 follows the finger; others make room with springs) and sends nothing. On drop
-it sends one `move`. The core then sends the list's `children` in the new
-order, which the host already shows: an order it already shows is nothing to
-animate. If the app refuses the move, the order it sends puts the row back,
-and the host animates it there.
+it sends one `move`. The core always answers a `move` with the list's
+`children`, in the order the app now has: usually the order the host already
+shows, which is nothing to animate. If the app refused the move, that order
+puts the row back, and the host animates it there.
 
 ### Field focus
 

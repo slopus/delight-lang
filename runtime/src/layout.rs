@@ -153,6 +153,11 @@ pub(crate) fn flatten<S>(lives: &[Live<S>]) -> Vec<&LiveElement<S>> {
         match live {
             Live::Element(e) => out.push(e),
             Live::If { children, .. } => out.extend(flatten(children)),
+            Live::For { rows, .. } => {
+                for row in rows {
+                    out.extend(flatten(&row.children));
+                }
+            }
         }
     }
     out
@@ -190,6 +195,32 @@ fn label<S>(e: &LiveElement<S>) -> String {
     format!("[ {} ]", content(e))
 }
 
+fn text_of<S>(e: &LiveElement<S>, prop: Prop) -> String {
+    e.prop(prop).map(Value::as_str).unwrap_or_default()
+}
+
+/// A field as `[ text_ ]`, or its placeholder when empty; a caret while editing.
+fn field_label<S>(e: &LiveElement<S>) -> (String, bool) {
+    let value = text_of(e, Prop::Value);
+    let caret = if e.prop(Prop::Editing) == Some(&Value::Bool(true)) {
+        "_"
+    } else {
+        ""
+    };
+    if value.is_empty() {
+        (
+            format!("[ {}{caret} ]", text_of(e, Prop::Placeholder)),
+            true,
+        )
+    } else {
+        (format!("[ {value}{caret} ]"), false)
+    }
+}
+
+fn image_label<S>(e: &LiveElement<S>) -> String {
+    format!("<image {}>", text_of(e, Prop::Source))
+}
+
 /// The natural (width, height) of an element, padding included.
 fn measure<S>(e: &LiveElement<S>) -> (usize, usize) {
     let (pad_x, pad_y) = padding(e);
@@ -200,11 +231,20 @@ fn measure<S>(e: &LiveElement<S>) -> (usize, usize) {
             (w, text.lines().count().max(1))
         }
         Kind::Button => (label(e).chars().count(), 1),
+        Kind::Field => (field_label(e).0.chars().count(), 1),
+        Kind::Image => (image_label(e).chars().count(), 1),
         Kind::Spacer => (0, 1),
-        Kind::Column | Kind::Row => {
+        Kind::Stack => {
+            let kids: Vec<_> = flatten(&e.children).into_iter().map(measure).collect();
+            (
+                kids.iter().map(|k| k.0).max().unwrap_or(0),
+                kids.iter().map(|k| k.1).max().unwrap_or(0),
+            )
+        }
+        Kind::Column | Kind::Row | Kind::List => {
             let kids: Vec<_> = flatten(&e.children).into_iter().map(measure).collect();
             let gaps = gap(e) * kids.len().saturating_sub(1);
-            if e.kind == Kind::Column {
+            if e.kind != Kind::Row {
                 let w = kids.iter().map(|k| k.0).max().unwrap_or(0);
                 (w, kids.iter().map(|k| k.1).sum::<usize>() + gaps)
             } else {
@@ -257,8 +297,24 @@ fn place<S>(
             };
             canvas.write(ix, iy, &label(e), style);
         }
+        Kind::Field => {
+            let (text, placeholder) = field_label(e);
+            let style = Style {
+                dim: placeholder,
+                ..style
+            };
+            canvas.write(ix, iy, &text, style);
+        }
+        Kind::Image => canvas.write(ix, iy, &image_label(e), Style { dim: true, ..style }),
         Kind::Spacer => {}
-        Kind::Column => {
+        Kind::Stack => {
+            // Back to front, each from the top-left corner: later children
+            // draw over earlier ones.
+            for kid in flatten(&e.children) {
+                place(kid, ix, iy, inner_w, style, canvas);
+            }
+        }
+        Kind::Column | Kind::List => {
             let mut cy = iy;
             for kid in flatten(&e.children) {
                 place(kid, ix, cy, inner_w, style, canvas);

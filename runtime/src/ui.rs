@@ -1,4 +1,10 @@
-use crate::{App, Event, Kind, Op, Prop, Source, Template, Value};
+use std::collections::HashMap;
+
+use crate::list::item_addr;
+use crate::{
+    Action, App, Bind, Event, For, INDEX, ITEM, ItemRef, Kind, Move, Op, Prop, Source, Template,
+    Value,
+};
 
 /// A mounted element: its node id, resolved properties and children.
 pub struct LiveElement<S> {
@@ -6,7 +12,9 @@ pub struct LiveElement<S> {
     pub kind: Kind,
     pub id: Option<&'static str>,
     pub props: Vec<(Prop, Value)>,
-    pub action: Option<fn(&mut S)>,
+    pub action: Option<Action<S>>,
+    pub bind: Option<Bind<S>>,
+    pub on_move: Option<Move<S>>,
     pub children: Vec<Live<S>>,
     /// The state this element and everything under it reads.
     deep: u64,
@@ -15,6 +23,12 @@ pub struct LiveElement<S> {
 impl<S> LiveElement<S> {
     pub fn prop(&self, prop: Prop) -> Option<&Value> {
         self.props.iter().find(|(p, _)| *p == prop).map(|(_, v)| v)
+    }
+
+    /// Whether a host sends taps on it: it has an action that isn't a field's
+    /// submit or a list's move.
+    pub fn tappable(&self) -> bool {
+        self.action.is_some() && !matches!(self.kind, Kind::Field | Kind::List)
     }
 }
 
@@ -25,12 +39,41 @@ pub enum Live<S> {
         children: Vec<Live<S>>,
         deep: u64,
     },
+    For {
+        rows: Vec<Row<S>>,
+        deep: u64,
+    },
+}
+
+/// One item of a `for`: the nodes its body made, and the item they show.
+pub struct Row<S> {
+    key: Option<Key>,
+    item: ItemRef,
+    pub children: Vec<Live<S>>,
+    deep: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Key {
+    Int(i64),
+    Str(String),
+    Other(String),
+}
+
+impl Key {
+    fn of(value: Value) -> Key {
+        match value {
+            Value::Int(n) => Key::Int(n),
+            Value::Str(s) => Key::Str(s),
+            other => Key::Other(other.to_string()),
+        }
+    }
 }
 
 /// Counters that show how much work updates did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
-    /// Dynamic properties and conditions evaluated, mounting included.
+    /// Dynamic properties, conditions and row keys evaluated, mounting included.
     pub evaluations: u64,
     /// Elements created.
     pub mounts: u64,
@@ -56,6 +99,8 @@ struct Cx {
     next_node: u32,
     layout: bool,
     paint: bool,
+    /// The row index of each enclosing `for`.
+    at: Vec<usize>,
 }
 
 impl<A: App> Ui<A> {
@@ -104,28 +149,126 @@ impl<A: App> Ui<A> {
         self.update(dirty);
     }
 
-    /// Taps the button with this id, or else the first button with this label.
+    /// Taps the tappable element with this id, or else the first one showing
+    /// this text.
     pub fn tap(&mut self, target: &str) -> Result<(), String> {
-        let action = find_action(&self.roots, |e| e.id == Some(target))
-            .or_else(|| {
-                find_action(&self.roots, |e| {
-                    e.prop(Prop::Content).is_some_and(|v| v.as_str() == target)
-                })
-            })
-            .ok_or_else(|| format!("no button `{target}`"))?;
-        self.set(action);
+        let (node, _) = self
+            .find_target(target, LiveElement::tappable, Prop::Content)
+            .ok_or_else(|| format!("nothing tappable is `{target}`"))?;
+        self.tap_node(node);
         Ok(())
     }
 
-    /// Taps the button a host shows as `node`. Returns false when it is gone.
-    pub fn tap_node(&mut self, node: u32) -> bool {
-        match find_action(&self.roots, |e| e.node == node) {
-            Some(action) => {
-                self.set(action);
-                true
-            }
-            None => false,
+    /// Types into the field with this id or placeholder: its whole new text.
+    pub fn enter(&mut self, target: &str, text: impl Into<String>) -> Result<(), String> {
+        let node = self.field(target)?;
+        self.text_node(node, text.into());
+        Ok(())
+    }
+
+    /// Presses return in the field with this id or placeholder.
+    pub fn submit(&mut self, target: &str) -> Result<(), String> {
+        let node = self.field(target)?;
+        self.submit_node(node);
+        Ok(())
+    }
+
+    /// Drags a row of the list with this id from one index to another.
+    pub fn move_rows(&mut self, target: &str, from: i64, to: i64) -> Result<(), String> {
+        let (node, _) = self
+            .find_target(target, |e| e.kind == Kind::List, Prop::Content)
+            .ok_or_else(|| format!("no list `{target}`"))?;
+        let (from, to) = (usize::try_from(from), usize::try_from(to));
+        match (from, to) {
+            (Ok(from), Ok(to)) if self.move_node(node, from, to) => Ok(()),
+            _ => Err(format!("list `{target}` can't move those rows")),
         }
+    }
+
+    fn field(&self, target: &str) -> Result<u32, String> {
+        self.find_target(target, |e| e.kind == Kind::Field, Prop::Placeholder)
+            .map(|(node, _)| node)
+            .ok_or_else(|| format!("no field `{target}`"))
+    }
+
+    /// The first element that passes `fits`, by id and else by the text of `by`.
+    fn find_target(
+        &self,
+        target: &str,
+        fits: impl Fn(&LiveElement<A::State>) -> bool,
+        by: Prop,
+    ) -> Option<(u32, Vec<usize>)> {
+        find(&self.roots, &mut |e| fits(e) && e.id == Some(target))
+            .or_else(|| {
+                find(&self.roots, &mut |e| {
+                    fits(e) && e.prop(by).is_some_and(|v| v.as_str() == target)
+                })
+            })
+            .map(|(e, at)| (e.node, at))
+    }
+
+    /// Taps the node a host shows. Returns false when it is gone or not tappable.
+    pub fn tap_node(&mut self, node: u32) -> bool {
+        let Some((action, at)) = find(&self.roots, &mut |e| e.node == node)
+            .and_then(|(e, at)| e.tappable().then_some((e.action?, at)))
+        else {
+            return false;
+        };
+        self.set(|s| action(s, &at));
+        true
+    }
+
+    /// A field's whole new text. The field already shows it, so no `set value`
+    /// goes back unless the app makes it something else.
+    fn text_node(&mut self, node: u32, text: String) -> bool {
+        let Some((bind, at)) =
+            find(&self.roots, &mut |e| e.node == node).and_then(|(e, at)| Some((e.bind?, at)))
+        else {
+            return false;
+        };
+        if let Some(e) = element_mut(&mut self.roots, node)
+            && let Some((_, value)) = e.props.iter_mut().find(|(p, _)| *p == Prop::Value)
+        {
+            *value = Value::Str(text.clone());
+        }
+        self.set(|s| bind(s, &at, text));
+        true
+    }
+
+    fn submit_node(&mut self, node: u32) -> bool {
+        let Some((e, at)) = find(&self.roots, &mut |e| e.node == node) else {
+            return false;
+        };
+        if e.kind != Kind::Field {
+            return false;
+        }
+        if let Some(action) = e.action {
+            self.set(|s| action(s, &at));
+        }
+        true
+    }
+
+    /// A drop in a reorderable list. The list's order always goes back, even
+    /// when the app keeps it, so the host ends up showing what the app has.
+    fn move_node(&mut self, node: u32, from: usize, to: usize) -> bool {
+        let Some((on_move, at, rows)) = find(&self.roots, &mut |e| e.node == node)
+            .and_then(|(e, at)| Some((e.on_move?, at, node_ids(&e.children).len())))
+        else {
+            return false;
+        };
+        if from >= rows || to >= rows {
+            return false;
+        }
+        let before = self.cx.ops.len();
+        self.set(|s| on_move(s, &at, from as i64, to as i64));
+        let sent = self.cx.ops[before..]
+            .iter()
+            .any(|op| matches!(op, Op::Children { node: n, .. } if *n == node));
+        if !sent && let Some((e, _)) = find(&self.roots, &mut |e| e.node == node) {
+            let children = node_ids(&e.children);
+            self.cx.ops.push(Op::Children { node, children });
+        }
+        true
     }
 
     /// Handles one event from a host. Returns false when its node is gone or the
@@ -133,19 +276,23 @@ impl<A: App> Ui<A> {
     pub fn event(&mut self, event: &Event) -> bool {
         match event {
             Event::Tap { node } => self.tap_node(*node),
-            Event::Text { .. } | Event::Submit { .. } | Event::Move { .. } => false,
+            Event::Text { node, value } => self.text_node(*node, value.clone()),
+            Event::Submit { node } => self.submit_node(*node),
+            Event::Move { node, from, to } => self.move_node(*node, *from, *to),
         }
     }
 
-    /// Every button, as (id, label), in tree order.
+    /// What can be tapped, as (id, text), in tree order, each name once.
     pub fn buttons(&self) -> Vec<(Option<&'static str>, String)> {
-        let mut out = Vec::new();
+        let mut out: Vec<(Option<&'static str>, String)> = Vec::new();
         walk(&self.roots, &mut |e| {
-            if e.kind == Kind::Button {
-                out.push((
-                    e.id,
-                    e.prop(Prop::Content).map(Value::as_str).unwrap_or_default(),
-                ));
+            if e.tappable() {
+                let label = e.prop(Prop::Content).map(Value::as_str).unwrap_or_default();
+                if !out.iter().any(|(id, l)| {
+                    (e.id.is_some() && *id == e.id) || (e.id.is_none() && *l == label)
+                }) {
+                    out.push((e.id, label));
+                }
             }
         });
         out
@@ -202,7 +349,7 @@ fn mount<S>(template: &Template<S>, state: &S, cx: &mut Cx) -> Live<S> {
             cx.ops.push(Op::Create {
                 node,
                 kind: e.kind,
-                tappable: e.action.is_some(),
+                tappable: e.action.is_some() && !matches!(e.kind, Kind::Field | Kind::List),
             });
             let mut deep = 0;
             let props: Vec<(Prop, Value)> = e
@@ -213,7 +360,7 @@ fn mount<S>(template: &Template<S>, state: &S, cx: &mut Cx) -> Live<S> {
                     Source::Dyn { mask, eval } => {
                         cx.stats.evaluations += 1;
                         deep |= mask;
-                        (*prop, eval(state))
+                        (*prop, eval(state, &cx.at))
                     }
                 })
                 .collect();
@@ -238,6 +385,8 @@ fn mount<S>(template: &Template<S>, state: &S, cx: &mut Cx) -> Live<S> {
                 id: e.id,
                 props,
                 action: e.action,
+                bind: e.bind,
+                on_move: e.on_move,
                 children,
                 deep,
             })
@@ -249,7 +398,7 @@ fn mount<S>(template: &Template<S>, state: &S, cx: &mut Cx) -> Live<S> {
             otherwise,
         } => {
             cx.stats.evaluations += 1;
-            let branch = cond(state);
+            let branch = cond(state, &cx.at);
             let children = mount_all(if branch { then } else { otherwise }, state, cx);
             let deep = mask | deep_of(&children);
             Live::If {
@@ -258,6 +407,33 @@ fn mount<S>(template: &Template<S>, state: &S, cx: &mut Cx) -> Live<S> {
                 deep,
             }
         }
+        Template::For(f) => {
+            let n = (f.len)(state, &cx.at);
+            let rows: Vec<Row<S>> = (0..n).map(|i| mount_row(f, i, None, state, cx)).collect();
+            let deep = f.mask | rows_deep(&rows);
+            Live::For { rows, deep }
+        }
+    }
+}
+
+/// Mounts the row for item `i`, with its key when it is already known.
+fn mount_row<S>(f: &For<S>, i: usize, key: Option<Key>, state: &S, cx: &mut Cx) -> Row<S> {
+    cx.at.push(i);
+    let item = (f.item)(state, &cx.at);
+    let key = key.or_else(|| {
+        f.key.map(|k| {
+            cx.stats.evaluations += 1;
+            Key::of(k(state, &cx.at))
+        })
+    });
+    let children = mount_all(&f.body, state, cx);
+    cx.at.pop();
+    let deep = deep_of(&children);
+    Row {
+        key,
+        item,
+        children,
+        deep,
     }
 }
 
@@ -265,21 +441,34 @@ fn deep_of<S>(lives: &[Live<S>]) -> u64 {
     lives.iter().fold(0, |acc, live| {
         acc | match live {
             Live::Element(e) => e.deep,
-            Live::If { deep, .. } => *deep,
+            Live::If { deep, .. } | Live::For { deep, .. } => *deep,
         }
     })
 }
 
-/// The node ids of a child list, with conditional blocks spliced in.
+fn rows_deep<S>(rows: &[Row<S>]) -> u64 {
+    rows.iter().fold(0, |acc, row| acc | row.deep)
+}
+
+/// The node ids of a child list, with conditional blocks and rows spliced in.
 fn node_ids<S>(lives: &[Live<S>]) -> Vec<u32> {
     let mut out = Vec::new();
+    push_ids(lives, &mut out);
+    out
+}
+
+fn push_ids<S>(lives: &[Live<S>], out: &mut Vec<u32>) {
     for live in lives {
         match live {
             Live::Element(e) => out.push(e.node),
-            Live::If { children, .. } => out.extend(node_ids(children)),
+            Live::If { children, .. } => push_ids(children, out),
+            Live::For { rows, .. } => {
+                for row in rows {
+                    push_ids(&row.children, out);
+                }
+            }
         }
     }
-    out
 }
 
 /// Updates a child list. Returns whether the list of nodes it shows changed, so
@@ -315,7 +504,7 @@ fn update<S>(
                     && mask & dirty != 0
                 {
                     cx.stats.evaluations += 1;
-                    let next = eval(state);
+                    let next = eval(state, &cx.at);
                     if next != *value {
                         cx.ops.push(Op::Set {
                             node: e.node,
@@ -365,7 +554,7 @@ fn update<S>(
             }
             if mask & dirty != 0 {
                 cx.stats.evaluations += 1;
-                let next = cond(state);
+                let next = cond(state, &cx.at);
                 if next != *branch {
                     for node in node_ids(children) {
                         cx.ops.push(Op::Remove { node });
@@ -382,10 +571,148 @@ fn update<S>(
             *deep = mask | deep_of(children);
             reshaped
         }
+        (Template::For(f), Live::For { rows, deep }) => {
+            if *deep & dirty == 0 {
+                return false;
+            }
+            let reshaped = if f.mask & dirty != 0 {
+                update_rows(f, rows, state, dirty, cx)
+            } else {
+                let mut reshaped = false;
+                for (i, row) in rows.iter_mut().enumerate() {
+                    reshaped |= update_row(f, row, i, state, dirty, cx);
+                }
+                reshaped
+            };
+            *deep = f.mask | rows_deep(rows);
+            reshaped
+        }
         _ => unreachable!("live tree mirrors its templates"),
     }
 }
 
+fn update_row<S>(
+    f: &For<S>,
+    row: &mut Row<S>,
+    i: usize,
+    state: &S,
+    dirty: u64,
+    cx: &mut Cx,
+) -> bool {
+    if row.deep & dirty == 0 {
+        return false;
+    }
+    cx.at.push(i);
+    let reshaped = update_all(&f.body, &mut row.children, state, dirty, cx);
+    cx.at.pop();
+    row.deep = deep_of(&row.children);
+    reshaped
+}
+
+/// The list itself may have changed: match the new items to the old rows, by
+/// identity first and then by key, so an unchanged item keeps its row and its
+/// nodes untouched wherever it moved. Only rows whose item changed are
+/// re-evaluated, and only rows that moved see their index change.
+fn update_rows<S>(f: &For<S>, rows: &mut Vec<Row<S>>, state: &S, dirty: u64, cx: &mut Cx) -> bool {
+    let n = (f.len)(state, &cx.at);
+    let mut old: Vec<Option<Row<S>>> = rows.drain(..).map(Some).collect();
+    let mut by_item: Option<HashMap<usize, usize>> = None;
+    let mut by_key: Option<HashMap<Key, usize>> = None;
+    let mut reshaped = n != old.len();
+    let mut next = Vec::with_capacity(n);
+    for i in 0..n {
+        cx.at.push(i);
+        let same_place = old
+            .get(i)
+            .and_then(Option::as_ref)
+            .is_some_and(|row| (f.is)(state, &cx.at, &row.item));
+        let mut key = None;
+        let found = if same_place {
+            Some((i, false))
+        } else {
+            let item = (f.item)(state, &cx.at);
+            let by_item = by_item.get_or_insert_with(|| {
+                old.iter()
+                    .enumerate()
+                    .filter_map(|(j, row)| Some((item_addr(&row.as_ref()?.item), j)))
+                    .collect()
+            });
+            match by_item.get(&item_addr(&item)) {
+                Some(&j) if old[j].is_some() => Some((j, false)),
+                _ => {
+                    // A new or changed item: the same key at the same place, or
+                    // anywhere, or without keys the same place.
+                    if let Some(k) = f.key {
+                        cx.stats.evaluations += 1;
+                        key = Some(Key::of(k(state, &cx.at)));
+                    }
+                    let hit = match &key {
+                        Some(key) => {
+                            if old
+                                .get(i)
+                                .and_then(Option::as_ref)
+                                .is_some_and(|row| row.key.as_ref() == Some(key))
+                            {
+                                Some(i)
+                            } else {
+                                let by_key = by_key.get_or_insert_with(|| {
+                                    old.iter()
+                                        .enumerate()
+                                        .filter_map(|(j, row)| {
+                                            Some((row.as_ref()?.key.clone()?, j))
+                                        })
+                                        .collect()
+                                });
+                                by_key.get(key).copied().filter(|&j| old[j].is_some())
+                            }
+                        }
+                        None => old.get(i).and_then(Option::as_ref).map(|_| i),
+                    };
+                    hit.map(|j| (j, true))
+                }
+            }
+        };
+        cx.at.pop();
+        match found {
+            Some((j, changed)) => {
+                let mut row = old[j].take().expect("each old row is taken once");
+                let mut row_dirty = dirty;
+                if changed {
+                    cx.at.push(i);
+                    row.item = (f.item)(state, &cx.at);
+                    cx.at.pop();
+                    row_dirty |= ITEM;
+                    if key.is_some() {
+                        row.key = key;
+                    }
+                }
+                if j != i {
+                    reshaped = true;
+                    row_dirty |= INDEX;
+                }
+                reshaped |= update_row(f, &mut row, i, state, row_dirty, cx);
+                next.push(row);
+            }
+            None => {
+                reshaped = true;
+                next.push(mount_row(f, i, key, state, cx));
+            }
+        }
+    }
+    for row in old.into_iter().flatten() {
+        reshaped = true;
+        for node in node_ids(&row.children) {
+            cx.ops.push(Op::Remove { node });
+        }
+    }
+    if reshaped {
+        cx.layout = true;
+    }
+    *rows = next;
+    reshaped
+}
+
+/// Visits every element in tree order.
 fn walk<S>(lives: &[Live<S>], visit: &mut impl FnMut(&LiveElement<S>)) {
     for live in lives {
         match live {
@@ -394,16 +721,65 @@ fn walk<S>(lives: &[Live<S>], visit: &mut impl FnMut(&LiveElement<S>)) {
                 walk(&e.children, visit);
             }
             Live::If { children, .. } => walk(children, visit),
+            Live::For { rows, .. } => {
+                for row in rows {
+                    walk(&row.children, visit);
+                }
+            }
         }
     }
 }
 
-fn find_action<S>(lives: &[Live<S>], hit: impl Fn(&LiveElement<S>) -> bool) -> Option<fn(&mut S)> {
-    let mut found = None;
-    walk(lives, &mut |e| {
-        if found.is_none() && e.kind == Kind::Button && hit(e) {
-            found = e.action;
+/// The first element that `hit`s, with the row index of each `for` it is in.
+fn find<'a, S>(
+    lives: &'a [Live<S>],
+    hit: &mut impl FnMut(&LiveElement<S>) -> bool,
+) -> Option<(&'a LiveElement<S>, Vec<usize>)> {
+    fn go<'a, S>(
+        lives: &'a [Live<S>],
+        at: &mut Vec<usize>,
+        hit: &mut impl FnMut(&LiveElement<S>) -> bool,
+    ) -> Option<&'a LiveElement<S>> {
+        for live in lives {
+            let found = match live {
+                Live::Element(e) => {
+                    if hit(e) {
+                        return Some(e);
+                    }
+                    go(&e.children, at, hit)
+                }
+                Live::If { children, .. } => go(children, at, hit),
+                Live::For { rows, .. } => rows.iter().enumerate().find_map(|(i, row)| {
+                    at.push(i);
+                    let found = go(&row.children, at, hit);
+                    if found.is_none() {
+                        at.pop();
+                    }
+                    found
+                }),
+            };
+            if found.is_some() {
+                return found;
+            }
         }
-    });
-    found
+        None
+    }
+    let mut at = Vec::new();
+    go(lives, &mut at, hit).map(|e| (e, at))
+}
+
+fn element_mut<S>(lives: &mut [Live<S>], node: u32) -> Option<&mut LiveElement<S>> {
+    lives.iter_mut().find_map(|live| match live {
+        Live::Element(e) => {
+            if e.node == node {
+                Some(e)
+            } else {
+                element_mut(&mut e.children, node)
+            }
+        }
+        Live::If { children, .. } => element_mut(children, node),
+        Live::For { rows, .. } => rows
+            .iter_mut()
+            .find_map(|row| element_mut(&mut row.children, node)),
+    })
 }

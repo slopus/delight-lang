@@ -6,6 +6,7 @@ pub fn parse(tokens: Vec<Token>) -> Result<File, Error> {
     let mut p = Parser { tokens, at: 0 };
     let mut file = File {
         app: None,
+        types: Vec::new(),
         states: Vec::new(),
         view: None,
         fns: Vec::new(),
@@ -19,6 +20,11 @@ pub fn parse(tokens: Vec<Token>) -> Result<File, Error> {
             }
             file.app = Some((p.ident("the app's name")?, pos));
             p.end_line()?;
+        } else if p.eat_word("type") {
+            let name = p.ident("a type name")?;
+            p.end_line()?;
+            let fields = p.block(Parser::field_decl)?;
+            file.types.push(TypeDecl { name, pos, fields });
         } else if p.eat_word("state") {
             let name = p.ident("a state name")?;
             let ty = if p.eat_sym(":") { Some(p.ty()?) } else { None };
@@ -45,9 +51,28 @@ pub fn parse(tokens: Vec<Token>) -> Result<File, Error> {
             file.view = Some((pos, p.block(Parser::view)?));
         } else if p.eat_word("fn") {
             let name = p.ident("a function name")?;
-            p.expect_sym("->")?;
-            let body = p.handler_body()?;
-            file.fns.push(Fn { name, pos, body });
+            let params = if p.eat_sym("(") {
+                p.params()?
+            } else {
+                Vec::new()
+            };
+            let body = if p.eat_sym(":") {
+                let ret = p.ty()?;
+                p.expect_sym("=")?;
+                let value = p.expr()?;
+                p.end_line()?;
+                FnBody::Expr { ret, value }
+            } else if p.eat_sym("->") {
+                FnBody::Stmts(p.handler_body()?)
+            } else {
+                return Err(p.unexpected("`->` and statements, or `: Type =` and a value"));
+            };
+            file.fns.push(Fn {
+                name,
+                pos,
+                params,
+                body,
+            });
         } else if p.eat_word("test") {
             let name = p.plain_string("a test name")?;
             p.end_line()?;
@@ -56,12 +81,17 @@ pub fn parse(tokens: Vec<Token>) -> Result<File, Error> {
         } else if p.peek() == &Tok::Eof {
             return Ok(file);
         } else {
-            return Err(p.unexpected("`app`, `state`, `view`, `fn` or `test`"));
+            return Err(p.unexpected("`app`, `type`, `state`, `view`, `fn` or `test`"));
         }
     }
 }
 
-const ELEMENTS: [&str; 5] = ["column", "row", "text", "button", "spacer"];
+pub const ELEMENTS: [&str; 9] = [
+    "column", "row", "stack", "list", "text", "button", "image", "field", "spacer",
+];
+
+/// Commands that only tests use.
+const COMMANDS: [&str; 6] = ["tap", "enter", "submit", "move", "expect", "expect_text"];
 
 struct Parser {
     tokens: Vec<Token>,
@@ -181,14 +211,54 @@ impl Parser {
     }
 
     fn ty(&mut self) -> Result<Type, Error> {
-        let pos = self.pos();
+        if self.eat_sym("[") {
+            let item = self.ty()?;
+            self.expect_sym("]")?;
+            return Ok(Type::List(Box::new(item)));
+        }
         Ok(match self.ident("a type")?.as_str() {
             "Int" => Type::Int,
             "Float" => Type::Float,
             "Bool" => Type::Bool,
             "String" => Type::String,
-            other => return Err(Error::new(pos, format!("unknown type `{other}`"))),
+            other => Type::Record(other.to_string()),
         })
+    }
+
+    /// `name: Type` or `name: Type = default`, on its own line.
+    fn field_decl(&mut self) -> Result<FieldDecl, Error> {
+        let pos = self.pos();
+        let name = self.ident("a field name")?;
+        self.expect_sym(":")?;
+        let ty = self.ty()?;
+        let default = if self.eat_sym("=") {
+            Some(self.expr()?)
+        } else {
+            None
+        };
+        self.end_line()?;
+        Ok(FieldDecl {
+            name,
+            pos,
+            ty,
+            default,
+        })
+    }
+
+    /// `name: Type, …)` after the `(`.
+    fn params(&mut self) -> Result<Vec<Param>, Error> {
+        let mut params = Vec::new();
+        while !self.eat_sym(")") {
+            if !params.is_empty() {
+                self.expect_sym(",")?;
+            }
+            let pos = self.pos();
+            let name = self.ident("a parameter name")?;
+            self.expect_sym(":")?;
+            let ty = self.ty()?;
+            params.push(Param { name, pos, ty });
+        }
+        Ok(params)
     }
 
     fn view(&mut self) -> Result<View, Error> {
@@ -214,8 +284,42 @@ impl Parser {
                 otherwise,
             });
         }
+        if self.eat_word("for") {
+            let var = self.ident("a name for each item")?;
+            let index = if self.eat_sym(",") {
+                Some(self.ident("a name for the index")?)
+            } else {
+                None
+            };
+            if !self.eat_word("in") {
+                return Err(self.unexpected("`in`"));
+            }
+            let list = self.expr()?;
+            let key = if self.eat_sym(",") {
+                let key_pos = self.pos();
+                if !self.eat_word("key") || !self.eat_sym(":") {
+                    return Err(Error::new(key_pos, "a `for` takes only `key:`"));
+                }
+                Some(self.expr()?)
+            } else {
+                None
+            };
+            self.end_line()?;
+            let body = self.block(Parser::view)?;
+            return Ok(View::For(ForView {
+                pos,
+                var,
+                index,
+                list,
+                key,
+                body,
+            }));
+        }
         let name = self.ident("a view")?;
-        if matches!(self.peek(), Tok::Sym("=" | "+=" | "-=" | "*=" | "/=")) {
+        if matches!(
+            self.peek(),
+            Tok::Sym("=" | "+=" | "-=" | "*=" | "/=" | "." | "[")
+        ) {
             return Err(Error::new(
                 pos,
                 "a view holds elements only; put statements after `->` or in a `fn`",
@@ -301,6 +405,28 @@ impl Parser {
     }
 
     fn stmt(&mut self) -> Result<Stmt, Error> {
+        let pos = self.pos();
+        if self.eat_word("if") {
+            let cond = self.expr()?;
+            self.end_line()?;
+            let then = self.block(Parser::stmt)?;
+            let otherwise = if self.eat_word("else") {
+                if matches!(self.peek(), Tok::Ident(w) if w == "if") {
+                    vec![self.stmt()?]
+                } else {
+                    self.end_line()?;
+                    self.block(Parser::stmt)?
+                }
+            } else {
+                Vec::new()
+            };
+            return Ok(Stmt::If {
+                pos,
+                cond,
+                then,
+                otherwise,
+            });
+        }
         let stmt = self.simple_stmt()?;
         self.end_line()?;
         Ok(stmt)
@@ -308,7 +434,65 @@ impl Parser {
 
     fn simple_stmt(&mut self) -> Result<Stmt, Error> {
         let pos = self.pos();
-        let name = self.ident("a statement")?;
+        let word = match self.peek() {
+            Tok::Ident(word) => word.clone(),
+            _ => return Err(self.unexpected("a statement")),
+        };
+        let plain_word = !matches!(
+            self.peek_at(1),
+            Tok::Sym("=" | "+=" | "-=" | "*=" | "/=" | "(" | "." | "[" | ";")
+                | Tok::Newline
+                | Tok::Eof
+        );
+        if plain_word && COMMANDS.contains(&word.as_str()) {
+            self.bump();
+            return Ok(match word.as_str() {
+                "tap" => Stmt::Tap {
+                    pos,
+                    target: self.plain_string("an element's id or text")?,
+                },
+                "enter" => {
+                    let target = self.plain_string("a field's id or placeholder")?;
+                    self.expect_sym(",")?;
+                    Stmt::Enter {
+                        pos,
+                        target,
+                        text: self.expr()?,
+                    }
+                }
+                "submit" => Stmt::Submit {
+                    pos,
+                    target: self.plain_string("a field's id or placeholder")?,
+                },
+                "move" => {
+                    let target = self.plain_string("a list's id")?;
+                    self.expect_sym(",")?;
+                    let from = self.expr()?;
+                    self.expect_sym(",")?;
+                    Stmt::Move {
+                        pos,
+                        target,
+                        from,
+                        to: self.expr()?,
+                    }
+                }
+                "expect" => Stmt::Expect {
+                    pos,
+                    cond: self.expr()?,
+                },
+                _ => Stmt::ExpectText {
+                    pos,
+                    text: self.expr()?,
+                },
+            });
+        }
+        if plain_word && ELEMENTS.contains(&word.as_str()) {
+            return Err(Error::new(
+                pos,
+                format!("`{word}` is an element; elements go in the `view`"),
+            ));
+        }
+        let target = self.postfix()?;
         let op = match self.peek() {
             Tok::Sym("=") => None,
             Tok::Sym("+=") => Some(BinOp::Add),
@@ -316,39 +500,36 @@ impl Parser {
             Tok::Sym("*=") => Some(BinOp::Mul),
             Tok::Sym("/=") => Some(BinOp::Div),
             _ => {
-                return Ok(match name.as_str() {
-                    "tap" => Stmt::Tap {
+                if !self.at_line_end() && !self.at_sym(";") {
+                    return Err(
+                        self.unexpected("`=`, `+=`, `-=`, `*=`, `/=` or the end of the statement")
+                    );
+                }
+                return match target.kind {
+                    ExprKind::Name(name) => Ok(Stmt::Call {
                         pos,
-                        target: self.plain_string("a button's id or label")?,
-                    },
-                    "expect" => Stmt::Expect {
-                        pos,
-                        cond: self.expr()?,
-                    },
-                    "expect_text" => Stmt::ExpectText {
-                        pos,
-                        text: self.expr()?,
-                    },
-                    _ if ELEMENTS.contains(&name.as_str()) => {
-                        return Err(Error::new(
+                        name,
+                        args: Vec::new(),
+                    }),
+                    ExprKind::Call(name, args) if args.iter().all(|a| a.name.is_none()) => {
+                        Ok(Stmt::Call {
                             pos,
-                            format!("`{name}` is an element; elements go in the `view`"),
-                        ));
+                            name,
+                            args: args.into_iter().map(|a| a.value).collect(),
+                        })
                     }
-                    _ if !self.at_line_end() && !self.at_sym(";") => {
-                        return Err(self.unexpected(
-                            "`=`, `+=`, `-=`, `*=`, `/=` or the end of the statement",
-                        ));
-                    }
-                    _ => Stmt::Call { pos, name },
-                });
+                    _ => Err(Error::new(
+                        pos,
+                        "a statement assigns, as in `x = 1`, or calls a `fn`",
+                    )),
+                };
             }
         };
         self.bump();
         let value = self.expr()?;
         Ok(Stmt::Assign {
             pos,
-            target: name,
+            target,
             op,
             value,
         })
@@ -397,12 +578,66 @@ impl Parser {
         } else if self.eat_sym("!") {
             UnOp::Not
         } else {
-            return self.primary();
+            return self.postfix();
         };
         Ok(Expr {
             pos,
             kind: ExprKind::Unary(op, Box::new(self.unary()?)),
         })
+    }
+
+    /// A primary expression followed by any `.field`, `.method(…)` and `[index]`.
+    fn postfix(&mut self) -> Result<Expr, Error> {
+        let mut e = self.primary()?;
+        loop {
+            let pos = self.pos();
+            if self.eat_sym(".") {
+                let name = self.ident("a field or list operation")?;
+                e = if self.eat_sym("(") {
+                    let args = self.args()?;
+                    Expr {
+                        pos,
+                        kind: ExprKind::Method(Box::new(e), name, args),
+                    }
+                } else {
+                    Expr {
+                        pos,
+                        kind: ExprKind::Field(Box::new(e), name),
+                    }
+                };
+            } else if self.eat_sym("[") {
+                let index = self.expr()?;
+                self.expect_sym("]")?;
+                e = Expr {
+                    pos,
+                    kind: ExprKind::Index(Box::new(e), Box::new(index)),
+                };
+            } else {
+                return Ok(e);
+            }
+        }
+    }
+
+    /// Arguments after the `(`, up to and including the `)`.
+    fn args(&mut self) -> Result<Vec<Arg>, Error> {
+        let mut args = Vec::new();
+        while !self.eat_sym(")") {
+            if !args.is_empty() {
+                self.expect_sym(",")?;
+            }
+            let name = if self.at_property() {
+                let name = self.ident("an argument name")?;
+                self.bump();
+                Some(name)
+            } else {
+                None
+            };
+            args.push(Arg {
+                name,
+                value: self.expr()?,
+            });
+        }
+        Ok(args)
     }
 
     fn primary(&mut self) -> Result<Expr, Error> {
@@ -439,7 +674,39 @@ impl Parser {
                 match name.as_str() {
                     "true" => ExprKind::Bool(true),
                     "false" => ExprKind::Bool(false),
+                    _ if self.eat_sym("(") => ExprKind::Call(name, self.args()?),
                     _ => ExprKind::Name(name),
+                }
+            }
+            Tok::Sym("[") => {
+                self.bump();
+                if self.eat_sym("]") {
+                    ExprKind::List(Vec::new())
+                } else {
+                    let first = self.expr()?;
+                    if self.eat_word("for") {
+                        let var = self.ident("a name for each item")?;
+                        if !self.eat_word("in") {
+                            return Err(self.unexpected("`in`"));
+                        }
+                        let list = self.expr()?;
+                        self.expect_sym("]")?;
+                        ExprKind::Comprehension {
+                            body: Box::new(first),
+                            var,
+                            list: Box::new(list),
+                        }
+                    } else {
+                        let mut items = vec![first];
+                        while self.eat_sym(",") {
+                            if self.at_sym("]") {
+                                break;
+                            }
+                            items.push(self.expr()?);
+                        }
+                        self.expect_sym("]")?;
+                        ExprKind::List(items)
+                    }
                 }
             }
             Tok::Sym("(") => {

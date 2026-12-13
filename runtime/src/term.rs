@@ -1,21 +1,32 @@
 //! The entry point of a compiled app: an interactive terminal window, or a snapshot.
 
 use std::io::{BufRead, IsTerminal, Write};
+use std::time::Instant;
 
 use crate::{App, Ui, encode_ops, render_html, render_text};
 
-const USAGE: &str = "usage: <app> [--tap <button>]... [--snapshot | --html | --ops | --stats]";
+const USAGE: &str =
+    "usage: <app> [--timing] [--tap <button>]... [--snapshot | --html | --ops | --stats]";
 
 /// Runs an app with the command line's arguments.
 pub fn main<A: App>() {
+    let mut args = std::env::args().skip(1).peekable();
+    let timing = args.next_if(|a| a == "--timing").is_some();
+    let started = Instant::now();
     let mut ui = Ui::<A>::new();
-    let mut args = std::env::args().skip(1);
+    if timing {
+        report("open", started, &mut ui);
+    }
     let mut mode = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--tap" => {
                 let target = args.next().unwrap_or_else(|| fail(USAGE));
+                let started = Instant::now();
                 ui.tap(&target).unwrap_or_else(|e| fail(&e));
+                if timing {
+                    report(&format!("tap {target}"), started, &mut ui);
+                }
             }
             "--snapshot" | "--html" | "--ops" | "--stats" => mode = Some(arg),
             _ => fail(USAGE),
@@ -26,8 +37,22 @@ pub fn main<A: App>() {
         Some("--html") => print!("{}", render_html(A::NAME, ui.roots())),
         Some("--ops") => print!("{}", encode_ops(&ui.take_ops())),
         Some("--stats") => println!("{:?}", ui.stats()),
+        _ if timing => {}
         _ => interactive(&mut ui),
     }
+}
+
+/// What a host would pay for the last step: the core's time, including
+/// encoding the ops it sends, and the ops' count and size.
+fn report<A: App>(what: &str, started: Instant, ui: &mut Ui<A>) {
+    let ops = ui.take_ops();
+    let bytes = encode_ops(&ops).len();
+    let elapsed = started.elapsed();
+    println!(
+        "{what}: {:.2} ms, {} ops, {bytes} bytes",
+        elapsed.as_secs_f64() * 1000.0,
+        ops.len()
+    );
 }
 
 fn fail(message: &str) -> ! {

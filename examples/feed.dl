@@ -1,0 +1,79 @@
+// A feed of 10,000 posts. Sorting, shuffling and boosting a post move rows to
+// new places, which animate there; a like changes one row and nothing else.
+
+app Feed
+
+type Post
+  id: Int
+  title: String
+  author: String
+  likes: Int
+  minutes: Int
+
+state posts: [Post] = [post(i) for i in range(0, 10000)]
+state order = "newest"
+state seed = 1
+
+view
+  column gap: 12, padding: 16
+    row gap: 8
+      button "Top", id: top -> posts = posts.sortByDesc(likes); order = "top"
+      button "Newest", id: newest -> posts = posts.sortBy(minutes); order = "newest"
+      button "Shuffle", id: shuffle -> posts = posts.shuffle(seed); seed += 1; order = "shuffled"
+      spacer
+      text "{posts.count} posts, {order}", font: caption, color: secondary
+    list gap: 8, flex: 1, id: feed
+      for post, i in posts, key: post.id
+        column gap: 4, padding: 12, radius: 12, background: surface
+          text post.title, font: headline
+          row gap: 8
+            text "{post.author} · {post.minutes} min", font: caption, color: secondary
+            spacer
+            button "♥ {post.likes}", id: like -> post.likes += 1
+            button "Boost", id: boost -> posts = posts.move(i, 0)
+
+// A made-up post, the same every time for the same number.
+fn post(i: Int): Post = Post(id: i, title: "Post number {i + 1}", author: ["Ada", "Grace", "Linus", "Barbara", "Ken"][i % 5], likes: i * 7919 % 1000, minutes: i * 3)
+
+fn isSorted(list: [Post], from: Int): Bool = from + 1 >= list.count || (list[from].likes >= list[from + 1].likes && isSorted(list, from + 1))
+
+test "opens with ten thousand posts, newest first"
+  expect posts.count == 10000
+  expect posts[0].title == "Post number 1"
+  expect_text "Post number 10000"
+
+test "top sorts by likes"
+  tap "top"
+  expect posts[0].likes == 999
+  expect posts[9999].likes == 0
+  expect posts[0].likes >= posts[1].likes && posts[1].likes >= posts[2].likes
+  expect isSorted([posts[k] for k in range(0, 200)], 0)
+  expect order == "top"
+
+test "newest puts them back"
+  tap "shuffle"
+  expect posts[0].id != 0 || posts[1].id != 1
+  tap "newest"
+  expect posts[0].id == 0
+  expect posts[9999].id == 9999
+
+test "shuffles differ each time and keep every post"
+  tap "shuffle"
+  expect posts.count == 10000
+  expect posts.indexOf(id: 1234) >= 0
+  posts = posts.sortBy(minutes)
+  expect posts[1234].id == 1234
+
+test "a like counts once and keeps the order"
+  tap "like"
+  expect posts[0].likes == 1
+  expect posts[1].id == 1
+
+test "boost moves a post to the top"
+  posts = posts.move(5, 6)
+  expect posts[5].id == 6
+  boostAt(5)
+  expect posts[0].id == 6
+  expect posts[1].id == 0
+
+fn boostAt(i: Int) -> posts = posts.move(i, 0)

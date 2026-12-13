@@ -42,6 +42,7 @@ cargo run -- check examples/counter.dl     # names, types, tokens and ids
 cargo run -- test  examples/counter.dl     # the file's `test` blocks
 cargo run -- run   examples/counter.dl     # an interactive terminal window
 cargo run -- run   examples/counter.dl -- --tap + --snapshot   # or --html, --ops, --stats
+cargo run -- run   examples/feed.dl --release -- --timing --tap top --tap like   # time and op bytes per step
 cargo run -- emit  examples/counter.dl     # the generated Rust
 cargo run -- staticlib examples/*.dl --target aarch64-apple-ios-sim -o libdelight_app.a   # every app in one library
 ```
@@ -57,12 +58,38 @@ xcodebuild test -project Delight.xcodeproj -scheme Delight \
 
 ## The language
 
-A file has one `app` line, its `state`, one `view`, any number of `fn`s and
-`test`s. Blocks are indented with spaces.
+A file has one `app` line, its `type`s and `state`, one `view`, any number of
+`fn`s and `test`s. Blocks are indented with spaces. [examples/todo.dl](examples/todo.dl)
+and [examples/feed.dl](examples/feed.dl) use everything below.
 
-**State.** `state name = value`, or `state name: Type = value`. Types are `Int`
-(64-bit, trapping on overflow and division by zero), `Float`, `Bool` and
-`String`. A state starts from a constant.
+**Types.** `Int` (64-bit, trapping on overflow and division by zero), `Float`,
+`Bool`, `String`, records and lists. A record is a `type` with one field per
+line; a field may have a default:
+
+```
+type Item
+  id: Int
+  title: String
+  done: Bool = false
+```
+
+`Item(id: 1, title: "Milk")` makes one (fields by name, defaults filled in) and
+`item.title` reads a field. `[Item]` is a list of them: `[a, b]`, `[]` where the
+type is known, `[post(i) for i in range(0, 100)]`, `items[i]` (trapping when out
+of range) and `items.count`. Values never change in place: a list operation
+returns a new list, and lists share their items, so copying one is O(1).
+
+| List operation | Result |
+|---|---|
+| `add(x)`, `insert(i, x)`, `removeAt(i)` | the list with `x` added at the end or at `i`, or without item `i` |
+| `move(from, to)` | the item at `from` moved so it ends up at `to` |
+| `sortBy(field)`, `sortByDesc(field)` | sorted by a field, stably |
+| `shuffle(seed)` | shuffled, the same way for the same seed |
+| `indexOf(field: value)` | the first index whose field equals the value, or -1 |
+| `count`, `count(field: value)` | how many items, or how many match |
+
+**State.** `state name = value`, or `state name: Type = value`. A state starts
+from a constant, which may call pure `fn`s.
 
 **The view is declarations only.** Each line is an element, then its content,
 then `key: value` properties, then an optional `-> handler`. Indented lines below
@@ -70,34 +97,64 @@ it are its children.
 
 | Element | Content | Notes |
 |---|---|---|
-| `column`, `row` | none | flexbox containers: children go below |
-| `text` | any value | |
+| `column`, `row` | none | flexbox stacks: children go below |
+| `stack` | none | children layered on top of each other, first at the back |
+| `list` | none | a virtualized vertical list whose children are its rows |
+| `text` | any `Int`, `Float`, `Bool` or `String` | |
 | `button` | a `String` | needs `-> handler` |
+| `image` | a `String`: the asset's name | |
+| `field` | a place to edit: a `String` state or `item.title` | editable single-line text; `->` runs on return |
 | `spacer` | none | takes the free space in its stack |
 | `if cond` / `else` | | children appear while `cond` holds |
+| `for item in list, key: item.id` | | children once per item; `for item, i in list` names the index too |
+
+Any element but `spacer` can take a `-> handler`, which runs when it is tapped:
+`text item.title -> editing = item.id`. A `field` writes each edit to its place
+and runs its handler on return. A `list` with `reorderable: true` names a
+`fn reorder(from: Int, to: Int)` after `->`, and holds one `for` with one element
+per item.
 
 | Property | Value | On |
 |---|---|---|
-| `gap`, `padding`, `radius`, `flex` | `Int` points | `gap` on containers |
-| `align` | `start`, `center`, `end`, `stretch` | containers |
-| `justify` | `start`, `center`, `end`, `between` | containers |
-| `font` | `title`, `headline`, `body`, `caption` | `text`, `button` |
-| `color` | `primary`, `secondary`, `accent`, `blue`, `red`, `green`, `yellow`, `purple`, `teal`, `surface` | `text`, `button` |
+| `gap`, `padding`, `radius`, `flex` | `Int` points | `gap` on `column`, `row`, `list` |
+| `align` | `start`, `center`, `end`, `stretch` | `column`, `row` |
+| `justify` | `start`, `center`, `end`, `between` | `column`, `row` |
+| `font` | `title`, `headline`, `body`, `caption` | `text`, `button`, `field` |
+| `color` | `primary`, `secondary`, `accent`, `blue`, `red`, `green`, `yellow`, `purple`, `teal`, `surface` | `text`, `button`, `field` |
 | `background` | a colour | all |
-| `id` | a name | all; tests tap by id |
+| `fit` | `fill`, `fit` | `image` |
+| `placeholder` | `String` | `field` |
+| `editing` | `Bool`: focused, keyboard up | `field` |
+| `reorderable` | `Bool` | `list` |
+| `animate` | `none`, `spring`, `quick`, `gentle` | all; rows of a `for` default to `spring` |
+| `opacity`, `scale`, `offset_x`, `offset_y` | `Float` | all |
+| `id` | a name | all; tests find elements by id |
+
+**Rows are keyed.** A `for` row keeps its nodes for as long as its item exists,
+found by the item's identity and else by its `key`. A change to one item
+re-evaluates that row alone; a reorder evaluates nothing in any row and sends
+the list's new order as one `children` op, which hosts animate.
 
 **Imperative code only follows `->`.** A handler is statements on one line,
-separated by `;`, or the name of a `fn`. A `fn` is `fn name -> statements`, or
-`fn name ->` with an indented block. Statements are `x = e`, `x += e`, `-=`,
-`*=`, `/=`, and calls of other `fn`s. The compiler rejects statements in a view
-and elements in a `fn`.
+separated by `;`, or a call of a `fn`. Statements are `place = e`, `+=`, `-=`,
+`*=`, `/=`, calls `name(args)`, and `if`/`else` blocks in a `fn`. A place is a
+state, the item of a `for` (in its rows' handlers), or a field or index of one:
+`item.done = !item.done`, `items[i].title = "x"`. The compiler rejects
+statements in a view and elements in a `fn`.
 
-**Expressions** are literals, state names, design tokens, `+ - * / %`,
-comparisons, `&& || !`, `cond ? a : b`, and strings with `{expr}` inside.
+**Everything is `fn`.** `fn name(a: Int, b: String) -> statements` (or `->`
+and an indented block) changes state. `fn name(a: Int): Type = expr` is pure: it
+returns a value and can't read state, so it can run anywhere, also in a
+state's start value. The compiler records which `fn`s change state.
 
-**Tests** use `tap "id or label"`, `expect cond`, `expect_text "text"`, plus
-statements and `fn` calls to set things up. `delight test` runs them as Rust
-tests.
+**Expressions** are literals, names, design tokens, `+ - * / %`, comparisons,
+`&& || !`, `cond ? a : b`, strings with `{expr}` inside, fields, indexes, calls
+of pure `fn`s, records, lists and list operations.
+
+**Tests** use `tap "id or text"`, `enter "field id or placeholder", "text"`,
+`submit "field"`, `move "list id", from, to`, `expect cond`,
+`expect_text "text"`, plus statements and `fn` calls to set things up.
+`delight test` runs them as Rust tests.
 
 ## How it works
 
@@ -109,7 +166,8 @@ tests.
   takes, unique ids, and that every `tap` in a test names a real button. Errors
   point at `file:line:col`, and the generated Rust always compiles.
 - **Dependencies are found at compile time.** Each dynamic property becomes a
-  plain function of the state, tagged with a bit mask of the state it reads.
+  plain function of the state, tagged with a bit mask of the state it reads
+  (and, in a `for`, whether it reads the row's item or index).
   After an action, the runtime compares old and new state into a changed-mask,
   skips subtrees that read none of it, re-evaluates only matching properties,
   and drops values equal to the old ones. There is no runtime dependency
@@ -167,6 +225,7 @@ through [UltraView](https://github.com/slopus/ultraview), pinned by revision in
 
 ## Not built yet
 
-Android and the web on the DOM; scrolling and other physics on iOS; lists
-with `for`, components and records; `fn` parameters and pure functions on a
-worker pool; `state … on main`; animation.
+Android and the web on the DOM; scrolling and other physics on iOS; components;
+pure functions on a worker pool; `state … on main` and `drag` bindings;
+mounting only the rows of a `list` near the viewport (the core sends every row
+today: opening the 10,000-post feed is 12.6 MB of ops).

@@ -17,14 +17,11 @@ struct Counter;
 fn element(
     kind: Kind,
     props: Vec<(Prop, Source<State>)>,
-    action: Option<fn(&mut State)>,
+    action: Option<fn(&mut State, &[usize])>,
 ) -> Template<State> {
     Template::Element(Element {
-        kind,
-        id: None,
-        props,
         action,
-        children: vec![],
+        ..Element::new(kind, props, vec![])
     })
 }
 
@@ -44,19 +41,17 @@ impl App for Counter {
     }
 
     fn view() -> Vec<Template<State>> {
-        vec![Template::Element(Element {
-            kind: Kind::Column,
-            id: None,
-            props: vec![(Prop::Gap, Source::Const(Value::Int(8)))],
-            action: None,
-            children: vec![
+        vec![Template::Element(Element::new(
+            Kind::Column,
+            vec![(Prop::Gap, Source::Const(Value::Int(8)))],
+            vec![
                 element(
                     Kind::Text,
                     vec![(
                         Prop::Content,
                         Source::Dyn {
                             mask: 0b1,
-                            eval: |s| Value::Str(format!("Count: {}", s.count)),
+                            eval: |s, _| Value::Str(format!("Count: {}", s.count)),
                         },
                     )],
                     None,
@@ -67,7 +62,7 @@ impl App for Counter {
                         Prop::Content,
                         Source::Dyn {
                             mask: 0b10,
-                            eval: |s| Value::Str(s.name.clone()),
+                            eval: |s, _| Value::Str(s.name.clone()),
                         },
                     )],
                     None,
@@ -75,11 +70,11 @@ impl App for Counter {
                 element(
                     Kind::Button,
                     vec![(Prop::Content, Source::Const(Value::Str("+".into())))],
-                    Some(|s| s.count += 1),
+                    Some(|s, _| s.count += 1),
                 ),
                 Template::If {
                     mask: 0b1,
-                    cond: |s| s.count > 1,
+                    cond: |s, _| s.count > 1,
                     then: vec![element(
                         Kind::Text,
                         vec![(Prop::Content, Source::Const(Value::Str("big".into())))],
@@ -88,7 +83,7 @@ impl App for Counter {
                     otherwise: vec![],
                 },
             ],
-        })]
+        ))]
     }
 }
 
