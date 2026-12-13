@@ -46,6 +46,15 @@ cargo run -- emit  examples/counter.dl     # the generated Rust
 cargo run -- staticlib examples/counter.dl --target aarch64-apple-ios-sim -o libdelight_app.a
 ```
 
+On a Mac, the counter as an iOS app (see [iOS](#ios)):
+
+```sh
+ios/scripts/build-rust.sh          # the app's Rust half, as ios/build/DelightCore.xcframework
+cd ios && xcodegen                 # writes Delight.xcodeproj (not committed)
+xcodebuild test -project Delight.xcodeproj -scheme Delight \
+    -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+```
+
 ## The language
 
 A file has one `app` line, its `state`, one `view`, any number of `fn`s and
@@ -115,6 +124,35 @@ tests.
 - **Terminal and HTML** renderers are built in, for tests, snapshots and quick
   previews.
 
+## iOS
+
+`ios/` is the iOS host: a small Swift package that renders a Delight app
+through [UltraView](https://github.com/slopus/ultraview), pinned by revision in
+`ios/Package.swift`.
+
+- **The main thread only applies.** The app runs on one serial queue: opening
+  it, taps, reading ops and changing nodes. Each batch of ops becomes one set
+  of UltraView node changes there; UltraView lays out (Yoga), measures text and
+  draws off the main thread, and the main thread applies its commits. A press
+  arrives as UltraView's `onPress` and goes straight back to the queue.
+- **Mapping.** `column` and `row` are flexbox `UltraNode`s (a column aligns its
+  children at the start, a row centres them, as the HTML renderer does);
+  `text` is an `UltraTextNode`; `button` is a tappable text node with a tinted
+  fill; `spacer` is a node with `flex: 1`. Colour tokens have light and dark
+  variants, fonts follow Dynamic Type, and each text carries its content as its
+  accessibility label, so VoiceOver and UI tests read it.
+- **Modules.** `DelightHost` (ops decoding, the node tree, the session; no
+  UIKit, no Rust, so its tests run on Linux too), `DelightCore` (the Rust app,
+  module of `ffi/include`), `DelightRuntime` (the session over the C
+  interface) and `DelightApp` (the app).
+- **Building.** `ios/scripts/build-rust.sh [app.dl]` builds the app with
+  `delight staticlib` for the device, the simulator and macOS into
+  `ios/build/DelightCore.xcframework` (default `examples/counter.dl`). Then
+  `xcodegen` and Xcode or `xcodebuild` as above, or `xtool dev build` in
+  `ios/` for `xtool/DelightApp.app` (`--triple arm64-apple-ios26.0-simulator`
+  for the simulator). `swift test` in `ios/` runs the host's tests, plus the
+  real counter's when the xcframework is built.
+
 ## Layout
 
 | Path | What |
@@ -122,10 +160,11 @@ tests.
 | `compiler/` | `delight`: lexer, parser, checker, Rust emitter and the CLI |
 | `runtime/` | templates, the live tree, ops, and the terminal and HTML renderers |
 | `ffi/` | the C interface for native hosts; the only crate with `unsafe` |
+| `ios/` | the iOS host on UltraView: Swift package, XcodeGen and xtool specs |
 | `examples/` | example apps; `cargo test` runs each one's tests |
 
 ## Not built yet
 
-The iOS host on UltraView (next), Android, and the web on the DOM; lists with
-`for`, components and records; `fn` parameters and pure functions on a worker
-pool; `state … on main`; animation.
+Android and the web on the DOM; scrolling and other physics on iOS; lists
+with `for`, components and records; `fn` parameters and pure functions on a
+worker pool; `state … on main`; animation.

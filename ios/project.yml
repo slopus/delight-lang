@@ -1,0 +1,101 @@
+# XcodeGen spec for the Xcode project. Run `scripts/build-rust.sh`, then
+# `xcodegen` in this directory; the .xcodeproj is not committed.
+#
+# The app target, DelightiOS, compiles Sources/DelightApp itself and links the
+# package's `DelightRuntime` product, which brings DelightHost, UltraView and
+# the Rust app in build/DelightCore.xcframework. Before each build it runs
+# scripts/build-rust.sh again, so a changed .dl is picked up.
+# `xcodebuild test -scheme Delight` runs every test bundle in the simulator.
+name: Delight
+options:
+  bundleIdPrefix: dev.delight
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEAD_CODE_STRIPPING: YES
+packages:
+  Delight:
+    path: .
+targetTemplates:
+  PackageTests:
+    type: bundle.unit-test
+    platform: iOS
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: dev.delight.tests.$(TARGET_NAME)
+targets:
+  DelightiOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources/DelightApp
+    dependencies:
+      - package: Delight
+        product: DelightRuntime
+    preBuildScripts:
+      - name: Build the Delight app (Rust)
+        script: '"$SRCROOT/scripts/build-rust.sh"'
+        basedOnDependencyAnalysis: false
+    settings:
+      base:
+        PRODUCT_NAME: Delight
+        PRODUCT_BUNDLE_IDENTIFIER: dev.delight.counter
+        INFOPLIST_FILE: App/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        # cargo writes target/ and ios/build/ outside what a sandboxed script
+        # may declare.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+  DelightHostTests:
+    templates: [PackageTests]
+    sources:
+      - path: Tests/DelightHostTests
+    dependencies:
+      - package: Delight
+        product: DelightHost
+  DelightRuntimeTests:
+    templates: [PackageTests]
+    sources:
+      - path: Tests/DelightRuntimeTests
+    dependencies:
+      - package: Delight
+        product: DelightRuntime
+  DelightUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: Tests/DelightUITests
+    dependencies:
+      - target: DelightiOS
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: dev.delight.tests.DelightUITests
+        TEST_TARGET_NAME: DelightiOS
+schemes:
+  Delight:
+    build:
+      targets:
+        DelightiOS: all
+        DelightHostTests: [test]
+        DelightRuntimeTests: [test]
+        DelightUITests: [test]
+    run:
+      config: Debug
+      executable: DelightiOS
+    test:
+      config: Debug
+      targets:
+        - name: DelightHostTests
+        - name: DelightRuntimeTests
+        - name: DelightUITests
