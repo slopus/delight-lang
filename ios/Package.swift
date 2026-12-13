@@ -58,7 +58,8 @@ let package = Package(
         ),
         .target(
             name: "DelightApp",
-            dependencies: ["DelightHost", "DelightRuntime"]
+            dependencies: ["DelightHost", "DelightRuntime"],
+            resources: [.process("Resources")]
         ),
         .testTarget(
             // Runs the real app's Rust code: on macOS with `swift test`, and

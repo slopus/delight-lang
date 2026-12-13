@@ -6,6 +6,7 @@ final class CounterUITests: XCTestCase {
     @MainActor
     func testTappingPlusCounts() {
         let app = XCUIApplication()
+        app.launchArguments = ["-app", "Counter"]
         app.launch()
         XCTAssertTrue(app.staticTexts["Hello, Delight!"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Count: 0"].exists)

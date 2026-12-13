@@ -12,7 +12,7 @@ public enum Op: Sendable, Equatable {
     case remove(node: UInt32)
 
     public enum Kind: String, Sendable, Equatable {
-        case column, row, text, button, spacer
+        case column, row, stack, text, button, spacer, image, field, list
     }
 
     public enum Value: Sendable, Equatable {
@@ -57,11 +57,24 @@ public enum Op: Sendable, Equatable {
     /// an older host applies what it understands of a newer runtime.
     public static func decodeBatch(_ data: Data, onError: (DecodingError) -> Void = { _ in }) -> [Op] {
         var ops: [Op] = []
-        for line in data.split(separator: UInt8(ascii: "\n")) where !line.allSatisfy(isSpace) {
-            do {
-                ops.append(try decode(line: Data(line)))
-            } catch {
-                onError(error)
+        data.withUnsafeBytes { raw in
+            let bytes = raw.bindMemory(to: UInt8.self)
+            var start = 0
+            while start < bytes.count {
+                var end = start
+                while end < bytes.count, bytes[end] != UInt8(ascii: "\n") { end += 1 }
+                let line = UnsafeBufferPointer(rebasing: bytes[start..<end])
+                start = end + 1
+                guard !line.allSatisfy(isSpace) else { continue }
+                if let op = OpScanner.decode(line) {
+                    ops.append(op)
+                    continue
+                }
+                do throws(DecodingError) {
+                    ops.append(try decode(line: Data(buffer: line)))
+                } catch {
+                    onError(error)
+                }
             }
         }
         return ops

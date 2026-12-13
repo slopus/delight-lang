@@ -4,7 +4,7 @@
 # device, the Apple-silicon simulator and macOS (for `swift test`), with
 # ffi/include as module DelightCore.
 #
-#   ios/scripts/build-rust.sh [app.dl]     # default: examples/counter.dl
+#   ios/scripts/build-rust.sh [app.dl ...]   # default: counter, todo and feed
 #
 # Run it before `xcodegen`, `xcodebuild` or `xtool dev`: Package.swift only
 # offers the app product once the xcframework exists. The Xcode app target runs
@@ -13,7 +13,13 @@ set -euo pipefail
 
 ios="$(cd "$(dirname "$0")/.." && pwd)"
 repo="$(dirname "$ios")"
-app="${1:-${DELIGHT_APP:-$repo/examples/counter.dl}}"
+if [ $# -gt 0 ]; then
+    apps=("$@")
+elif [ -n "${DELIGHT_APP:-}" ]; then
+    apps=("$DELIGHT_APP")
+else
+    apps=("$repo/examples/counter.dl" "$repo/examples/todo.dl" "$repo/examples/feed.dl")
+fi
 out="$ios/build/DelightCore.xcframework"
 # Rust target, xcframework slice, platform, platform variant.
 slices=(
@@ -54,7 +60,7 @@ EOF
 for slice in "${slices[@]}"; do
     read -r target id platform variant <<<"$slice"
     mkdir -p "$out.tmp/$id/Headers"
-    "$delight" staticlib "$app" --release --target "$target" -o "$out.tmp/$id/libdelight_app.a" >/dev/null
+    "$delight" staticlib "${apps[@]}" --release --target "$target" -o "$out.tmp/$id/libdelight_app.a" >/dev/null
     cp ffi/include/delight.h ffi/include/module.modulemap "$out.tmp/$id/Headers/"
     {
         printf '\t\t<dict>\n'
@@ -80,4 +86,4 @@ EOF
 
 rm -rf "$out"
 mv "$out.tmp" "$out"
-echo "built $out from ${app#"$repo/"}"
+echo "built $out from ${apps[*]#"$repo/"}"

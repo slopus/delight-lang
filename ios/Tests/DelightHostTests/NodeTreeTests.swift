@@ -44,6 +44,7 @@ func ops(_ text: String) -> [Op] {
         #expect(column.style.flexDirection == .column)
         #expect(column.style.gap == 12)
         #expect(column.style.layout.paddings == Edges(all: 24))
+        #expect(column.style.flexGrow == 1)
         #expect(column.children.count == 3)
 
         let title = try #require(tree.node(2) as? UltraTextNode)

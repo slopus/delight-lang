@@ -25,40 +25,79 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
+        #if SWIFT_PACKAGE
+        ImageDrawing.bundles = [Bundle.module]
+        #endif
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = AppController(session: Session { CoreRuntime() })
+        window.rootViewController = AppController()
+        // `-animationSpeed 0.2` slows every animation, for recordings.
+        let speed = UserDefaults.standard.double(forKey: "animationSpeed")
+        if speed > 0 { window.layer.speed = Float(speed) }
         window.makeKeyAndVisible()
         self.window = window
     }
 }
 
-/// Shows a Delight app full screen: its background fills the window and its
-/// tree fills the safe area.
+/// Shows one of the linked Delight apps full screen, with a picker at the top
+/// to switch between them. Each app keeps its session, and its state, while
+/// another is shown. `-app Todo` on the command line picks the first one.
 final class AppController: UIViewController {
-    let session: Session
-    private lazy var host = NodeHostView(rootNode: session.root)
-
-    init(session: Session) {
-        self.session = session
-        super.init(nibName: nil, bundle: nil)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
+    /// The apps in examples/, by the names in their `app` lines.
+    static let apps = ["Counter", "Todo", "Feed"]
+    let linked = AppController.apps.filter(CoreRuntime.isLinked)
+    private(set) var stages: [String: Stage] = [:]
+    private(set) var current: Stage?
+    private lazy var picker = UISegmentedControl(items: linked)
+    private let container = UIView()
+    private var perfRun: PerfRun?
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
-        host.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(host)
+        picker.accessibilityIdentifier = "app picker"
+        picker.addTarget(self, action: #selector(picked), for: .valueChanged)
+        picker.isHidden = linked.count < 2
+        for subview in [picker, container] {
+            subview.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(subview)
+        }
+        let guide = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            host.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            host.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
-            host.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
-            host.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            picker.topAnchor.constraint(equalTo: guide.topAnchor, constant: 4),
+            picker.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 16),
+            picker.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -16),
+            container.topAnchor.constraint(equalTo: linked.count < 2 ? guide.topAnchor : picker.bottomAnchor, constant: linked.count < 2 ? 0 : 4),
+            container.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            container.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            container.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ])
+        let requested = UserDefaults.standard.string(forKey: "app")
+        let first = linked.first { $0.caseInsensitiveCompare(requested ?? "") == .orderedSame } ?? linked.first
+        if let first, let index = linked.firstIndex(of: first) {
+            picker.selectedSegmentIndex = index
+            show(first)
+        }
+        if UserDefaults.standard.bool(forKey: "perfRun"), let current {
+            perfRun = PerfRun(stage: current)
+            perfRun?.start()
+        }
+    }
+
+    @objc private func picked() {
+        show(linked[picker.selectedSegmentIndex])
+    }
+
+    private func show(_ name: String) {
+        current?.host.removeFromSuperview()
+        let stage = stages[name] ?? Stage(session: Session {
+            CoreRuntime(app: name) ?? CoreRuntime()
+        })
+        stages[name] = stage
+        current = stage
+        stage.host.frame = container.bounds
+        stage.host.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        container.addSubview(stage.host)
+        view.endEditing(true)
     }
 }
 #endif
