@@ -5,8 +5,7 @@ use std::time::Instant;
 
 use crate::{App, Ui, encode_ops, render_html, render_text};
 
-const USAGE: &str =
-    "usage: <app> [--timing] [--tap <button>]... [--snapshot | --html | --ops | --stats]";
+const USAGE: &str = "usage: <app> [--timing] [--tap <button> | --window <list> <from> <to>]... [--snapshot | --html | --ops | --stats]";
 
 /// Runs an app with the command line's arguments.
 pub fn main<A: App>() {
@@ -26,6 +25,17 @@ pub fn main<A: App>() {
                 ui.tap(&target).unwrap_or_else(|e| fail(&e));
                 if timing {
                     report(&format!("tap {target}"), started, &mut ui);
+                }
+            }
+            "--window" => {
+                let mut arg = || args.next().unwrap_or_else(|| fail(USAGE));
+                let target = arg();
+                let mut row = || arg().parse().unwrap_or_else(|_| fail(USAGE));
+                let (from, to) = (row(), row());
+                let started = Instant::now();
+                ui.window(&target, from, to).unwrap_or_else(|e| fail(&e));
+                if timing {
+                    report(&format!("window {target} {from}..{to}"), started, &mut ui);
                 }
             }
             "--snapshot" | "--html" | "--ops" | "--stats" => mode = Some(arg),

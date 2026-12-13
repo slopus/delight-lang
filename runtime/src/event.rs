@@ -1,4 +1,5 @@
-//! What a host sends back: taps, text edits, submits and moves, as JSON objects.
+//! What a host sends back: taps, text edits, submits, moves and list windows, as
+//! JSON objects.
 
 /// One event from a host. See docs/protocol.md.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,6 +19,13 @@ pub enum Event {
     /// A row of a reorderable `list` was dropped: taken out at `from` and put
     /// back so that it ends up at `to`.
     Move {
+        node: u32,
+        from: usize,
+        to: usize,
+    },
+    /// The rows of a windowed `list` the host wants filled: `from` up to, not
+    /// including, `to`.
+    Window {
         node: u32,
         from: usize,
         to: usize,
@@ -49,6 +57,11 @@ impl Event {
                     _ => return None,
                 },
                 "move" => Event::Move {
+                    node,
+                    from: num("from")? as usize,
+                    to: num("to")? as usize,
+                },
+                "window" => Event::Window {
                     node,
                     from: num("from")? as usize,
                     to: num("to")? as usize,
@@ -242,6 +255,14 @@ mod tests {
                 node: 5,
                 from: 3,
                 to: 0
+            })
+        );
+        assert_eq!(
+            Event::parse(r#"{"event":"window","node":5,"from":40,"to":90}"#),
+            Some(Event::Window {
+                node: 5,
+                from: 40,
+                to: 90
             })
         );
         assert_eq!(Event::parse(r#"{"event":"move","node":5,"from":3}"#), None);

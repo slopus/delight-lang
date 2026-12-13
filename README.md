@@ -42,7 +42,7 @@ cargo run -- check examples/counter.dl     # names, types, tokens and ids
 cargo run -- test  examples/counter.dl     # the file's `test` blocks
 cargo run -- run   examples/counter.dl     # an interactive terminal window
 cargo run -- run   examples/counter.dl -- --tap + --snapshot   # or --html, --ops, --stats
-cargo run -- run   examples/feed.dl --release -- --timing --tap top --tap like   # time and op bytes per step
+cargo run -- run   examples/feed.dl --release -- --timing --tap top --tap like --window feed 500 530   # time and op bytes per step
 cargo run -- emit  examples/counter.dl     # the generated Rust
 cargo run -- staticlib examples/*.dl --target aarch64-apple-ios-sim -o libdelight_app.a   # every app in one library
 ```
@@ -133,7 +133,17 @@ per item.
 **Rows are keyed.** A `for` row keeps its nodes for as long as its item exists,
 found by the item's identity and else by its `key`. A change to one item
 re-evaluates that row alone; a reorder evaluates nothing in any row and sends
-the list's new order as one `children` op, which hosts animate.
+the list's new order as one `children` op, which hosts animate. Each depth of
+nested `for`s has its own item and index, so a change to an inner item
+re-evaluates that inner row and not its siblings; `for`s nest at most 4 deep,
+and an app holds at most 56 states.
+
+**Lists are windowed.** A `list` whose rows come from one `for` with one
+element per item sends every row's id, but makes the content of only the rows
+in its window: the first 30, until the host asks for others. A change to an
+item outside the window costs nothing until the row comes into view. Opening
+the 10,000-post feed is 653 ops (86 KB) instead of 210,023 (12.6 MB), and a
+like is 0.07 ms of core time. See [docs/protocol.md](docs/protocol.md#windowed-lists).
 
 **Imperative code only follows `->`.** A handler is statements on one line,
 separated by `;`, or a call of a `fn`. Statements are `place = e`, `+=`, `-=`,
@@ -175,7 +185,8 @@ of pure `fn`s, records, lists and list operations.
 - **Native hosts apply ops.** The runtime never draws on a device. It emits
   batches of ops (`create`, `set`, `children`, `remove`; see
   [runtime/src/ops.rs](runtime/src/ops.rs)), and a host applies each batch in
-  one transaction, and sends back events (taps, text edits, submits, moves).
+  one transaction, and sends back events (taps, text edits, submits, moves,
+  and the window of rows a list should fill).
   [docs/protocol.md](docs/protocol.md) is the reference a host follows. On iOS the host maps them onto UltraView nodes, which lay
   out, measure text and draw off the main thread. `delight staticlib` builds
   one or more apps as one C library with the interface in
@@ -227,5 +238,4 @@ through [UltraView](https://github.com/slopus/ultraview), pinned by revision in
 
 Android and the web on the DOM; scrolling and other physics on iOS; components;
 pure functions on a worker pool; `state … on main` and `drag` bindings;
-mounting only the rows of a `list` near the viewport (the core sends every row
-today: opening the 10,000-post feed is 12.6 MB of ops).
+the iOS host sending `window` events as it scrolls.

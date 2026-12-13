@@ -4,9 +4,9 @@
 //! Dependencies are found at compile time. Every dynamic property carries the bit
 //! mask of the state it reads, so an update re-evaluates only the properties whose
 //! mask meets the changed state, and skips whole subtrees that read none of it.
-//! Inside a `for`, two more bits stand for the row's item and its index: a row is
-//! re-evaluated only when its own item changed, and a reorder moves rows without
-//! evaluating anything in them.
+//! Inside a `for`, two more bits stand for the row's item and its index, a pair
+//! for each depth of nesting: a row is re-evaluated only when its own item
+//! changed, and a reorder moves rows without evaluating anything in them.
 
 #![forbid(unsafe_code)]
 
@@ -24,14 +24,32 @@ pub use layout::{Canvas, render_text};
 pub use list::{ItemRef, List, same_item};
 pub use ops::{Op, encode_ops};
 pub use term::main;
-pub use ui::{Live, LiveElement, Row, Stats, Ui};
+pub use ui::{DEFAULT_WINDOW, Live, LiveElement, Row, Stats, Ui, Window};
 
 use std::fmt;
 
-/// The mask bit of a `for` row's item: set when the row's item changed.
-pub const ITEM: u64 = 1 << 62;
-/// The mask bit of a `for` row's index: set when the row moved.
-pub const INDEX: u64 = 1 << 63;
+/// How deeply `for`s nest. Each depth has its own item and index bits, above
+/// the state's.
+pub const MAX_LOOPS: usize = 4;
+/// How many states an app holds: the mask bits below the loops'.
+pub const MAX_STATES: usize = 64 - 2 * MAX_LOOPS;
+
+/// The mask bit of the item of a row of the `for` at `depth` (0 is outermost):
+/// set when that row's item changed.
+pub const fn item_bit(depth: usize) -> u64 {
+    1 << (MAX_STATES + 2 * depth)
+}
+
+/// The mask bit of the index of a row of the `for` at `depth`: set when the
+/// row moved.
+pub const fn index_bit(depth: usize) -> u64 {
+    1 << (MAX_STATES + 2 * depth + 1)
+}
+
+/// The item bit of the outermost `for`.
+pub const ITEM: u64 = item_bit(0);
+/// The index bit of the outermost `for`.
+pub const INDEX: u64 = index_bit(0);
 
 /// A value a property or an expression produces.
 #[derive(Clone, Debug, PartialEq)]

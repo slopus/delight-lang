@@ -233,9 +233,51 @@ fn rows_read_their_item_not_the_list() {
     .unwrap();
     let item = format!(
         "mask: {:#b}, eval: |s: &State, at: &[usize]| Value::Str((*s.items.row(at[0])).title.clone())",
-        1u64 << 62
+        1u64 << 56
     );
     assert!(compiled.rust.contains(&item), "{}", compiled.rust);
     assert!(compiled.rust.contains("Source::Dyn { mask: 0b10,"));
     assert!(compiled.rust.contains("mask: 0b1,\n"));
+}
+
+#[test]
+fn nested_rows_have_their_own_item_bits() {
+    let compiled = compile(
+        &records(
+            "type Group\n  items: [Item]\nstate groups: [Group] = []\n\
+             view\n  column\n    for g in groups\n      for item in g.items\n        \
+             text item.title\n        text \"{g.items.count}\"\n",
+        ),
+        "t.dl",
+    )
+    .unwrap();
+    let (outer, inner) = (1u64 << 56, 1u64 << 58);
+    // The inner `for` reads the outer item; its rows' title reads the inner one.
+    assert!(compiled.rust.contains(&format!("mask: {outer:#b},\n")));
+    assert!(
+        compiled
+            .rust
+            .contains(&format!("Source::Dyn {{ mask: {inner:#b},")),
+        "{}",
+        compiled.rust
+    );
+    assert!(
+        compiled
+            .rust
+            .contains(&format!("Source::Dyn {{ mask: {outer:#b},"))
+    );
+}
+
+#[test]
+fn fors_nest_four_deep() {
+    let mut view = String::from("view\n  column\n");
+    let mut list = "groups".to_string();
+    for depth in 0..5 {
+        let pad = "  ".repeat(depth + 2);
+        view += &format!("{pad}for x{depth} in {list}\n");
+        list = "[1, 2]".to_string();
+    }
+    view += &format!("{}text \"a\"\n", "  ".repeat(7));
+    let e = error(&records(&format!("state groups = [1]\n{view}")));
+    assert!(e.contains("`for`s nest at most 4 deep"), "{e}");
 }

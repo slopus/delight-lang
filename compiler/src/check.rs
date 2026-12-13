@@ -25,11 +25,22 @@ pub const JUSTIFIES: [&str; 4] = ["start", "center", "end", "between"];
 pub const FITS: [&str; 2] = ["fill", "fit"];
 pub const ANIMATIONS: [&str; 4] = ["none", "spring", "quick", "gentle"];
 
-/// State is tracked in one 64-bit mask; the top two bits stand for a `for` row's
-/// item and index (`delight_runtime::ITEM` and `INDEX`).
-pub const MAX_STATES: usize = 62;
-pub const ITEM: u64 = 1 << 62;
-pub const INDEX: u64 = 1 << 63;
+/// State is tracked in one 64-bit mask; the top bits stand for the item and the
+/// index of a `for` row, a pair for each depth of nesting
+/// (`delight_runtime::item_bit` and `index_bit`).
+pub const MAX_LOOPS: usize = 4;
+pub const MAX_STATES: usize = 64 - 2 * MAX_LOOPS;
+
+pub const fn item_bit(depth: usize) -> u64 {
+    1 << (MAX_STATES + 2 * depth)
+}
+
+pub const fn index_bit(depth: usize) -> u64 {
+    1 << (MAX_STATES + 2 * depth + 1)
+}
+
+/// The item bits of every depth.
+const ITEMS: u64 = 0x5555_5555_5555_5555 & !((1 << MAX_STATES) - 1);
 
 const RUST_KEYWORDS: [&str; 39] = [
     "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
@@ -156,13 +167,13 @@ impl<'a> Scope<'a> {
         Ok(())
     }
 
-    /// The mask of the state an expression reads, with `ITEM` for any `for` item
-    /// and `INDEX` for any row index.
+    /// The mask of the state an expression reads, with the item bit of each `for`
+    /// whose item it reads and the index bit of each row index.
     pub fn deps(&self, e: &Expr) -> u64 {
         match &e.kind {
             ExprKind::Name(name) => match self.local(name) {
-                Some(Local::Item { .. }) => ITEM,
-                Some(Local::Index { .. }) => INDEX,
+                Some(Local::Item { depth, .. }) => item_bit(*depth),
+                Some(Local::Index { depth }) => index_bit(*depth),
                 Some(_) => 0,
                 None => self.env.slot(name).map_or(0, |(i, _)| 1 << i),
             },
@@ -910,6 +921,12 @@ fn check_view(scope: &Scope, view: &View, facts: &mut ViewFacts) -> Result<(), E
             return Ok(());
         }
         View::For(f) => {
+            if scope.loops == MAX_LOOPS {
+                return Err(Error::new(
+                    f.pos,
+                    format!("`for`s nest at most {MAX_LOOPS} deep"),
+                ));
+            }
             let item = scope.list_item(&f.list)?;
             scope.fresh(&f.var, f.pos)?;
             let mut inner = scope.with(
@@ -933,7 +950,7 @@ fn check_view(scope: &Scope, view: &View, facts: &mut ViewFacts) -> Result<(), E
                         format!("a key is an Int or a String, found {}", ty.name()),
                     ));
                 }
-                if inner.deps(key) & (INDEX | !(ITEM | INDEX)) != 0 {
+                if inner.deps(key) & !ITEMS != 0 {
                     return Err(Error::new(
                         key.pos,
                         "a key comes from the item alone, as in `key: item.id`",

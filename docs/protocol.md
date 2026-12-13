@@ -107,12 +107,13 @@ their ids for as long as the item they show exists, so the host diffs
 successive `children` of a list **by node id**:
 
 - an id that is new is an insert;
-- an id that is gone (it also gets a `remove`) is a removal;
+- an id that is gone (it also gets a `remove` if it was filled) is a removal;
 - an id at a new index is a move.
 
 A reorder in the app (sorting, moving an item) sends exactly one `children` op
-for the list and nothing else: no row is re-created and no row property is
-sent. Rows whose content changed get `set` ops for those properties only.
+for the list: no row is re-created and no row property is sent, apart from
+filling the rows a windowed list now has in its window (below). Rows whose
+content changed get `set` ops for those properties only.
 
 ### Windowed lists
 
@@ -154,8 +155,19 @@ and everything under it) only while the row is in the list's **window**.
 
 Other lists, and rows of a `for` outside a `list`, are always fully sent.
 
-Before windowing, opening the 10,000-post feed (examples/feed.dl) sent
-210,023 ops and 12.6 MB.
+For the 10,000-post feed (examples/feed.dl, release build, core time
+including encoding):
+
+| Step | Before windowing | Windowed |
+|---|---|---|
+| open | 210,023 ops, 12.6 MB, 40 ms | 653 ops, 86 KB, 3.2 ms |
+| sort (Top) | 2 ops, 58 KB, 2.7 ms | 662 ops, 88 KB, 2.2 ms |
+| Newest / Shuffle | 2 ops, 58 KB, 1.7 / 1.3 ms | 662 ops, 87 KB, 1.7 / 1.3 ms |
+| like | 1 op, 60 bytes, 0.47 ms | 1 op, 60 bytes, 0.07 ms |
+| window moved 30 rows | | 630 ops, 38 KB, 0.08 ms |
+
+A sort is the list's 58 KB `children` op plus the 30 rows it brings into the
+window. Opening is mostly the app building its 10,000 posts.
 
 ### Animation
 
@@ -206,7 +218,8 @@ extra keys are ignored.
   must not be greater than `to`). The core answers with the rows entering the
   window and drops the ones far outside it, as described in
   [Windowed lists](#windowed-lists). A host that never sends one sees the
-  first 30 rows filled. For a list that isn't windowed it changes nothing.
+  first 30 rows filled. It returns false for a node that isn't a windowed
+  list, or when `from > to`.
 
 ### Dragging
 

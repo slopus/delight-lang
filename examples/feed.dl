@@ -40,7 +40,8 @@ fn isSorted(list: [Post], from: Int): Bool = from + 1 >= list.count || (list[fro
 test "opens with ten thousand posts, newest first"
   expect posts.count == 10000
   expect posts[0].title == "Post number 1"
-  expect_text "Post number 10000"
+  expect posts[9999].title == "Post number 10000"
+  expect_text "Post number 30"
 
 test "top sorts by likes"
   tap "top"
