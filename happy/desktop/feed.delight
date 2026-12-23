@@ -1,0 +1,71 @@
+use "delight/store"
+
+import "../api/agents.delight"
+import "../api/artifacts.delight"
+import "../api/bots.delight"
+import "../api/events.delight"
+import "../api/feed.delight"
+import "../api/surfaces.delight"
+import "../api/users.delight"
+import "shared.delight"
+
+/// What happened on the server that the person has not looked at: the Activity page and its
+/// count. An entry names people, agents, bots, artifacts, todos and activities by ID only, and is
+/// shown once all it names has been read, so no row shows a stand-in name.
+///
+/// Replicates `feed/feed` and `feed/feedReferences`.
+store feed {
+  scope: server
+  idempotencyKey: mutationId
+
+  /// Newest change first. Only the newest entry of each artifact is shown.
+  lazy page: [api.feed.FeedItem] from api.feed.getFeed(limit: 50) {
+    key: id
+    page: cursor
+    live: [api.events.FeedItemCreated, api.events.FeedItemUpdated, api.events.FeedItemRemoved]
+  }
+  /// The badge on Activity: open highlights, read from `highlightsUnread`. Every other entry is
+  /// read by opening Activity and never counted.
+  eager unread: Int from api.feed.getFeed(limit: 1) {
+    blocking: false
+    live: [api.events.FeedUnreadUpdated, api.events.FeedHighlightsUpdated]
+  }
+  /// Entries new to the person on this visit: open when they came, or arriving while they look.
+  state newIds: [String] = []
+  /// Where they left the list, by row, so rows arriving above do not move it.
+  state scrollPosition: { rowId: String, offset: Int }?
+  state failure: store.shared.Failure?
+  action scrollPositionUpdate(position: { rowId: String, offset: Int }?) changes scrollPosition
+
+  // What entries name that no other store holds.
+  lazy people(ids: String): [api.users.User] from api.users.getUsers(ids) {
+    refetch: [api.events.ProfileUpdated, api.events.MemberUpdated]
+  }
+  lazy agent(agentId: String): api.agents.Agent from api.agents.getAgent(agentId) {
+    refetch: api.events.AgentUpdated
+  }
+  /// Archived bots too, which the bot list leaves out.
+  lazy bot(botId: String): api.bots.Bot from api.bots.getBot(botId) {
+    refetch: api.events.BotUpdated
+  }
+  lazy todo(artifactId: String, todoId: String): api.surfaces.Todo from api.artifacts.getArtifactTodo(artifactId, todoId) {
+    live: api.events.TodoUpdated
+  }
+
+  /// Coming to the page reads every entry up to the newest one held.
+  mutation readAll(through?: api.feed.FeedCursor) via api.feed.markFeedReadAll(body: { through: through }) {
+    optimistic: unread
+    changes: [page, newIds, failure]
+  }
+  /// An entry was opened, or its subject somewhere else in the window. A newer change than
+  /// `through` keeps it open.
+  mutation subjectSeen(subject: api.feed.FeedSeenSubject) via api.feed.markFeedSeen(body: { subjects: [subject] }) {
+    changes: [page, unread, newIds]
+  }
+
+  screen Activity { needs: page }
+  /// One entry, with what it names.
+  screen ActivityEntry(ids: String, agentId: String, botId: String, artifactId: String, todoId: String) {
+    prefetch: [people(ids), agent(agentId), bot(botId), todo(artifactId, todoId)]
+  }
+}

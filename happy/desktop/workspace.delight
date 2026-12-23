@@ -1,0 +1,303 @@
+use "delight/store"
+
+import "../api/agents.delight"
+import "../api/events.delight"
+import "../api/workspaces.delight"
+import "shared.delight"
+
+/// What is open: the conversation in front, its tabs and files, the panel beside it, and the
+/// dialogs that create, rename and archive. `group` is what tabs belong to: a project, a
+/// workspace, a bot or a task.
+///
+/// Replicates `happyAgentWorkspaceStore`, `happyAgentPanelStore`, `happyAgentWorkspaceMemory`,
+/// `happyAgentViewPreferences`, `happyAgentWorkspacePlace`, `happyAgentConversationRetention` and
+/// `happyAgentPanelChat`.
+store workspace {
+  scope: server
+
+  type FileKind = "file" | "diff" | "media" | "document"
+  type Placement = "panel" | "main" | "task"
+
+  type FileTab {
+    id: String
+    groupId: String
+    path: String
+    kind: FileKind
+    placement: Placement
+    /// Replaced by the next file opened, until edited or pinned.
+    preview: Bool
+    reveal?: store.shared.LineRange
+    /// Text typed over the file and not saved yet.
+    draft?: String
+    /// The hash the draft started from; the server refuses a save over another.
+    draftBase?: String
+    saving: Bool
+    saveError?: store.shared.Failure
+  }
+
+  type PanelTab =
+    | { kind: "terminal", id: String, groupId: String, label: String, placement: Placement }
+    | {
+      kind: "browser",
+      id: String,
+      groupId: String,
+      label: String,
+      placement: Placement,
+      url: String,
+      agentId: String,
+      networkId?: String,
+      /// Runs on this device's own network, not the agent's.
+      local?: Bool,
+      closed?: "computeDetached" | "computeOffline",
+    }
+    | { kind: "chat", id: String, groupId: String, label: String, placement: Placement, agentId: String }
+    | { kind: "artifact", id: String, groupId: String, label: String, placement: Placement, artifactId: String, version?: Int }
+
+  /// A tab as it is remembered across launches.
+  type RecentTab =
+    | { type: "session", groupId: String, sessionId: String, visitedAt?: Timestamp }
+    | { type: "file", groupId: String, path: String, fileKind: FileKind, visitedAt?: Timestamp }
+    | { type: "artifact", artifactId: String, visitedAt?: Timestamp }
+
+  type PeekTarget =
+    | { kind: "artifact", artifactId: String, version?: Int }
+    | { kind: "file", groupId: String, path: String, view: FileKind, selection?: store.shared.LineRange }
+    | { kind: "chat", groupId: String, agentId: String }
+
+  /// A comment on a line of a change, sent with the next message.
+  type FileComment {
+    id: String
+    path: String
+    lineNumber: Int
+    side: "deletions" | "additions"
+    text: String
+    /// The line it was written on changed since.
+    stale: Bool
+  }
+
+  type Review {
+    presentation: "stream" | "one-file"
+    activePath?: String
+    collapsed: [String]
+    viewed: [String]
+  }
+
+  type CreateDraft {
+    kind: "bot" | "task" | "bugReport"
+    name: String
+    submitting: Bool
+    error?: String
+  }
+
+  // Where the person is.
+  state address: { groupId?: String, conversationId?: String } = {}
+  /// The last conversation of each group, opened again with it.
+  state groupResume: Map<String, String> = {} { persist: true }
+  state focus: "main" | "side" | "peek" = "main"
+  /// Something opened over the window for a look, until closed or kept in a pane.
+  state peek: PeekTarget?
+  action conversationOpen(conversationId: String, groupId?: String) changes [address, groupResume, recentTabs, mainViewId]
+  action groupOpen(groupId: String) changes [address, groupResume, mainViewId]
+  action conversationClose changes address
+  action focusUpdate(pane: "main" | "side" | "peek") changes focus
+  action peekOpen(target: PeekTarget) changes [peek, focus]
+  action peekClose changes [peek, focus]
+  action peekKeep(pane: "main" | "side") changes [peek, focus, fileTabs, panelTabs]
+
+  // Tabs.
+  state fileTabs: [FileTab] = [] { persist: true }
+  /// Tab IDs in the person's order, by group.
+  state tabOrder: Map<String, [String]> = {} { persist: true }
+  /// The tab in front in the main area; null shows the conversation.
+  state mainViewId: String?
+  state recentTabs: [RecentTab] = [] { persist: true }
+  action fileOpen(groupId: String, path: String, kind: FileKind, selection?: store.shared.LineRange) changes [fileTabs, tabOrder, mainViewId, recentTabs, fileOpenFailure]
+  action filePreview(groupId: String, path: String, kind: FileKind) changes [fileTabs, mainViewId]
+  action fileClose(tabId: String) changes [fileTabs, tabOrder, mainViewId]
+  action mainViewSelect(viewId?: String) changes mainViewId
+  action tabReorder(tabId: String, afterId: String?) changes tabOrder
+  action viewPlacementUpdate(viewId: String, placement: Placement) changes [fileTabs, panelTabs]
+
+  /// Views left recently and kept mounted, the last left first, while they fit the device's
+  /// memory; leaving the group lets them go.
+  state retained: {
+    conversationIds: [String],
+    mainTabIds: [String],
+    panelTabIds: [String],
+    panelArtifactGroupIds: [String],
+  } = { conversationIds: [], mainTabIds: [], panelTabIds: [], panelArtifactGroupIds: [] }
+  /// How much a view holds, in rendered elements.
+  action viewSizeUpdate(viewId: String, size: Int) changes retained
+
+  // Files of a workspace.
+  lazy fileTree(workspaceId: String, path?: String): [api.workspaces.FileTreeEntry] from api.workspaces.getFileTree(workspaceId, path) {
+    page: cursor
+    refetch: [api.events.FilesUpdated, api.events.GitUpdated]
+  }
+  lazy fileSearch(workspaceId: String, query: String): [api.workspaces.FileMatch] from api.workspaces.searchFiles(workspaceId, query) {
+    evict: 1m
+  }
+  lazy file(workspaceId: String, path: String): api.workspaces.FileContentResponse from api.workspaces.readFile(workspaceId, path) {
+    evict: 10m
+    refetch: [api.events.FilesUpdated, api.events.GitUpdated]
+  }
+  /// The file as committed, the other side of a diff.
+  lazy fileRevision(workspaceId: String, path: String, revision: String): api.workspaces.FileRevisionResponse from api.workspaces.readFileRevision(workspaceId, path, revision) {
+    evict: 10m
+  }
+  /// Changed files, branch and counts.
+  lazy git(workspaceId: String): api.workspaces.GitState from api.workspaces.getWorkspaceGit(workspaceId) {
+    refetch: api.events.GitUpdated
+  }
+  /// Asks for git events of the workspaces on screen; renewed every 2 minutes while they are.
+  mutation gitWatch(workspaceIds: [String]) via api.workspaces.watchGit(body: { workspaceIds: workspaceIds })
+  /// The same on a computer an agent works on in Happy Cloud.
+  lazy agentFileTree(agentId: String, computerId: String, path?: String): [api.workspaces.FileTreeEntry] from api.agents.getAgentFileTree(agentId, computerId, path) {
+    page: cursor
+    refetch: [api.events.CheckoutUpdated, api.events.RunFinished]
+  }
+  lazy agentFile(agentId: String, computerId: String, path: String): api.workspaces.FileContentResponse from api.agents.readAgentFile(agentId, computerId, path) {
+    evict: 10m
+    refetch: [api.events.CheckoutUpdated, api.events.RunFinished]
+  }
+  lazy agentFileRevision(agentId: String, computerId: String, path: String, revision: String): api.workspaces.FileRevisionResponse from api.agents.readAgentFileRevision(agentId, computerId, path, revision) {
+    evict: 10m
+  }
+  /// A file outside any checkout that an agent linked.
+  lazy localFile(agentId: String, path: String): Bytes from api.agents.readLocalFile(agentId, path) {
+    evict: 10m
+  }
+
+  state fileOpenFailure: { path: String, message: String }?
+  action fileOpenFailureDismiss changes fileOpenFailure
+  action fileDraftUpdate(tabId: String, draft?: String) changes fileTabs
+  mutation fileSave(workspaceId: String, path: String, content: String, expectedHash: String?) via api.workspaces.writeFile(workspaceId, body: { path: path, content: content, expectedHash: expectedHash }) {
+    invalidates: [file(workspaceId, path), git(workspaceId)]
+    changes: fileTabs
+  }
+
+  // How files are shown.
+  state fileViewMode: "rendered" | "file" | "unified" | "split" = "rendered"
+  state fileViewWrap: Bool = true
+  state fileSearchQuery: String = ""
+  /// Kept per group on this device.
+  state filePreferences: Map<String, {
+    scope?: "changed" | "all",
+    layout?: "tree" | "flat",
+    panelSize?: store.shared.PaneSize,
+    treeOpened?: [String],
+    treeClosed?: [String],
+  }> = {} { persist: true }
+  action fileViewModeUpdate(mode: "rendered" | "file" | "unified" | "split") changes fileViewMode
+  action fileViewWrapUpdate(wrap: Bool) changes fileViewWrap
+  action fileSearchUpdate(query: String) changes fileSearchQuery
+  action fileScopeUpdate(groupId: String, scope: "changed" | "all") changes filePreferences
+  action fileLayoutUpdate(groupId: String, layout: "tree" | "flat") changes filePreferences
+  action fileTreeExpandedUpdate(groupId: String, path: String, expanded: Bool) changes filePreferences
+  action panelSizeUpdate(groupId: String, size: store.shared.PaneSize) changes filePreferences
+
+  // Reviewing a change.
+  state reviews: Map<String, Review> = {}
+  state comments: [FileComment] = []
+  state commentDraft: { path: String, lineNumber: Int, side: "deletions" | "additions", text: String }?
+  action reviewOpen(groupId: String) changes [reviews, mainViewId]
+  action reviewClose(groupId: String) changes [reviews, mainViewId]
+  action reviewUpdate(groupId: String, activePath?: String, collapsed?: [String], viewed?: [String]) changes reviews
+  action commentDraftUpdate(path: String, lineNumber: Int, side: "deletions" | "additions", text: String) changes commentDraft
+  action commentDraftCancel changes commentDraft
+  action commentDraftSubmit changes [commentDraft, comments]
+  action commentRemove(commentId: String) changes comments
+
+  // The panel beside the conversation.
+  state panelOpen: Bool = false { persist: true }
+  state panelTabs: [PanelTab] = [] { persist: true }
+  /// `files`, `artifacts`, `activity`, `usage`, `devices`, `preview`, `change`, `file`,
+  /// `artifact`, or a tab's ID.
+  state panelViewId: String = "files" { persist: true }
+  state panelUsageOpen: Bool = false
+  state panelDevicesOpen: Bool = false
+  /// The file the tree scrolls to and opens its folders for.
+  state panelFilesRevealPath: String?
+  state panelPreview: { entryId: String, mediaIndex?: Int }?
+  state panelChangePath: String?
+  state panelArtifact: { artifactId: String, version?: Int }? { persist: true }
+  state browserRecent: [{ url: String, label: String }] = [] { persist: true }
+  /// A task's side pane: what is in front and how wide it is.
+  state taskSide: {
+    owner: String,
+    shown: Bool,
+    front: "activity" | "start" | "local" | "shared",
+    startOpen: Bool,
+    size?: store.shared.PaneSize,
+  }?
+  /// Why no terminal can open here, such as an agent with no computer.
+  state terminalRefusal: String?
+  action panelToggle changes [panelOpen, taskSide]
+  action panelViewSelect(viewId: String) changes [panelOpen, panelViewId, taskSide]
+  action panelUsageUpdate(open: Bool) changes [panelUsageOpen, panelViewId]
+  action panelDevicesUpdate(open: Bool) changes [panelDevicesOpen, panelViewId]
+  action filesReveal(path?: String) changes [panelFilesRevealPath, panelOpen, panelViewId]
+  action previewOpen(entryId: String, mediaIndex?: Int) changes [panelPreview, panelOpen, panelViewId]
+  action previewClose changes [panelPreview, panelViewId]
+  action changeOpen(path: String) changes [panelChangePath, panelOpen, panelViewId]
+  action artifactViewOpen(artifactId: String, version?: Int) changes [panelArtifact, panelOpen, panelViewId]
+  action artifactViewClose changes [panelArtifact, panelViewId]
+  action terminalAdd(groupId: String) changes [panelTabs, panelOpen, panelViewId]
+  action browserAdd(groupId: String, agentId: String, url?: String, local?: Bool) changes [panelTabs, browserRecent, panelOpen, panelViewId]
+  action browserUpdate(tabId: String, url?: String, title?: String) changes [panelTabs, browserRecent]
+  action chatTabOpen(agentId: String, label: String) changes [panelTabs, panelOpen, panelViewId]
+  action artifactTabAdd(artifactId: String, version?: Int) changes [panelTabs, panelViewId]
+  action panelTabClose(tabId: String) changes [panelTabs, panelViewId]
+  action taskSideUpdate(shown?: Bool, front?: "activity" | "start" | "local" | "shared", size?: store.shared.PaneSize) changes taskSide
+
+  // Opening a group elsewhere, such as an editor or the file manager.
+  state openInTargets: [{ id: String, name: String }] = []
+  state openInRecent: String? { persist: true }
+  action openIn(groupId: String, target: String) changes openInRecent
+
+  // Dialogs.
+  state create: CreateDraft?
+  state projectClone: { repository: String, submitting: Bool, error?: String }?
+  state projectAdding: { pending: Bool, error?: String } = { pending: false }
+  state rename: { kind: "bot" | "task" | "project" | "workspace", id: String, currentName: String, draft: String, submitting: Bool }?
+  state botSettings: { botId: String, name: String, instructions: String, submitting: Bool, error?: String }?
+  /// Asks first when archiving a group or a conversation would stop work or lose changes.
+  state archiveConfirm: { kind: "project" | "worktree" | "session" | "subtask", id: String, name?: String, submitting: Bool, error?: String }?
+  state projectSettings: {
+    projectId: String,
+    mode: "default" | "local" | "docker",
+    image: String,
+    setupCommands: [String],
+    initialPromptDraft: String,
+    submitting: Bool,
+    error?: String,
+  }?
+  state taskBrowseOpen: Bool = false
+  action createOpen(kind: "bot" | "task" | "bugReport") changes create
+  action createNameUpdate(name: String) changes create
+  action createClose changes create
+  action projectCloneUpdate(repository?: String) changes projectClone
+  action renameOpen(kind: "bot" | "task" | "project" | "workspace", id: String) changes rename
+  action renameDraftUpdate(draft: String) changes rename
+  action renameCancel changes rename
+  action botSettingsUpdate(botId?: String, name?: String, instructions?: String) changes botSettings
+  action archiveConfirmOpen(kind: "project" | "worktree" | "session" | "subtask", id: String) changes archiveConfirm
+  action archiveConfirmClose changes archiveConfirm
+  action projectSettingsUpdate(mode?: "default" | "local" | "docker", image?: String, setupCommands?: [String], initialPrompt?: String) changes projectSettings
+  action taskBrowseUpdate(open: Bool) changes taskBrowseOpen
+
+  screen Files(workspaceId: String) {
+    needs: [fileTree(workspaceId), git(workspaceId)]
+  }
+  screen FileSearch(workspaceId: String, query: String) { needs: fileSearch(workspaceId, query) }
+  screen File(workspaceId: String, path: String) { needs: file(workspaceId, path) }
+  screen Change(workspaceId: String, path: String, revision: String) {
+    needs: [file(workspaceId, path), fileRevision(workspaceId, path, revision), git(workspaceId)]
+  }
+  screen AgentFiles(agentId: String, computerId: String) { needs: agentFileTree(agentId, computerId) }
+  screen AgentFile(agentId: String, computerId: String, path: String) { needs: agentFile(agentId, computerId, path) }
+  screen AgentChange(agentId: String, computerId: String, path: String, revision: String) {
+    needs: [agentFile(agentId, computerId, path), agentFileRevision(agentId, computerId, path, revision)]
+  }
+  screen LocalFile(agentId: String, path: String) { needs: localFile(agentId, path) }
+}

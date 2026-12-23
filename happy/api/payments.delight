@@ -1,0 +1,213 @@
+// The server's credits, subscriptions, spending cap and promotions, paid through Stripe.
+
+use "delight/api"
+
+import "common.delight"
+
+api payments {
+  title: "Payments"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// The server's credits, payment method, cap and pending top-ups.
+  endpoint getPayments: GET "/v0/payments" {
+    returns Payments
+  }
+
+  /// A Stripe Checkout page that saves a card or Link.
+  endpoint setUpPaymentMethod: POST "/v0/payments/setup" {
+    body OpenStripeRequest
+    returns { url: String? }
+  }
+
+  /// A Stripe Checkout page paying for credits. Repeating it with the same `idempotencyKey` answers
+  /// the same top-up and page.
+  endpoint createTopUp: POST "/v0/payments/top-ups" {
+    body CreateTopUpRequest
+    returns 201 { topUp: TopUp, url: String? }
+    errors InvalidAmount
+  }
+
+  /// Entries newest first.
+  endpoint listLedger: GET "/v0/payments/ledger" {
+    query before?: String
+    query limit?: Int
+    returns { entries: [LedgerEntry], nextCursor: String? }
+  }
+
+  /// The server's monthly subscriptions, paid from its credits.
+  endpoint listSubscriptions: GET "/v0/payments/subscriptions" {
+    returns { subscriptions: [Subscription] }
+  }
+
+  /// Turns the subscription on or off, or retries its payment, at the version the caller saw.
+  endpoint changeSubscription: PUT "/v0/payments/subscriptions/{id}" {
+    path id: String
+    body ChangeSubscriptionRequest
+    returns { subscription: Subscription }
+  }
+
+  /// The monthly spending cap, or none.
+  endpoint setSpendingCap: PUT "/v0/payments/cap" {
+    body SetSpendingCapRequest
+    returns Payments
+  }
+
+  /// Stripe's Customer Portal, where cards are changed and removed.
+  endpoint openPaymentPortal: POST "/v0/payments/portal" {
+    body OpenStripeRequest
+    returns { url: String }
+  }
+
+  /// Reads the team's payment method and its open top-ups' Checkouts back from Stripe, for when a
+  /// webhook is late or missing, each from the Stripe of the mode it was made in (one this
+  /// deployment no longer has is skipped). Stripe is asked about at most five top-ups.
+  endpoint syncPayments: POST "/v0/payments/sync" {
+    returns Payments
+  }
+
+  /// The promotions active now, each as the caller sees it here.
+  endpoint listPromotions: GET "/v0/promotions" {
+    returns { promotions: [Promotion] }
+  }
+
+  /// One promotion as the caller sees it here; `404 promotion_not_found` when there is none by that
+  /// ID, or it is off or outside its dates.
+  endpoint getPromotion: GET "/v0/promotions/{id}" {
+    path id: String
+    returns Promotion
+    errors PromotionNotFound
+  }
+
+  error InvalidAmount 400 { code: "invalid_amount", error: String }
+  error PromotionNotFound 404 { code: "promotion_not_found", error: String }
+
+  /// The team's Payments as `GET /v0/payments` answers it.
+  type Payments {
+    enabled: Bool
+    mode: ("test" | "live")?
+    currency: String
+    paymentMethod: {
+      type: "card" | "link"
+      brand: String?
+      last4: String?
+      expMonth: Int?
+      expYear: Int?
+    }?
+    balance: Money
+    held: Money
+    available: Money
+    spentThisPeriod: Money
+    expiring: Money
+    nextExpiry: { at: api.common.Timestamp, amount: Money }?
+    period: { startsAt: api.common.Timestamp, endsAt: api.common.Timestamp }
+    cap: {
+      limit: Money
+      period: "month"
+      remaining: Money
+      resetsAt: api.common.Timestamp
+    }?
+    standing: { hasPaymentMethod: Bool, paidUp: Bool, hasCredit: Bool }
+    pendingTopUps: [{
+      id: String
+      amount: Money
+      mode: ("live" | "test")?
+      createdAt: api.common.Timestamp
+    }]
+    updatedAt: api.common.Timestamp?
+  }
+
+  /// An amount in the currency's smallest unit.
+  type Money {
+    minor: Int
+    currency: String
+  }
+
+  /// The body of `setup` and `portal`: where the person goes back to, the app's closing page unless
+  /// `"web"`.
+  type OpenStripeRequest {
+    returnTo?: "app" | "web" | "mobile"
+  }
+
+  type CreateTopUpRequest {
+    amount: Money
+    idempotencyKey?: String
+    returnTo?: "app" | "web" | "mobile"
+  }
+
+  type TopUp {
+    id: String
+    amount: Money
+    state: "open" | "paid" | "ended"
+    mode: ("live" | "test")?
+    createdAt: api.common.Timestamp
+  }
+
+  type Subscription {
+    id: String
+    version: Int
+    kind: String
+    label: String
+    status: String
+    autoRenew: Bool
+    price: Money?
+    authorizedPrice: Money?
+    period: String
+    termsVersion: Int
+    paidThrough: Int
+    graceEndsAt: api.common.Timestamp?
+    nextAttemptAt: api.common.Timestamp?
+    endedAt: api.common.Timestamp?
+    reason: String?
+    notice: String?
+    canEnable: Bool
+    canCancel: Bool
+    canRetry: Bool
+  }
+
+  type SetSpendingCapRequest {
+    /// Null for no cap.
+    limit: Money?
+  }
+
+  /// An offer Happy makes, such as credit for a server's first card, as the caller sees it here.
+  type Promotion {
+    id: String
+    title: String
+    headline: String
+    description: String
+    howTo: String
+    perks: [{ emoji: String, title: String, detail: String }]
+    reward: { credit: Money, expiresInDays: Int }
+    status: "available" | "claimed" | "notEligible"
+    claimedAt: api.common.Timestamp?
+    /// Why it is `notEligible`, in a sentence.
+    reason: String?
+    endsAt: api.common.Timestamp?
+  }
+
+  type LedgerEntry {
+    id: String
+    kind: "top_up" | "charge" | "refund" | "adjustment" | "expiry"
+    amount: Money
+    balanceAfter: { minor: Int, currency: String }
+    memo: String
+    actor: { kind: "user" | "agent" | "stripe" | "operator", id: String? }?
+    mode: ("live" | "test")?
+    expiresAt: Int?
+    createdAt: api.common.Timestamp
+  }
+
+  /// What an owner agrees to, retries or turns off, at the version they saw.
+  type ChangeSubscriptionRequest =
+    | { version: Int, autoRenew: true, price: Money, termsVersion: Int }
+    | { version: Int, autoRenew: false }
+    | { version: Int, retry: true }
+}

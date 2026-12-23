@@ -1,0 +1,122 @@
+// Live cards of the work agents have under way.
+
+use "delight/api"
+
+import "common.delight"
+import "messages.delight"
+
+api activities {
+  title: "Activities"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// The activities of the member's own tasks and conversations (`main`, the default) or of the
+  /// tasks they follow and do not own (`team`), open ones the most recently updated first,
+  /// completed ones the most recently completed first.
+  endpoint listActivities: GET "/v0/activities" {
+    query state?: "open" | "completed"
+    query view?: "main" | "team"
+    query limit?: Int @min(1) @max(100)
+    query cursor?: String
+    returns ActivityPage
+  }
+
+  /// One activity, with `view`, which of the member's lists it is in: null for neither, a task they
+  /// left or one archived.
+  endpoint getActivity: GET "/v0/activities/{id}" {
+    path id: String
+    returns ViewedActivity
+  }
+
+  /// The bytes of the picture at `index` of an activity's `images` (its card's `media/<index>`),
+  /// `404` unless the member may see its agent. Only its latest card's pictures are served, as only
+  /// its latest card is.
+  endpoint getActivityMedia: GET "/v0/activities/{id}/media/{index}" {
+    path id: String
+    path index: String
+    returns Bytes
+  }
+
+  /// An agent's activities, with `tree` those of every agent below it the member may see too.
+  endpoint listAgentActivities: GET "/v0/agents/{agentId}/activities" {
+    path agentId: String
+    query state?: "open" | "completed" | "all"
+    query tree?: Bool
+    query limit?: Int
+    query cursor?: String
+    returns ActivityPage
+  }
+
+  type ActivityPage {
+    items: [Activity]
+    nextCursor: String?
+  }
+
+  /// A live card an agent keeps while it works.
+  type Activity {
+    id: String
+    agentId: String
+    rootAgentId: String
+    title: String
+    /// One sentence about where it stands.
+    summary: String
+    state: "ongoing" | "paused" | "blocked" | "completed"
+    outcome: ("success" | "failure" | "canceled")?
+    status: ActivityPill?
+    version: String
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+    completedAt: api.common.Timestamp?
+    render: api.messages.GenUiRenderDocument
+    /// The pictures `render` shows, served by `getActivityMedia`.
+    images: [api.messages.GenUiImage]
+  }
+
+  type ViewedActivity {
+    id: String
+    agentId: String
+    rootAgentId: String
+    title: String
+    summary: String
+    state: "ongoing" | "paused" | "blocked" | "completed"
+    outcome: ("success" | "failure" | "canceled")?
+    status: ActivityPill?
+    version: String
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+    completedAt: api.common.Timestamp?
+    render: api.messages.GenUiRenderDocument
+    images: [api.messages.GenUiImage]
+    view: ("main" | "team")?
+  }
+
+  /// An activity without its card, as its events carry it.
+  type ActivityHead {
+    id: String
+    agentId: String
+    rootAgentId: String
+    title: String
+    summary: String
+    state: "ongoing" | "paused" | "blocked" | "completed"
+    outcome: ("success" | "failure" | "canceled")?
+    status: ActivityPill?
+    version: String
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+    completedAt: api.common.Timestamp?
+  }
+
+  /// The agent's own words and glyph for the pill; presentation only.
+  type ActivityPill {
+    label?: String @maxLength(24)
+    /// A name from the Gen UI icon set.
+    icon?: String
+  }
+}

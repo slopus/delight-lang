@@ -1,0 +1,258 @@
+// Setting a server up: the chat with Happy, its gates and the hand-off to a desktop.
+
+use "delight/api"
+
+import "common.delight"
+import "server.delight"
+
+api onboarding {
+  title: "Onboarding"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// What a fresh installation still needs.
+  endpoint getOnboarding: GET "/v0/onboarding" {
+    returns api.server.OnboardingState
+    serves: [local, cloud]
+  }
+
+  /// Idempotent.
+  endpoint completeOnboarding: POST "/v0/onboarding/complete" {
+    returns api.server.OnboardingCompletedResponse
+    serves: [local, cloud]
+  }
+
+  /// The chat after `after`, waiting up to `wait` seconds for something new. The first read starts
+  /// it: the agent speaks first.
+  endpoint readOnboardingChat: GET "/v0/onboarding/chat" {
+    query after?: String
+    query wait?: Int
+    returns OnboardingChat
+  }
+
+  /// The person's message, text to the agent message `reply_to` (left out while the agent works),
+  /// or the option they picked. Clients retry it indefinitely; every retry is answered the same.
+  endpoint sendOnboardingMessage: POST "/v0/onboarding/chat/messages" {
+    body OnboardingChatMessage
+    returns OnboardingChat
+    errors UnknownMessage
+  }
+
+  /// The person pressed Complete. Their onboarding here is finished and the server named as the
+  /// chat chose; the same again once completed.
+  endpoint completeOnboardingChat: POST "/v0/onboarding/chat/complete" {
+    returns { server: OnboardingServer }
+  }
+
+  /// The bytes of an image the caller's chat shows, only that chat's own media, whether it is open
+  /// or completed. The digest names the bytes, so they are cached for good.
+  endpoint getOnboardingMedia: GET "/v0/onboarding/chat/media/{digest}" {
+    path digest: String
+    returns Bytes
+  }
+
+  /// Forgets the desktop this onboarding was handed to.
+  endpoint cancelDesktopHandoff: POST "/v0/onboarding/desktop/cancel" {
+    body CancelDesktopHandoffRequest
+    returns { cancelled: Bool }
+  }
+
+  /// The intro page's button. Sends the caller's Chief of Staff its first prompt, once their own
+  /// onboarding finished, and wakes it. A repeat, or a conversation that has a message already,
+  /// sends nothing.
+  endpoint startChiefOfStaff: POST "/v0/onboarding/chief/start" {
+    body SessionPrecondition?
+    returns { agentId: String, messageId: String?, started: true }
+  }
+
+  /// Skips an optional gate that applies to the caller, for them (a person gate) or the team (an
+  /// organization gate, which only an owner sees).
+  endpoint skipOnboardingGate: POST "/v0/onboarding/gates/{gate}/skip" {
+    path gate: String
+    body SessionPrecondition?
+    returns Onboarding
+  }
+
+  error UnknownMessage 404 { code: "unknown_message", error: String }
+
+  type CancelDesktopHandoffRequest {
+    handoffId: String
+  }
+
+  /// The authenticated member is fixed for the request. Compare against that same identity before
+  /// any writes, including welcome or landing effects. Older clients send an empty body and have no
+  /// precondition.
+  type SessionPrecondition {
+    sessionBinding?: String
+  }
+
+  /// The onboarding chat after the cursor asked for: Happy talks a new person through setup.
+  type OnboardingChat {
+    /// `completable` shows the Complete button; `completed` is the end.
+    status: "working" | "waiting" | "completable" | "completed"
+    /// In order; an item never changes once sent.
+    items: [OnboardingChatItem]
+    input: OnboardingChatInput
+    /// The agent item the input belongs to.
+    awaiting: String?
+    avatar?: "founder" | "happy"
+    text_open: Bool
+    typing?: Bool
+    server?: OnboardingServer
+    /// What became of the message just sent.
+    answer?: { reply_to: String?, outcome: String }
+    cursor: String
+  }
+
+  type OnboardingChatItem {
+    id: String
+    role: "agent" | "user"
+    /// An agent's is Markdown.
+    text: String
+    option_id: String?
+    option_ids?: [String]
+    attachments: [OnboardingAttachment]
+    /// The agent item a person's answers.
+    reply_to: String?
+    step: { id: String, outcome: "done" | "skipped" }?
+    offers_step: String?
+    offers_focus: OnboardingFocus?
+    offers_copy?: OnboardingStepCopy?
+    /// RFC 3339.
+    created_at: String
+  }
+
+  enum OnboardingFocus { github, gitlab, claude, chatgpt }
+
+  /// What the agent offers, meaningful while `waiting`.
+  type OnboardingChatInput =
+    | { kind: "none" }
+    | { kind: "text", placeholder: String? }
+    | {
+      kind: "options"
+      multiple?: true
+      options: [{ id: String, label: String, image?: OnboardingImage }]
+      text?: { placeholder: String? }
+    }
+    | { kind: "step", step: String, focus?: OnboardingFocus, copy?: OnboardingStepCopy }
+    | { kind: "theme", themes: [{ id: "system" | "light" | "dark", label: String }] }
+
+  /// Bytes on the web, or this chat's own media by SHA-256.
+  type OnboardingImage =
+    | { url: String }
+    | { media: String, mime: String, width?: Int, height?: Int }
+
+  type OnboardingAttachment =
+    | { kind: "image", url: String }
+    | { kind: "image", media: String, mime: String, width?: Int, height?: Int }
+    | { kind: "video" | "link" | "file", url: String, title?: String }
+
+  /// The agent's own words on a step's card; the app's own where one is left out.
+  type OnboardingStepCopy {
+    title?: String @maxLength(40)
+    body?: String @maxLength(300)
+    primary_label?: String @maxLength(40)
+    skip_label?: String @maxLength(40)
+    skipped_text?: String @maxLength(40)
+    done_text?: String @maxLength(40)
+    screen_title?: String @maxLength(40)
+    screen_body?: String @maxLength(300)
+  }
+
+  /// The person's answer: text, an option, several options, or nothing but a nudge to read on.
+  type OnboardingChatMessage {
+    /// The agent message it answers; left out while the agent works.
+    reply_to?: String
+    text?: String
+    option_id?: String
+    option_ids?: [String]
+    /// A setup step done or skipped on its card.
+    step?: { id: String, outcome: "done" | "skipped" | "installed" }
+    /// What the person writes from, for a step that installs an app.
+    device?: { kind: String, platform: String }
+    after?: String
+  }
+
+  /// The server as the chat's answers name it.
+  type OnboardingServer {
+    id: String
+    name: String
+    onboarding_chat_open: Bool
+  }
+
+  enum OnboardingGateId {
+    profile, inference, plugins, computer, teammates, mobileApp, notifications, paymentMethod,
+    payment
+  }
+
+  /// One thing to set up.
+  type OnboardingGate {
+    id: OnboardingGateId
+    scope: "member" | "server"
+    requirement: "off" | "optional" | "required"
+    status: "done" | "open" | "skipped" | "unavailable"
+    /// The app stays in onboarding while it is open.
+    blocking: Bool
+    canComplete: Bool
+    /// What its card needs, by gate.
+    data: Json
+  }
+
+  type ChiefOfStaffStep {
+    done: Bool
+    name: String?
+    botId: String?
+    agentId: String?
+    canTalk: Bool
+    started: Bool
+  }
+
+  /// Where the caller's onboarding stands. `steps`, `server` and `member` are the older form of
+  /// `gates`, for older apps.
+  type Onboarding {
+    completed: Bool
+    finished: Bool
+    /// The gates that hold it up.
+    blocking: [OnboardingGateId]
+    gates: [OnboardingGate]
+    person: { finished: Bool, gates: [OnboardingGateId] }
+    organization: { finished: Bool, gates: [OnboardingGateId] }
+    owners: [{ userId: String, name: String }]
+    steps: {
+      providers: { done: Bool, signedIn: [String], teamCredentials: Int }
+      profile: { done: Bool }
+      project: { done: Bool }
+      chiefOfStaff: ChiefOfStaffStep
+    }
+    server: {
+      completed: Bool
+      steps: {
+        providers: { done: Bool, signedIn: [String], readyNow: Bool }
+        chiefOfStaff: ChiefOfStaffStep
+      }
+    }
+    member: {
+      completed: Bool
+      steps: {
+        profile: { done: Bool }
+        providers: { done: Bool, signedIn: [String], readyNow: Bool }
+      }
+    }
+    /// Whether onboarding begun on a phone goes on at a desktop.
+    desktopHandoff?: DesktopHandoff
+  }
+
+  type DesktopHandoff =
+    | { state: "none", required: Bool, pairRedeemed?: true }
+    | { state: "pending", required: Bool, handoffId: String, expiresAt: Int }
+    | { state: "waiting", required: Bool, handoffId: String }
+    | { state: "desktop", required: Bool }
+    | { state: "paired", required: Bool }
+}

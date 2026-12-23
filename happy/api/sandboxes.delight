@@ -1,0 +1,113 @@
+// Computers rented by the minute and paid from the server's credits.
+
+use "delight/api"
+
+import "common.delight"
+
+api sandboxes {
+  title: "Sandboxes"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// The team's sandboxes, live ones and those that ended in the last day, newest first, the team's
+  /// idle limit, and whether the server is offered sandboxes now (`available`): without it, only
+  /// those made while it was are listed, to suspend or stop.
+  endpoint listSandboxes: GET "/v0/sandboxes" {
+    returns { sandboxes: [Sandbox], idleMinutes: Int, available: Bool }
+  }
+
+  /// Every tier the operator sells this server that it can make now (Happy Sandboxes installed and
+  /// active, the tier's provider enabled, and its backend here with its kind's key), with its
+  /// prices. None where the server is not offered sandboxes.
+  endpoint listSandboxTiers: GET "/v0/sandboxes/tiers" {
+    returns { tiers: [SandboxTier] }
+  }
+
+  /// The team's idle limit, which sandboxes made from now on get; `404` where the server is not
+  /// offered sandboxes.
+  endpoint updateSandboxSettings: PUT "/v0/sandboxes/settings" {
+    body UpdateSandboxSettingsRequest
+    returns { idleMinutes: Int }
+  }
+
+  /// Changes the sandbox: `action` is `suspend`, `resume` or `stop`. Answers it as it is now; its
+  /// `sandbox.updated` follows once the change is made.
+  endpoint changeSandbox: POST "/v0/sandboxes/{sandboxId}/{action}" {
+    path sandboxId: String
+    path action: String
+    body ChangeSandboxRequest
+    returns 202 { sandbox: Sandbox }
+    errors CannotSuspend, NotOffered
+  }
+
+  error CannotSuspend 409 { code: "cannot_suspend", error: String }
+  error NotOffered 409 { code: "not_offered", error: String }
+
+  /// A sandbox as `GET /v0/sandboxes` shows it (docs/sandboxes.md, "API"): times in ms.
+  /// `plugin_name` is its plugin's name, `agent_title` the title of the agent that made it.
+  type Sandbox {
+    id: String
+    name: String
+    plugin: String
+    pluginName: String
+    tier: String
+    state: "provisioning" | "running" | "suspended" | "stopped" | "failed"
+    stateAt: api.common.Timestamp
+    stoppedReason: String?
+    stoppedDetail: String?
+    agentId: String
+    agentTitle: String?
+    createdBy: String
+    billedMinutes: Int
+    suspendedMinutes: Int
+    chargedMinor: Int
+    idleMinutes: Int
+    maxRunMinutes: Int?
+    /// Null while it is suspended.
+    runEndsAt: api.common.Timestamp?
+    lastUsedAt: api.common.Timestamp
+    idleAt: api.common.Timestamp?
+    canSuspend: Bool
+    persistence: "backup" | "provider"
+    lastBackupAt: api.common.Timestamp?
+    backupBytes: Int?
+    backupSkippedFiles: Int?
+    createdAt: api.common.Timestamp
+  }
+
+  /// As `GET /v0/sandboxes/tiers` and `list_sandbox_tiers` show it: never the provider.
+  type SandboxTier {
+    plugin: String
+    pluginName: String
+    id: String
+    name: String
+    description: String
+    os: String
+    arch: String
+    vcpus: Int
+    memoryMb: Int
+    diskGb: Int
+    idle: "suspend" | "shutdown"
+    suspendKeepsMemory: Bool
+    maxRunMinutes: Int?
+    pricePerMinuteMinor: Float
+    suspendedPricePerMinuteMinor: Float?
+    currency: String
+  }
+
+  type UpdateSandboxSettingsRequest {
+    idleMinutes: Int
+    mutationId?: String
+  }
+
+  type ChangeSandboxRequest {
+    mutationId?: String
+  }
+}

@@ -1,0 +1,122 @@
+// Connections into other networks, held by `happy-tunnel` on a machine there.
+
+use "delight/api"
+
+import "clusterSecrets.delight"
+import "common.delight"
+import "compute.delight"
+
+api tunnels {
+  title: "Happy tunnels"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// Every member lists the tunnels the policies show them. `access` says whether they may add one:
+  /// `manage` on a tunnel not made yet, which only the policies on every tunnel decide.
+  endpoint listTunnels: GET "/v0/tunnels" {
+    returns { tunnels: [Tunnel], access: "manage" | "view" }
+  }
+
+  /// A single-use join token, shown once, with the command that joins and runs `happy-tunnel` with
+  /// it. Without a name the tunnel takes its machine's.
+  endpoint createTunnelJoinToken: POST "/v0/tunnels/join-tokens" {
+    body CreateTunnelJoinTokenRequest
+    returns 201 TunnelJoinToken
+  }
+
+  /// Renames it.
+  endpoint renameTunnel: PATCH "/v0/tunnels/{tunnelId}" {
+    path tunnelId: String
+    body RenameTunnelRequest
+    returns { tunnel: Tunnel }
+  }
+
+  /// Removes it. Its token is refused from now on, and its link ends with `bye revoked`; routes
+  /// through it stay, and say so, until they are deleted.
+  endpoint deleteTunnel: DELETE "/v0/tunnels/{tunnelId}" {
+    path tunnelId: String
+    returns 204
+  }
+
+  /// Spends a join token and makes the tunnel, named as the token says or after its machine.
+  endpoint joinTunnel: POST "/v0/tunnels/join" {
+    body JoinTunnelRequest
+    returns TunnelJoined
+    errors api.common.RateLimited
+    auth: none
+  }
+
+  /// The tunnel's link, a WebSocket. `happy-tunnel` keeps it open and is asked over it to reach
+  /// upstream services.
+  endpoint connectTunnel: GET "/v0/tunnels/connect" {
+    returns 101 Bytes
+    auth: tunnel
+  }
+
+  /// A tunnel as clients see it, with the routes through it the reader may see and what its
+  /// policies let them do.
+  type Tunnel {
+    id: String
+    name: String
+    status: "online" | "offline"
+    /// What its machine says of itself.
+    info: TunnelInfo?
+    lastSeenAt: api.common.Timestamp?
+    createdAt: api.common.Timestamp
+    createdBy: { userId: String, name: String? }
+    /// Endpoint secrets that go through it.
+    routes: [api.clusterSecrets.ClusterSecret]
+    access: { manage: Bool, use: Bool }
+  }
+
+  type CreateTunnelJoinTokenRequest {
+    name?: String
+  }
+
+  /// A single-use join token for a tunnel named `name` made by `maker`, once the tunnel policies
+  /// allow `manage` (`create`) on it, and the command that joins with it, reaching the cluster at
+  /// `origin` (the server's public origin when null).
+  type TunnelJoinToken {
+    token: String
+    joinUrl: String
+    expiresAt: Int
+    command: String
+    commands: api.compute.InstallCommands
+  }
+
+  type RenameTunnelRequest {
+    name: String
+  }
+
+  /// What `happy-tunnel join` sends.
+  type JoinTunnelRequest {
+    joinToken: String
+    installationId: String
+    name?: String
+    /// What the machine says of itself.
+    info?: TunnelInfo
+  }
+
+  type TunnelJoined {
+    nodeId: String
+    nodeToken: String
+    endpoint: String
+  }
+
+  /// What a tunnel's machine says of itself. Each part is null when it was not given.
+  type TunnelInfo {
+    installationId?: String?
+    name?: String?
+    hostname?: String?
+    os?: String?
+    arch?: String?
+    version?: String?
+  }
+}

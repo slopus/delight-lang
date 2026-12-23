@@ -1,0 +1,357 @@
+// Tasks: conversations about one piece of work, who joined them, and their order.
+
+use "delight/api"
+
+import "agents.delight"
+import "common.delight"
+import "repositories.delight"
+import "users.delight"
+
+api tasks {
+  title: "Tasks"
+  auth: bearer
+  serves: [local, cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// Every task oldest first, or with `scope: "joined"` only the caller's joined
+  /// tasks in the caller's order. `memberships` is always the caller's whole ordered list.
+  endpoint listTasks: GET "/v0/tasks" {
+    query scope?: TaskListScope
+    returns TaskListResponse
+  }
+
+  /// Create a task the caller owns and joins. Without a name it is `New Task`
+  /// until it names itself from its first message.
+  endpoint createTask: POST "/v0/tasks" {
+    body CreateTaskRequest
+    returns 201 TaskResponse
+  }
+
+  /// Rename; ends automatic naming for the task.
+  endpoint renameTask: PATCH "/v0/tasks/{taskId}" {
+    path taskId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body RenameTaskRequest
+    returns TaskResponse
+    errors PrivateIsFinal
+  }
+
+  /// The picture bytes; `null` when unchanged.
+  endpoint getTaskAvatar: GET "/v0/tasks/{taskId}/avatar" {
+    path taskId: String
+    header "If-None-Match"?: String
+    returns Bytes
+    returns 304
+  }
+
+  /// The limit is 8 MB.
+  endpoint setTaskAvatar: PUT "/v0/tasks/{taskId}/avatar" {
+    path taskId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body Bytes
+    returns TaskResponse
+  }
+
+  endpoint deleteTaskAvatar: DELETE "/v0/tasks/{taskId}/avatar" {
+    path taskId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    returns TaskResponse
+  }
+
+  /// The owner makes the task private, or takes an unpublished draft
+  /// back out of private, and sets or clears a private task's self-destruct timer.
+  endpoint updateTaskPrivacy: PATCH "/v0/tasks/{taskId}" {
+    path taskId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body UpdateTaskPrivacyRequest
+    returns TaskResponse
+    errors PrivateIsFinal
+  }
+
+  /// The owner deletes their private task for good, stopping its
+  /// work. Safe to repeat; a task that is not private is refused `409 not_private`.
+  endpoint deleteTask: DELETE "/v0/tasks/{taskId}" {
+    path taskId: String
+    returns 204
+  }
+
+  /// The task and the caller's membership, or `null`.
+  endpoint getTask: GET "/v0/tasks/{taskId}" {
+    path taskId: String
+    returns TaskResponse
+  }
+
+  /// Idempotent; a new membership goes to the top of the list.
+  endpoint joinTask: POST "/v0/tasks/{taskId}/join" {
+    path taskId: String
+    body { mutationId?: String }
+    returns TaskResponse
+  }
+
+  /// Clears the caller's `unread`; already read changes nothing.
+  endpoint markTaskRead: POST "/v0/tasks/{taskId}/read" {
+    path taskId: String
+    body { mutationId?: String }
+    returns TaskResponse
+  }
+
+  /// Idempotent; the task and its owner are unchanged.
+  endpoint leaveTask: POST "/v0/tasks/{taskId}/leave" {
+    path taskId: String
+    body { mutationId?: String }
+    returns TaskResponse
+  }
+
+  /// Moves it within the caller's own list only.
+  endpoint reorderTask: POST "/v0/tasks/{taskId}/reorder" {
+    path taskId: String
+    body ReorderTaskRequest
+    returns TaskResponse
+  }
+
+  /// Stops the task's work and keeps its folder and
+  /// memberships. Only callers whose task reports `canArchive` may do this.
+  endpoint archiveTask: POST "/v0/tasks/{taskId}/archive" {
+    path taskId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body { mutationId?: String }
+    returns TaskResponse
+  }
+
+  /// The same callers as archive.
+  endpoint unarchiveTask: POST "/v0/tasks/{taskId}/unarchive" {
+    path taskId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body { mutationId?: String }
+    returns TaskResponse
+  }
+
+  /// Which repositories every task the caller joined has checked out, in their order; a task
+  /// without a checkout is left out.
+  endpoint listTaskRepositories: GET "/v0/tasks/repositories" {
+    returns { tasks: [{ taskId: String, agentId: String, repositories: [api.repositories.RepositoryUse] }] }
+    serves: [cloud]
+  }
+
+  /// Pinned task groups are gone: the empty state, for clients that still read it. The sidebar
+  /// replaced them.
+  endpoint getTaskPins: GET "/v0/task-pins" {
+    returns { taskPins: TaskPins, cursor: String }
+    serves: [cloud]
+  }
+
+  error PrivateIsFinal 409 { code: "private_is_final", error: String }
+
+  /// A human display name: nonblank, bounded, and free of ASCII control characters.
+  type TaskName = String @maxLength(256) @minLength(1) @pattern("^(?=.*\\S)[^\\x00-\\x1f\\x7f]+$")
+
+  /// The immutable local folder name chosen when a task is created.
+  type TaskFolderName = String @maxLength(64) @minLength(1) @pattern("^[a-z][a-z0-9_]{0,63}$")
+
+  /// A task and its one independently versioned agent. Tasks have no order.
+  type Task {
+    /// The task's one agent, embedded in full for list rendering.
+    agent: api.agents.Agent
+    /// The task's own picture, `null` for none; absent from servers without
+    /// `capabilities.entityAvatars`. Its bytes are served by `GET /v0/tasks/:taskId/avatar`.
+    avatar?: api.common.EntityAvatar?
+    archivedAt: api.common.Timestamp?
+    /// When the archive began while the task's agent cleans up after itself, with `status`
+    /// `"archiving"`; `null` otherwise. Sent only by Happy Cloud.
+    archivingAt?: api.common.Timestamp?
+    /// Whether the caller may archive and unarchive the task. Caller-relative: absent from
+    /// `task.created` events and from daemons older than task archival routes.
+    canArchive?: Bool
+    /// Mirrors the dedicated workspace's compute.
+    compute: api.common.Compute
+    createdAt: api.common.Timestamp
+    /// The agent whose `create_task` call created the task.
+    creatorAgentId: api.common.Cuid2?
+    /// A draft: made by its owner and not started. Only its owner sees it, and the first message
+    /// the owner sends publishes it. Absent from daemons without drafts.
+    draft?: Bool
+    /// Immutable local snake_case folder name.
+    folderName: TaskFolderName
+    id: api.common.Cuid2
+    name: TaskName
+    /// Only its owner can ever read it, for good once published. Its agents keep it out of shared
+    /// memory. Absent from servers without `capabilities.privateTasks`.
+    private?: Bool
+    /// When a private task is deleted for good, in ms since the epoch; `null` without a timer.
+    /// Absent from servers without `capabilities.privateTasks`.
+    selfDestructAt?: api.common.Timestamp?
+    /// A generated label of at most 10 UTF-16 code units, absent until generated, after a rename,
+    /// and on older compatible daemons. Clients fall back to `name`.
+    shortName?: TaskName
+    /// The person the task belongs to; `null` in standalone mode or when nobody was identified.
+    ownerUserId: api.users.UserId?
+    /// When the owner left the task, taking it out of their own list; `null` while the owner is a
+    /// member. Absent from older daemons and daemons that do not track it.
+    ownerLeftAt?: api.common.Timestamp?
+    /// `"archiving"`, sent only by Happy Cloud, is the window where the archive is decided and the
+    /// task's agent cleans up after itself; clients treat it as archived.
+    status: "active" | "archiving" | "archived"
+    updatedAt: api.common.Timestamp
+    version: api.common.ResourceVersion
+    /// The task's dedicated workspace, distinct from the task and agent IDs.
+    workspaceId: api.common.Cuid2
+  }
+
+  /// What the member has not looked at in a task: `looped_in` by an agent, `mentioned` by a
+  /// teammate's message, or `new_messages`. The reason set may grow; clients treat an unknown
+  /// reason
+  /// as plain unread.
+  type TaskMembershipUnread {
+    reason: String @minLength(1) @maxLength(64)
+    /// When it was first marked; later activity keeps it.
+    since: api.common.Timestamp
+    /// The agent that looped the member in.
+    agentId?: api.common.Cuid2
+    /// The agent's one-sentence reason, shown to the member.
+    note?: String @minLength(1) @maxLength(500)
+    /// The teammate whose message mentioned the member.
+    userId?: api.users.UserId
+    /// Finished runs and other people's messages at or after `since`, derived and capped at 100.
+    /// Older daemons omit it.
+    count?: api.common.UnreadCount
+  }
+
+  /// One person's place in one task: joining puts the task in their own ordered list.
+  type TaskMembership {
+    joinedAt: api.common.Timestamp
+    /// Set until the member reads the task; `null` when nothing is unread. Older daemons omit it.
+    unread?: TaskMembershipUnread?
+    /// An opaque sort key within this member's own list.
+    orderKey: String
+    taskId: api.common.Cuid2
+    /// The member, or `null` for the one person of a standalone installation.
+    userId: api.users.UserId?
+  }
+
+  /// `GET /v0/tasks` query: every task, or only the caller's joined tasks in the caller's order.
+  enum TaskListScope { all, joined }
+
+  /// `GET /v0/tasks` — `memberships` is always every membership of the caller, in their order.
+  type TaskListResponse {
+    memberships: [TaskMembership]
+    tasks: [Task]
+  }
+
+  /// Every single-task route answers with the task and the caller's membership in it.
+  type TaskResponse {
+    membership: TaskMembership?
+    task: Task
+  }
+
+  /// `POST /v0/tasks` — a person creates a task, which they own and join.
+  type CreateTaskRequest {
+    /// The workspace and agent IDs name the new task's own, not existing entities.
+    agentId?: api.common.Cuid2
+    /// Makes a private, unstarted draft. A caller that already has an empty draft is answered
+    /// with that one instead.
+    draft?: Bool
+    /// Omitted, the daemon derives a unique folder name from `name`, or from `task` without one.
+    folderName?: TaskFolderName
+    /// The retry key: repeating it returns the existing task unchanged.
+    id?: api.common.Cuid2
+    mutationId?: api.common.MutationId
+    /// Omitted, the task is `New Task` until it names itself from its first message.
+    name?: TaskName
+    /// Makes it private from the start. Servers with `capabilities.privateTasks`.
+    private?: Bool
+    /// Deletes a private task this long after it is made. Servers with `capabilities.privateTasks`.
+    selfDestructAfterMs?: Int @min(1)
+    workspaceId?: api.common.Cuid2
+  }
+
+  /// `PATCH /v0/tasks/:taskId` — requires `If-Match`; the folder name never changes.
+  type RenameTaskRequest {
+    mutationId?: api.common.MutationId
+    name: TaskName
+  }
+
+  /// `PATCH /v0/tasks/:taskId` — the owner's privacy of a task, on servers with
+  /// `capabilities.privateTasks`. `private: true` is final once the task is published; `false` is
+  /// taken only while it is still an unpublished draft, and is otherwise refused `409
+  /// private_is_final`. `selfDestructAfterMs` sets a private task's timer from now, or clears it
+  /// with
+  /// `null`.
+  type UpdateTaskPrivacyRequest {
+    mutationId?: api.common.MutationId
+    private?: Bool
+    selfDestructAfterMs?: Int? @min(1)
+  }
+
+  /// `POST /v0/tasks/:taskId/reorder` — moves the task within the caller's own list only.
+  type ReorderTaskRequest {
+    /// The joined task to place this one after, or `null` to move it first.
+    afterId: api.common.Cuid2?
+    mutationId?: api.common.MutationId
+  }
+
+  /// Some fields of `Task`: only those that change are present.
+  type TaskChanges {
+    /// The task's one agent, embedded in full for list rendering.
+    agent?: api.agents.Agent
+    /// The task's own picture, `null` for none; absent from servers without
+    /// `capabilities.entityAvatars`. Its bytes are served by `GET /v0/tasks/:taskId/avatar`.
+    avatar?: api.common.EntityAvatar?
+    archivedAt?: api.common.Timestamp?
+    /// When the archive began while the task's agent cleans up after itself, with `status`
+    /// `"archiving"`; `null` otherwise. Sent only by Happy Cloud.
+    archivingAt?: api.common.Timestamp?
+    /// Whether the caller may archive and unarchive the task. Caller-relative: absent from
+    /// `task.created` events and from daemons older than task archival routes.
+    canArchive?: Bool
+    /// Mirrors the dedicated workspace's compute.
+    compute?: api.common.Compute
+    createdAt?: api.common.Timestamp
+    /// The agent whose `create_task` call created the task.
+    creatorAgentId?: api.common.Cuid2?
+    /// A draft: made by its owner and not started. Only its owner sees it, and the first message
+    /// the owner sends publishes it. Absent from daemons without drafts.
+    draft?: Bool
+    /// Immutable local snake_case folder name.
+    folderName?: TaskFolderName
+    id?: api.common.Cuid2
+    name?: TaskName
+    /// Only its owner can ever read it, for good once published. Its agents keep it out of shared
+    /// memory. Absent from servers without `capabilities.privateTasks`.
+    private?: Bool
+    /// When a private task is deleted for good, in ms since the epoch; `null` without a timer.
+    /// Absent from servers without `capabilities.privateTasks`.
+    selfDestructAt?: api.common.Timestamp?
+    /// A generated label of at most 10 UTF-16 code units, absent until generated, after a rename,
+    /// and on older compatible daemons. Clients fall back to `name`.
+    shortName?: TaskName
+    /// The person the task belongs to; `null` in standalone mode or when nobody was identified.
+    ownerUserId?: api.users.UserId?
+    /// When the owner left the task, taking it out of their own list; `null` while the owner is a
+    /// member. Absent from older daemons and daemons that do not track it.
+    ownerLeftAt?: api.common.Timestamp?
+    /// `"archiving"`, sent only by Happy Cloud, is the window where the archive is decided and the
+    /// task's agent cleans up after itself; clients treat it as archived.
+    status?: "active" | "archiving" | "archived"
+    updatedAt?: api.common.Timestamp
+    version?: api.common.ResourceVersion
+    /// The task's dedicated workspace, distinct from the task and agent IDs.
+    workspaceId?: api.common.Cuid2
+  }
+
+  type TaskPins {
+    revision: Int
+    groups: [Json]
+  }
+}

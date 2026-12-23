@@ -1,0 +1,240 @@
+use "delight/store"
+
+import "../api/common.delight"
+import "../api/conversations.delight"
+import "../api/events.delight"
+import "../api/messaging.delight"
+import "shared.delight"
+
+/// Channels and direct messages between people. Messages are written at once and sent in order;
+/// one the server refuses goes back to the composer.
+///
+/// Replicates `messagingStore`, `messagingChannelStore`, `messagingSideStore`, and
+/// `messagePinsStore`, `receiptsStore` and `typingStore` for channels.
+store messaging {
+  scope: server
+  idempotencyKey: mutationId
+
+  type Attachment {
+    id: String
+    name: String
+    size: Int
+    mime: String
+    status: "preparing" | "compressing" | "uploading" | "ready" | "failed"
+    /// Bytes sent, or how far the compression is.
+    progress?: Float
+    file?: api.messaging.MessagingFile
+    message?: String
+  }
+
+  type Draft {
+    text: String
+    attachments: [Attachment]
+    mentions: [String]
+    mentionsChannel: Bool
+    replyingToId?: String
+    forwarding?: store.shared.Forwarding
+  }
+
+  type Outgoing {
+    id: String
+    channelId: String
+    text: String
+    mentions: [String]
+    mentionsChannel: Bool
+    attachments: [api.messaging.MessagingFile]
+    replyToId: String?
+    forward?: api.messaging.ForwardedReference
+    stickerId?: String
+    createdAt: Timestamp
+  }
+
+  type Dialog =
+    | { kind: "channelCreate", saving: Bool, error?: store.shared.Failure }
+    | { kind: "dmCreate", saving: Bool, error?: store.shared.Failure }
+    | { kind: "browse", joining: [String], error?: store.shared.Failure }
+    | { kind: "forward", forwarding: store.shared.Forwarding, query: String, activeIndex: Int }
+
+  type SideTab =
+    | { kind: "page", id: String, label: String, url: String }
+    | { kind: "artifact", id: String, artifactId: String }
+    | { kind: "media", id: String, itemId: String, file: api.messaging.MessagingFile }
+    | { kind: "person", id: String, userId: String }
+
+  // The list.
+  eager channels: [api.messaging.ListedChannel] from api.messaging.listChannels {
+    blocking: false
+    live: [
+      api.events.MessagingChannelUpdated,
+      api.events.MessagingMemberUpdated,
+      api.events.MessagingMessageCreated,
+      api.events.MessagingMessageUpdated,
+      api.events.MessagingReadUpdated,
+    ]
+  }
+  /// The joined ones that are shown, channels and people apart.
+  derived sections: {
+    channels: [api.messaging.ListedChannel],
+    dms: [api.messaging.ListedChannel],
+    hidden: [api.messaging.ListedChannel],
+  } from channels
+  lazy channelsPublic: [api.messaging.Channel] from api.messaging.browseChannels
+  state dialog: Dialog?
+  state failure: store.shared.Failure?
+  action dialogOpen(dialog: Dialog) changes dialog
+  action dialogClose changes dialog
+  action forwardUpdate(query?: String, activeIndex?: Int) changes dialog
+  action failureDismiss changes failure
+
+  mutation channelCreate(input: api.messaging.CreateChannelRequest) via api.messaging.createChannel(body: input) {
+    changes: [channels, dialog]
+  }
+  mutation dmOpen(userIds: [String]) via api.messaging.openDirectMessage(body: { userIds: userIds }) {
+    changes: [channels, dialog]
+  }
+  mutation channelJoin(channelId: String) via api.messaging.joinChannel(channelId) {
+    changes: [channels, dialog]
+  }
+  mutation channelLeave(channelId: String) via api.messaging.leaveChannel(channelId) {
+    optimistic: channels
+    changes: failure
+  }
+  mutation channelReadMark(channelId: String, seq: Int) via api.messaging.markChannelRead(channelId, body: { seq: seq }) {
+    optimistic: channels
+  }
+  mutation channelUnreadMark(channelId: String, seq?: Int) via api.messaging.markChannelUnread(channelId, body: { seq: seq }) {
+    optimistic: channels
+  }
+  mutation channelNotifyUpdate(channelId: String, notify: "all" | "mentions" | "none" | "default") via api.messaging.updateChannelMembership(channelId, body: { notify: notify }) {
+    optimistic: channels
+    changes: failure
+  }
+  mutation channelHiddenUpdate(channelId: String, hidden: Bool) via api.messaging.updateChannelMembership(channelId, body: { hidden: hidden }) {
+    optimistic: channels
+    changes: failure
+  }
+
+  // One channel.
+  lazy channel(channelId: String): api.messaging.ChannelRecord from api.messaging.getChannel(channelId) {
+    evict: 10m
+    refetch: api.events.MessagingChannelUpdated
+  }
+  lazy members(channelId: String): [api.messaging.ChannelMember] from api.messaging.listChannelMembers(channelId) {
+    refetch: api.events.MessagingMemberUpdated
+  }
+  lazy messages(channelId: String, aroundId?: String): [api.messaging.ChannelMessage] from api.messaging.listChannelMessages(channelId, aroundId) {
+    key: id
+    page: cursor
+    evict: 10m
+    live: [api.events.MessagingMessageCreated, api.events.MessagingMessageUpdated, api.events.MessagingReactionsUpdated]
+  }
+  /// The person's own agent in this conversation, when it answers here.
+  lazy ownAgent(channelId: String): String? from api.messaging.getChannelAgent(channelId) {
+    refetch: api.events.MessagingAgentWorking
+  }
+  state drafts: Map<String, Draft> = {} { persist: true }
+  state outgoing: [Outgoing] = [] { persist: true }
+  state editing: { messageId: String, text: String }?
+  state channelSettings: { channelId: String, view: "about" | "members" | "add", saving: Bool, error?: store.shared.Failure }?
+  state scrollPositions: Map<String, { messageId?: String, offset: Float, following: Bool }> = {}
+  /// Where "new" starts, held still while the channel is open.
+  state unreadFromSeq: Map<String, Int> = {}
+  state reveal: { channelId: String, messageId: String, key: Int }?
+  /// Agents working on an answer in each channel.
+  state agentsWorking: Map<String, [String]> = {}
+
+  action draftUpdate(channelId: String, text: String) changes drafts
+  action attachmentAdd(channelId: String, name: String, file: Bytes) changes drafts
+  action attachmentRemove(channelId: String, id: String) changes drafts
+  action attachmentRetry(channelId: String, id: String) changes drafts
+  action messageReplyUpdate(channelId: String, messageId?: String) changes drafts
+  action messageForwardUpdate(channelId: String, forwarding?: store.shared.Forwarding) changes [drafts, dialog]
+  action messageEditUpdate(messageId?: String, text?: String) changes editing
+  action channelSettingsOpen(channelId: String, view: "about" | "members" | "add") changes channelSettings
+  action channelSettingsClose changes channelSettings
+  action messageReveal(channelId: String, messageId: String) changes [reveal, messages(channelId, ..)]
+
+  /// Files go up in pieces, named by their hash, before the message that carries them.
+  mutation fileUpload(channelId: String, digest: String, name: String, file: Bytes) via api.messaging.uploadChannelFile(channelId, digest, name, body: file) {
+    changes: drafts
+  }
+  mutation videoPosterUpload(channelId: String, digest: String, poster: Bytes) via api.messaging.uploadVideoPoster(channelId, digest, body: poster) {
+    changes: drafts
+  }
+  mutation messageSend(channelId: String, input: api.messaging.SendChannelMessageRequest) via api.messaging.sendChannelMessage(channelId, body: input) {
+    optimistic: [outgoing, drafts, messages(channelId, ..)]
+    changes: failure
+  }
+  mutation messageEdit(channelId: String, messageId: String, text: String, mentions?: [String], version: api.common.ResourceVersion) via api.messaging.editChannelMessage(channelId, messageId, body: { text: text, mentions: mentions }, "If-Match": version) {
+    optimistic: [messages(channelId, ..), editing]
+    changes: failure
+  }
+  mutation messageDelete(channelId: String, messageId: String, version: api.common.ResourceVersion) via api.messaging.deleteChannelMessage(channelId, messageId, "If-Match": version) {
+    optimistic: messages(channelId, ..)
+    changes: failure
+  }
+  mutation channelUpdate(channelId: String, input: api.messaging.UpdateChannelRequest, version: api.common.ResourceVersion) via api.messaging.updateChannel(channelId, body: input, "If-Match": version) {
+    optimistic: [channel(channelId), channels]
+    changes: channelSettings
+  }
+  mutation membersAdd(channelId: String, userIds: [String]) via api.messaging.addChannelMembers(channelId, body: { userIds: userIds }) {
+    optimistic: members(channelId)
+    changes: channelSettings
+  }
+  mutation memberRemove(channelId: String, userId: String) via api.messaging.removeChannelMember(channelId, userId) {
+    optimistic: members(channelId)
+    changes: channelSettings
+  }
+
+  mutation reactionAdd(channelId: String, messageId: String, emoji: String) via api.messaging.addChannelReaction(channelId, messageId, emoji) {
+    optimistic: messages(channelId, ..)
+    changes: failure
+  }
+  mutation reactionRemove(channelId: String, messageId: String, emoji: String) via api.messaging.removeChannelReaction(channelId, messageId, emoji) {
+    optimistic: messages(channelId, ..)
+    changes: failure
+  }
+  lazy pins(channelId: String): [api.conversations.MessagePin] from api.messaging.listChannelPins(channelId) {
+    key: messageId
+    live: api.events.ConversationPinsUpdated
+  }
+  mutation messagePin(channelId: String, messageId: String, afterMessageId?: String?) via api.messaging.pinChannelMessage(channelId, messageId, body: { afterMessageId: afterMessageId }) {
+    optimistic: pins(channelId)
+    changes: failure
+  }
+  mutation messageUnpin(channelId: String, messageId: String) via api.messaging.unpinChannelMessage(channelId, messageId, body: {}) {
+    optimistic: pins(channelId)
+    changes: failure
+  }
+  lazy receipts(channelId: String, messageIds: String): api.conversations.ReceiptStates from api.messaging.getChannelReceipts(channelId, messageIds) {
+    live: [api.events.ReceiptsUpdated, api.events.MessagingSeenUpdated]
+    refetch: api.events.ReceiptsReset
+  }
+  lazy messageReaders(channelId: String, messageId: String): api.conversations.MessageReaders from api.messaging.listChannelMessageReaders(channelId, messageId) {
+    refetch: api.events.MessagingSeenUpdated
+  }
+  mutation receiptsEnabledUpdate(channelId: String, enabled: Bool) via api.messaging.setChannelReceipts(channelId, body: { enabled: enabled })
+  state typists: Map<String, [String]> = {}
+  mutation typingUpdate(channelId: String, typing: Bool) via api.messaging.setChannelTyping(channelId, body: { typing: typing })
+
+  // The pane beside a channel: pages, artifacts, pictures and people it linked.
+  state sideOpen: Bool = false
+  state sideTabs: [SideTab] = []
+  /// `activity` or a tab's ID.
+  state sideActiveId: String = "activity"
+  state sideItemSelectedId: String?
+  action sideToggle changes sideOpen
+  action sideTabOpen(tab: SideTab) changes [sideOpen, sideTabs, sideActiveId]
+  action sideTabSelect(tabId: String) changes sideActiveId
+  action sideTabClose(tabId: String) changes [sideTabs, sideActiveId]
+  action sidePageUpdate(tabId: String, url?: String, title?: String) changes sideTabs
+  action sideItemSelect(id: String) changes sideItemSelectedId
+
+  screen Channel(channelId: String) {
+    needs: [channel(channelId), messages(channelId)]
+    prefetch: [members(channelId), pins(channelId), ownAgent(channelId)]
+  }
+  screen ChannelBrowse { needs: channelsPublic }
+  screen ChannelReceipts(channelId: String, messageIds: String) { needs: receipts(channelId, messageIds) }
+  screen ChannelReads(channelId: String, messageId: String) { needs: messageReaders(channelId, messageId) }
+}

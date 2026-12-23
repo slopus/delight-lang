@@ -3,21 +3,32 @@
 
 Store <: Base {
   Store = Decl*
-  Decl = State | Eager | Lazy | Mutation | Screen
+  Decl = TypeDecl | EnumDecl | State | Eager | Lazy | Derived | Mutation | Action | Screen | Setting
 
-  State = kw<"state"> ident ":" Type ("=" literal)? StateOptions?
+  // `scope: server`
+  Setting = ident ":" Value
+
+  State = kw<"state"> ident Params? ":" Type ("=" Default)? StateOptions?
   Eager = kw<"eager"> ident ":" Type kw<"from"> Call EagerOptions?
   Lazy = kw<"lazy"> ident Params? ":" Type kw<"from"> Call LazyOptions?
+  Derived = kw<"derived"> ident Params? ":" Type kw<"from"> Entries
   Mutation = kw<"mutation"> ident Params? kw<"via"> Call MutationOptions?
+  Action = kw<"action"> ident Params? kw<"changes"> Entries
   Screen = kw<"screen"> ident Params? ScreenOptions?
 
   Params = "(" Items<Param> ")"
-  Param = ident ":" Type
+  Param = ident "?"? ":" Type
+
+  // A literal, or a list or object of them.
+  Default = DefaultList | DefaultObject | literal
+  DefaultList = "[" Items<Default> "]"
+  DefaultObject = "{" Items<DefaultEntry> "}"
+  DefaultEntry = (ident | string) ":" Default
 
   // An endpoint of an API block, such as `api.todos.get(id)`.
   Call = qualified Args?
   Args = "(" Items<Arg> ")"
-  Arg = ident ":" Expr  -- named
+  Arg = (ident | string) ":" Expr  -- named
       | ident  -- short
 
   // What an argument can be: a name in scope, or literals built from them.
@@ -25,37 +36,48 @@ Store <: Base {
   ExprList = "[" Items<Expr> "]"
   ExprObject = "{" Items<ExprEntry> "}"
   ExprEntry = (ident | string) ":" Expr
-  Ref = ident Args?
+  Ref = qualified Args?
 
-  // One or more eager or lazy entries: `todos` or `[todos, todo(id)]`.
+  // One or more entries, of this store or another: `todos`,
+  // `[todos, todo(id), store.session.me]`.
   Entries = "[" Items<EntryRef> "]"  -- list
           | EntryRef  -- one
-  EntryRef = ident Args?
+  EntryRef = qualified EntryArgs?
+  // `..` stands for the arguments left out: every entry held with the ones given.
+  EntryArgs = "(" Items<Arg> ".." ")"  -- every
+            | Args  -- exact
+
+  // One or more realtime events of API blocks: `api.todos.TodoUpdated`.
+  Events = "[" Items<EventRef> "]"  -- list
+        | EventRef  -- one
+  EventRef = qualified
 
   StateOptions = "{" Opt<StateOption>* "}"
   StateOption = kw<"persist"> ":" boolean
   EagerOptions = "{" Opt<EagerOption>* "}"
-  EagerOption = kw<"persist"> ":" boolean  -- persist
-              | kw<"blocking"> ":" boolean  -- blocking
-              | kw<"refresh"> ":" Refresh  -- refresh
-  Refresh = "[" Items<RefreshWhen> "]"  -- list
-          | RefreshWhen  -- one
-  RefreshWhen = kw<"foreground">  -- foreground
-              | duration  -- every
+  EagerOption = kw<"blocking"> ":" boolean  -- blocking
+              | SyncOption  -- sync
   LazyOptions = "{" Opt<LazyOption>* "}"
   LazyOption = kw<"sync"> ":" (kw<"open"> | kw<"manual">)  -- sync
              | kw<"stale"> ":" duration  -- stale
              | kw<"evict"> ":" duration  -- evict
+             | SyncOption  -- shared
+  // What eager and lazy entries share.
+  SyncOption = kw<"persist"> ":" boolean  -- persist
+             | kw<"refresh"> ":" Refresh  -- refresh
              | kw<"key"> ":" ident  -- key
              | kw<"page"> ":" (kw<"cursor"> | kw<"offset">)  -- page
-             | kw<"persist"> ":" boolean  -- persist
+             | kw<"live"> ":" Events  -- live
+             | kw<"refetch"> ":" Events  -- refetch
+  Refresh = "[" Items<RefreshWhen> "]"  -- list
+          | RefreshWhen  -- one
+  RefreshWhen = kw<"foreground">  -- foreground
+              | duration  -- every
   MutationOptions = "{" Opt<MutationOption>* "}"
   MutationOption = kw<"optimistic"> ":" Entries  -- optimistic
                  | kw<"invalidates"> ":" Entries  -- invalidates
+                 | kw<"changes"> ":" Entries  -- changes
   ScreenOptions = "{" Opt<ScreenOption>* "}"
   ScreenOption = kw<"needs"> ":" Entries  -- needs
                | kw<"prefetch"> ":" Entries  -- prefetch
-
-  // Options are separated by newlines, spaces or commas.
-  Opt<option> = option ","?
 }

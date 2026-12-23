@@ -1,0 +1,937 @@
+// Agents and their conversations: sending, steering, stopping, models, drafts, processes, questions
+// and attachments.
+
+use "delight/api"
+
+import "bootstrap.delight"
+import "common.delight"
+import "media.delight"
+import "messages.delight"
+import "usage.delight"
+import "workspaces.delight"
+
+api agents {
+  title: "Agents"
+  auth: bearer
+  serves: [local, cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// One directory level of the agent's files on
+  /// `computerId`, paginated. A cluster route; `404` when the agent is not on that computer now.
+  endpoint getAgentFileTree: GET "/v0/agents/{agentId}/file-tree" {
+    path agentId: String
+    query computerId: String
+    query path?: String
+    query cursor?: String
+    query limit?: Int
+    returns api.workspaces.FileTreeResponse
+  }
+
+  /// Base64 content and its sha256, read on `computerId`.
+  endpoint readAgentFile: GET "/v0/agents/{agentId}/file" {
+    path agentId: String
+    query computerId: String
+    query path: String
+    returns api.workspaces.FileContentResponse
+  }
+
+  /// One file as of a revision, read on `computerId`.
+  endpoint readAgentFileRevision: GET "/v0/agents/{agentId}/file-revision" {
+    path agentId: String
+    query computerId: String
+    query path: String
+    query revision: String
+    returns api.workspaces.FileRevisionResponse
+  }
+
+  /// Creates a parentless, user-controlled workspace root.
+  endpoint createAgent: POST "/v0/agents" {
+    body CreateAgentRequest
+    returns AgentResponse
+  }
+
+  endpoint getAgent: GET "/v0/agents/{agentId}" {
+    path agentId: String
+    returns AgentResponse
+  }
+
+  /// The last submitted message mode.
+  endpoint getAgentMode: GET "/v0/agents/{agentId}/mode" {
+    path agentId: String
+    returns AgentModeResponse
+  }
+
+  /// Current agent state, activity, and cursor.
+  endpoint getAgentBootstrap: GET "/v0/agents/{agentId}/bootstrap" {
+    path agentId: String
+    returns api.bootstrap.AgentBootstrapResponse
+  }
+
+  /// Queues a message, or steers the run.
+  ///
+  /// The message is pending until inference accepts it; the acceptance travels
+  /// inside a `run.started` or `run.boundary` event, and the `runId` it brings
+  /// is the handle for `abortAgent`.
+  /// Execution provenance is omitted from outbound modes.
+  endpoint sendMessage: POST "/v0/agents/{agentId}/send" {
+    path agentId: String
+    body {
+      /// Optional client-chosen identity. Reusing it returns the existing message.
+      id?: api.common.Cuid2
+      /// The message text. Required, except beside a `sticker` block, which is sent without any;
+      /// may
+      /// be empty beside `forward`, whose comment it is.
+      text?: String
+      /// A Happy Messaging message to forward to the agent with this one. Send it only to a server
+      /// whose health reports `capabilities.agentForwards`: others refuse the whole send.
+      forward?: { channelId: String, messageId: String }
+      /// Opaque JSON to persist and return with this user message.
+      clientMetadata?: api.messages.ClientMetadata
+      /// The sending device, as reported to `reportEnvironment`. Send it only to a daemon whose
+      /// health
+      /// reports `capabilities.userEnvironment`: older daemons refuse the whole send.
+      deviceId?: String
+      /// Optional rich blocks accompanying the text. Image bytes travel inline; a `file` block
+      /// names
+      /// an attachment uploaded beforehand, to a daemon reporting `capabilities.attachments`.
+      content?: [api.messages.SendMessageBlock]
+      /// Retired compatibility field, accepted and ignored by current daemons.
+      quickReply?: Json
+      /// Defaults to `"queue"`. On an idle agent the two are identical.
+      delivery?: api.messages.MessageDelivery
+      /// Opaque context profile. Omitted and `null` both select the default profile.
+      profile?: String?
+      mode: api.common.MessageMode
+    }
+    returns api.messages.SendMessageResponse
+  }
+
+  /// A whole file in one request, up to 25 MiB.
+  /// Bytes the conversation already holds answer the existing attachment.
+  endpoint uploadAttachment: PUT "/v0/agents/{agentId}/attachments" {
+    path agentId: String
+    query name: String
+    body Bytes
+    returns 201 AttachmentResponse
+  }
+
+  /// One chunk of a file uploaded in
+  /// parts, named by the SHA-256 of the whole file. Chunks may go in any order or in parallel.
+  /// Without `data` the request only asks where the upload stands. Answers the upload while
+  /// bytes are missing, then the attachment.
+  endpoint uploadAttachmentChunk: PUT "/v0/agents/{agentId}/attachments/{attachmentId}" {
+    path agentId: String
+    path attachmentId: String
+    query name: String
+    header "Content-Range": String
+    body Bytes
+    returns 201 AttachmentChunkResponse
+  }
+
+  /// An attachment's bytes, or one range of
+  /// them; `null` when `ifNoneMatch` still matches.
+  endpoint getAttachment: GET "/v0/agents/{agentId}/attachments/{attachmentId}" {
+    path agentId: String
+    path attachmentId: String
+    returns Bytes
+    errors AttachmentRemoved, RangeNotSatisfiable
+  }
+
+  /// Cancels an upload still receiving
+  /// bytes, or discards an attachment no message has sent.
+  endpoint deleteAttachment: DELETE "/v0/agents/{agentId}/attachments/{attachmentId}" {
+    path agentId: String
+    path attachmentId: String
+    returns 204
+  }
+
+  /// The open question, or `null`.
+  endpoint getPendingQuestion: GET "/v0/agents/{agentId}/question" {
+    path agentId: String
+    returns PendingQuestionResponse
+  }
+
+  /// The run resumes.
+  ///
+  /// Answering is first-write-wins across clients: a second answer is `409`
+  /// carrying the question as it now stands.
+  endpoint answerQuestion: POST "/v0/agents/{agentId}/question/{questionId}/answer" {
+    path agentId: String
+    path questionId: String
+    body AnswerQuestionRequest
+    returns QuestionResponse
+  }
+
+  /// Immediately aborts this and every descendant run.
+  endpoint abortAgent: POST "/v0/agents/{agentId}/abort" {
+    path agentId: String
+    body AbortAgentRequest
+    returns 202 AgentAbortResponse
+  }
+
+  /// Summarizes older context for the model.
+  endpoint compactAgent: POST "/v0/agents/{agentId}/compact" {
+    path agentId: String
+    body MutationOnlyRequest
+    returns 202 AgentCompactResponse
+  }
+
+  /// The slash command's image bytes; `null` when the caller's `ETag` is still current.
+  endpoint getSlashCommandImage: GET "/v0/agents/{agentId}/slash-commands/{name}/image" {
+    path agentId: String
+    path name: String
+    header "If-None-Match"?: String
+    returns Bytes
+    returns 304
+  }
+
+  /// Invoke a slash command directly on the agent module that contributed it.
+  endpoint invokeSlashCommand: POST "/v0/agents/{agentId}/slash-commands/{name}" {
+    path agentId: String
+    path name: String
+    body InvokeSlashCommandRequest
+    returns 202 InvokeSlashCommandResponse
+  }
+
+  /// Clears `unread`.
+  endpoint markAgentRead: POST "/v0/agents/{agentId}/read" {
+    path agentId: String
+    body MutationOnlyRequest
+    returns AgentResponse
+  }
+
+  /// Keeps the history; aborts a running turn.
+  endpoint archiveAgent: POST "/v0/agents/{agentId}/archive" {
+    path agentId: String
+    body MutationOnlyRequest
+    returns AgentResponse
+  }
+
+  /// Idempotent.
+  endpoint unarchiveAgent: POST "/v0/agents/{agentId}/unarchive" {
+    path agentId: String
+    body MutationOnlyRequest
+    returns AgentResponse
+  }
+
+  /// Moves the agent in the list order.
+  endpoint reorderAgent: POST "/v0/agents/{agentId}/reorder" {
+    path agentId: String
+    body ReorderAgentRequest
+    returns AgentResponse
+  }
+
+  /// Moves a subtask among its siblings.
+  endpoint reorderSubtask: POST "/v0/agents/{agentId}/subtask-reorder" {
+    path agentId: String
+    body ReorderSubtaskRequest
+    returns AgentResponse
+  }
+
+  /// Saves or clears the composer draft.
+  endpoint saveAgentDraft: PUT "/v0/agents/{agentId}/draft" {
+    path agentId: String
+    body SaveAgentDraftRequest
+    returns AgentDraftResponse
+  }
+
+  /// Current composer state and LWW timestamp.
+  endpoint getAgentDraft: GET "/v0/agents/{agentId}/draft" {
+    path agentId: String
+    returns AgentDraftResponse
+  }
+
+  /// The agent's whole life, subagents included.
+  endpoint getAgentUsage: GET "/v0/agents/{agentId}/usage" {
+    path agentId: String
+    returns api.usage.AgentUsageResponse
+  }
+
+  /// Every subagent and process it set in motion.
+  endpoint getAgentActivity: GET "/v0/agents/{agentId}/activity" {
+    path agentId: String
+    returns AgentActivityResponse
+  }
+
+  /// Stops a running process.
+  endpoint stopProcess: DELETE "/v0/agents/{agentId}/processes/{processId}" {
+    path agentId: String
+    path processId: String
+    returns BackgroundProcessResponse
+  }
+
+  /// The account the conversation runs on, and one asked for.
+  endpoint getAgentAccount: GET "/v0/agents/{agentId}/account" {
+    path agentId: String
+    returns AgentAccountState
+    serves: [cloud]
+  }
+
+  /// Asks for another account of a connection the caller may use. The conversation takes it at its
+  /// next exchange on that connection if it can serve then, and is told either way; the request is
+  /// used once.
+  endpoint requestAgentAccount: PUT "/v0/agents/{agentId}/account" {
+    path agentId: String
+    body { connectionId: String, vendor: String, credentialId: String }
+    returns AgentAccountState
+    serves: [cloud]
+  }
+
+  /// Withdraw the request; the conversation stays where it is.
+  endpoint cancelAgentAccountRequest: DELETE "/v0/agents/{agentId}/account" {
+    path agentId: String
+    returns AgentAccountState
+    serves: [cloud]
+  }
+
+  /// A file of the agent's own cloud files, under `/local`.
+  endpoint readLocalFile: GET "/v0/agents/{agentId}/local-file" {
+    path agentId: String
+    query path: String
+    query download?: Bool
+    header "Range"?: String
+    returns Bytes
+    errors RangeNotSatisfiable
+    serves: [cloud]
+  }
+
+  error AttachmentRemoved 410 { code: "attachment_removed", error: String }
+  error RangeNotSatisfiable 416 { code: "range_not_satisfiable", error: String }
+
+  /// One request profile offered by one focused agent.
+  type AgentProfile {
+    /// The opaque value sent in a message's `profile` field.
+    id: String @minLength(1) @maxLength(512)
+    /// A short human-readable label.
+    name: String @minLength(1) @maxLength(128)
+    /// A concise explanation of when to use the profile.
+    description: String @minLength(1) @maxLength(1024)
+  }
+
+  /// What the agent is doing right now.
+  enum AgentStatus { idle, thinking, working, generating_tools, running_tools }
+
+  /// The interval of an active durable scheduling wait.
+  type AgentWait {
+    startedAt: Int @min(0)
+    dueAt: Int @min(0)
+  }
+
+  /// An automatic recovery in progress inside the current run, protocol 30 or newer. `kind` is a
+  /// failure kind: a provider retry carries the kind it is retrying, and the one retry after a
+  /// context reset carries `context_too_long`.
+  type AgentRetrying {
+    attempt: Int @min(1)
+    maxAttempts: Int @min(1)
+    kind: String @minLength(1) @maxLength(64)
+    /// The vendor being retried as named in a sentence, such as "Claude".
+    vendorName: String @minLength(1) @maxLength(128)
+  }
+
+  /// Why the agent has something the person has not looked at.
+  type AgentUnread {
+    reason: String
+    /// When it first became unread; later finished runs keep it.
+    since: api.common.Timestamp
+    /// Runs finished at or after `since`, derived and capped at 100. Older daemons omit it.
+    count?: api.common.UnreadCount
+  }
+
+  /// The whole composer state, so a message can be finished on another device.
+  type AgentDraft {
+    text: String
+    providerId: String
+    modelId: String
+    effort: api.common.Effort
+    serviceTier: api.common.ServiceTier?
+    permissionMode: api.common.PermissionMode
+  }
+
+  /// An agent's status line: plain text about where its work stands, on one line or on two lines
+  /// split by a single `\n`, neither of them empty.
+  type AgentStatusLine {
+    text: String @minLength(1) @maxLength(120) @pattern("^[^\\r\\n]+(?:\\n[^\\r\\n]+)?$")
+    updatedAt: api.common.Timestamp
+  }
+
+  /// Whether a Happy Cloud pool or runner is reachable.
+  enum ComputeStatus { online, offline }
+
+  /// Where a Happy Cloud agent's work runs; `none` means detached. Happy Agent never sends it. A
+  /// pool
+  /// or runner may carry a display `label`, the pool's name or the runner's hostname, and its
+  /// `status`. Objects stay open to fields a newer server adds.
+  type AgentCompute =
+    | { type: "none" }
+    | { type: "pool", poolId: String, label?: String, status?: ComputeStatus }
+    | { type: "runner", runnerId: String, label?: String, status?: ComputeStatus }
+
+  /// The pool or runner a Happy Cloud agent is held to, without display details.
+  type AgentEnforcedCompute = { type: "pool", poolId: String } | { type: "runner", runnerId: String }
+
+  /// The agent object.
+  type Agent {
+    archivedAt: api.common.Timestamp?
+    /// When the agent's archive began while it cleans up after itself before it is archived;
+    /// `null` otherwise. Clients treat it as archived. Sent only by Happy Cloud.
+    archivingAt?: api.common.Timestamp?
+    /// Whether the user-facing send route accepts messages for this agent.
+    canSendMessages?: Bool
+    /// Where a Happy Cloud agent runs; Happy Agent never sends it.
+    compute?: AgentCompute
+    createdAt: api.common.Timestamp
+    /// The pool or runner a Happy Cloud agent is held to, or null; Happy Agent never sends it.
+    enforcedCompute?: AgentEnforcedCompute?
+    id: api.common.Cuid2
+    /// When a person last wrote here or the status line last changed, else `createdAt`; it
+    /// never moves for runs, tool calls, or bookkeeping. Absent on older daemons.
+    lastActivityAt?: api.common.Timestamp
+    /// The newest event cursor for this agent, so a stream opens where this left off.
+    lastCursor: api.common.EventCursor
+    /// Whether another agent owns this agent's Agent Base ancestry.
+    managedByAnotherAgent?: Bool
+    /// Owner-local order for a user-visible root; `null` on an ordinary hidden subagent.
+    orderKey: String?
+    /// `null` when no agent manages this one; otherwise the managing parent.
+    parentAgentId: api.common.Cuid2?
+    /// The open question when the run is waiting on the person.
+    pendingQuestionId: api.common.Cuid2?
+    /// How many background processes started by this agent are running now.
+    processes: { running: Int }
+    status: AgentStatus
+    statusLine?: AgentStatusLine?
+    /// How many subagents this agent spawned over its life, and how many run now.
+    subagents: { running: Int, total: Int }
+    /// A user-interactive, parent-managed subtask. Absent means false on older daemons.
+    subtask?: Bool
+    /// Direct non-archived subtasks, recursively. Absent on older compatible daemons.
+    subtasks?: [Agent]
+    /// Order among the subtask's siblings; `null` until ordered, absent on older daemons.
+    subtaskOrderKey?: String?
+    title: String?
+    /// `"idle"` while no title has been generated yet.
+    titleStatus: "idle" | "ready"
+    /// Own recorded input + output on activity rows; null when unmeasured, absent on older daemons.
+    totalTokens?: Int? @min(0)
+    unread: AgentUnread?
+    updatedAt: api.common.Timestamp
+    /// Whether this agent belongs to a project or workspace's visible root-agent series.
+    userVisible?: Bool
+    version: api.common.ResourceVersion
+    /// Scheduling-owned wait interval, null when cleared; absent on older daemons.
+    wait?: AgentWait?
+    /// Automatic recovery in progress, null when none; absent on older daemons.
+    retrying?: AgentRetrying?
+    /// The workspace the agent runs in; its commands and edits land there.
+    workspaceId: api.common.Cuid2
+  }
+
+  /// Every single-agent route answers with this.
+  type AgentResponse {
+    slashCommands: [SlashCommand]
+    /// Absent only when talking to an older compatible daemon.
+    profiles?: [AgentProfile]
+    agent: Agent
+  }
+
+  /// `GET /v0/agents/:agentId/mode`
+  type AgentModeResponse {
+    /// Everything the last submitted message used; `null` before the first message.
+    mode: api.common.MessageMode?
+  }
+
+  /// Draft state is separate from agent lifecycle state and keeps clears ordered across clients.
+  type AgentDraftSnapshot {
+    value: AgentDraft?
+    updatedAt: api.common.Timestamp?
+  }
+
+  /// `GET|PUT /v0/agents/:agentId/draft`
+  type AgentDraftResponse {
+    draft: AgentDraftSnapshot
+  }
+
+  /// `POST /v0/agents/:agentId/abort`
+  type AgentAbortResponse {
+    slashCommands: [SlashCommand]
+    /// Absent only when talking to an older compatible daemon.
+    profiles?: [AgentProfile]
+    agent: Agent
+    /// The run winding down arrives through events from here.
+    cursor: api.common.EventCursor
+  }
+
+  /// `POST /v0/agents/:agentId/compact`
+  type AgentCompactResponse {
+    slashCommands: [SlashCommand]
+    /// Absent only when talking to an older compatible daemon.
+    profiles?: [AgentProfile]
+    agent: Agent
+    /// The standalone maintenance run created for explicit compaction.
+    run: api.messages.Run
+    /// The durable service message, normally carrying a running compaction block.
+    message: api.messages.CompactionMessage
+    /// The run and message lifecycle arrive through events from here.
+    cursor: api.common.EventCursor
+  }
+
+  /// `POST /v0/agents/:agentId/messages/:messageId/retry`
+  type RetryFailedTurnRequest {
+    mutationId?: String
+  }
+
+  /// `POST /v0/agents/:agentId/messages/:messageId/switch`
+  type SwitchAndContinueRequest {
+    /// A model the live catalog offers, from protocol 32; older daemons accept only one of the
+    /// failure's `fallbackProviders`.
+    providerId: String
+    modelId: String
+    mutationId?: String
+  }
+
+  /// Both failure actions answer with the failed message, now carrying its resolution.
+  type FailureResolutionResponse {
+    agent: Agent
+    message: api.messages.ServiceMessage
+    /// The continued run arrives through events from here.
+    cursor: api.common.EventCursor
+  }
+
+  /// `GET /v0/agents/:agentId/activity` — everything the agent set in motion.
+  type AgentActivityResponse {
+    /// Full agent objects, newest first, finished ones included.
+    subagents: [Agent]
+    /// Full process objects, newest first, exited ones included.
+    processes: [BackgroundProcess]
+  }
+
+  /// `POST /v0/agents` — creates a parentless, user-controlled workspace root.
+  type CreateAgentRequest {
+    /// The workspace the agent will run in. Must be active.
+    workspaceId: api.common.Cuid2
+    /// A titled agent keeps its title; the daemon never generates one over it.
+    title?: String
+    /// Optional client-supplied ID, which makes creation safely retryable.
+    id?: api.common.Cuid2
+    mutationId?: String
+  }
+
+  /// `POST /v0/agents/:agentId/abort`
+  type AbortAgentRequest {
+    /// Abort only if this run is still the one running.
+    expectedRunId?: api.common.Cuid2
+    mutationId?: String
+  }
+
+  /// `POST /v0/agents/:agentId/reorder`
+  type ReorderAgentRequest {
+    /// The agent to place this one after, or `null` to move it first.
+    afterId: api.common.Cuid2?
+    mutationId?: String
+  }
+
+  /// `POST /v0/agents/:agentId/subtask-reorder`
+  type ReorderSubtaskRequest {
+    /// The sibling subtask to place this one after, or `null` to move it first.
+    afterId: api.common.Cuid2?
+    mutationId?: String
+  }
+
+  /// `PUT /v0/agents/:agentId/draft`
+  type SaveAgentDraftRequest {
+    /// The composer state, or `null` to clear it.
+    draft: AgentDraft?
+    /// When the client last touched this draft. Drafts are last-write-wins: a
+    /// write carrying an older stamp than the stored draft is ignored. Omitted,
+    /// the write always applies.
+    updatedAt?: api.common.Timestamp
+    mutationId?: String
+  }
+
+  /// A body carrying nothing but the optional mutation echo.
+  type MutationOnlyRequest {
+    mutationId?: String
+  }
+
+  /// Lowercase hexadecimal SHA-256 of the attachment's bytes.
+  type AttachmentId = String @pattern("^[0-9a-f]{64}$")
+
+  type AttachmentName = String @minLength(1) @maxLength(255)
+
+  type AttachmentSize = Int @min(0) @max(1073741824)
+
+  enum KnownAttachmentKind { image, video, document, file }
+
+  /// How clients show a file; retain literal hints while accepting future kinds as files.
+  type AttachmentKind = "image" | "video" | "document" | "file" | String
+
+  /// What marks a picture as a sticker: what it shows, as a model reads it, and the emoji it stands
+  /// for. The server writes it; a client never states it itself. `stickerId` and `packId` are
+  /// absent
+  /// on a one-off sticker, and `packId` on one from another member's own pack.
+  type StickerMark {
+    description: String
+    /// The first is its main one.
+    emoji: [String]
+    stickerId?: String
+    packId?: String
+  }
+
+  /// One file uploaded to a conversation.
+  type Attachment {
+    id: AttachmentId
+    name: AttachmentName
+    mimeType: String @minLength(1) @maxLength(255)
+    size: AttachmentSize
+    kind?: AttachmentKind
+    /// Displayed width in pixels, after image orientation or video rotation.
+    width?: Int @min(1)
+    /// Displayed height in pixels, after image orientation or video rotation.
+    height?: Int @min(1)
+    /// A video's length in whole milliseconds.
+    durationMs?: Int @min(0)
+    /// Standard base64 ThumbHash of the picture or video poster.
+    thumbhash?: String @minLength(1) @maxLength(128)
+    /// Pixels per point from the image's density; absent means 1.
+    scale?: Float @max(4)
+    preview?: api.media.MediaPreview
+    /// Client-playable GIF, WebP, APNG, or detected AVIF animation; never video or HEIC/HEIF.
+    animated?: true
+  }
+
+  /// One inclusive byte range, as in `Content-Range`.
+  type AttachmentByteRange {
+    start: Int @min(0)
+    end: Int @min(0)
+  }
+
+  /// A chunked upload still missing bytes.
+  type AttachmentUpload {
+    id: AttachmentId
+    name: AttachmentName
+    size: AttachmentSize
+    /// The byte ranges held, in order and merged.
+    received: [AttachmentByteRange]
+    /// 24 hours after the upload last received bytes.
+    expiresAt: api.common.Timestamp
+  }
+
+  /// `201` from either upload route once the attachment exists.
+  type AttachmentResponse {
+    attachment: Attachment
+  }
+
+  /// A chunk's answer: the upload while bytes are missing, then the attachment.
+  type AttachmentChunkResponse = AttachmentResponse | { upload: AttachmentUpload }
+
+  /// An attached file in a message's `content`. `send` takes `attachment` and `name`; the stored
+  /// message adds what the attachment is.
+  type FileBlock {
+    type: "file"
+    attachment: AttachmentId
+    name: AttachmentName
+    mimeType?: String @minLength(1) @maxLength(255)
+    size?: AttachmentSize
+    kind?: AttachmentKind
+    width?: Int @min(1)
+    height?: Int @min(1)
+    durationMs?: Int @min(0)
+    thumbhash?: String @minLength(1) @maxLength(128)
+    scale?: Float @max(4)
+    preview?: api.media.MediaPreview
+    animated?: true
+    /// Set when the picture is a sticker, drawn without a bubble at sticker size.
+    sticker?: StickerMark
+  }
+
+  /// The process object.
+  ///
+  /// Process output does not travel through this API at all: what it announces is
+  /// existence and state, so a client can show what is running and its command.
+  type BackgroundProcess {
+    id: api.common.Cuid2
+    /// The agent that started it.
+    agentId: api.common.Cuid2
+    /// The command line the process was started with.
+    command: String
+    status: "running" | "exited"
+    /// `null` while running, and after a kill that produced no code.
+    exitCode: Int?
+    version: api.common.ResourceVersion
+    startedAt: api.common.Timestamp
+    endedAt: api.common.Timestamp?
+  }
+
+  /// `DELETE /v0/agents/:agentId/processes/:processId`
+  type BackgroundProcessResponse {
+    process: BackgroundProcess
+  }
+
+  /// One option the person picks from.
+  type QuestionOption {
+    label: String
+    description: String
+  }
+
+  /// One environment variable a secret request asks for.
+  type QuestionSecretRequestVariable {
+    name: String
+    /// What the value is or where to find it; `null` when the agent gave no hint.
+    description: String?
+  }
+
+  /// The prefilled secret an agent asks for. The client creates the secret through
+  /// `POST /v0/secrets` (or lets the person pick an existing one) and answers with
+  /// the secret ID only, never a value.
+  type QuestionSecretRequest {
+    /// A suggested secret name, or `null` when the agent has no preference.
+    suggestedId: String?
+    description: String
+    /// The 1–64 variables the agent needs, in the agent's order.
+    environmentVariables: [QuestionSecretRequestVariable]
+  }
+
+  /// Marks a question asked by something outside the agent, such as an MCP server
+  /// or the agent's own harness wanting the person's approval. The agent cannot
+  /// answer it, and the answer goes to whatever asked. Clients should tell it apart
+  /// from the agent's own questions and name `serverTitle` as the party asking.
+  /// Treat an unknown `source` as a permission request from an unnamed party.
+  type QuestionPermissionRequest {
+    /// `"mcp_elicitation"`: an MCP server elicitation during an agent tool call.
+    /// `"harness"`: the permission system of the foreign harness the agent runs
+    /// on, such as Claude Code, asking before an action.
+    source: "mcp_elicitation" | "harness"
+    /// The configured MCP server name or harness ID, 1–128 characters.
+    server: String
+    /// The server's or harness's display name, 1–128 characters.
+    serverTitle: String
+  }
+
+  /// One prompt inside a question.
+  type QuestionPrompt {
+    id: api.common.Cuid2
+    /// A short label for the prompt.
+    header: String
+    question: String
+    multiSelect: Bool
+    /// Possibly empty, and then the answer is free text.
+    options: [QuestionOption]
+    /// Present only on a secret request, which is then the question's only prompt.
+    /// Absent from daemons that predate secret requests.
+    secretRequest?: QuestionSecretRequest
+  }
+
+  /// The question object. An agent has at most one open at a time.
+  type Question {
+    id: api.common.Cuid2
+    agentId: api.common.Cuid2
+    /// Whose run is waiting.
+    runId: api.common.Cuid2
+    /// The `request_user_input` tool call that asked it, so its transcript row is
+    /// the question's row. Absent from daemons that predate it, and on questions
+    /// no tool call asked.
+    toolCallId?: String
+    /// `"canceled"` means the run stopped needing the answer.
+    status: "pending" | "answered" | "canceled"
+    /// Shared Markdown background for all prompts, 1–100,000 characters.
+    /// Absent from daemons that predate question context.
+    context?: String
+    /// One or more prompts, answered together.
+    questions: [QuestionPrompt]
+    /// Present only when something outside the agent asks for permission.
+    /// Absent from daemons that predate permission requests.
+    permissionRequest?: QuestionPermissionRequest
+    /// When the agent proceeds on its own; `null` waits indefinitely.
+    autoResolveAt: api.common.Timestamp?
+    /// `null` while pending; a map from prompt ID to the chosen values.
+    answers: Map<String, [String]>?
+    version: api.common.ResourceVersion
+    createdAt: api.common.Timestamp
+    answeredAt: api.common.Timestamp?
+  }
+
+  /// `GET /v0/agents/:agentId/question` — `null` when nothing is pending.
+  type PendingQuestionResponse {
+    question: Question?
+  }
+
+  /// `POST /v0/agents/:agentId/question/:questionId/answer`
+  type QuestionResponse {
+    question: Question
+  }
+
+  /// `POST /v0/agents/:agentId/question/:questionId/answer`
+  type AnswerQuestionRequest {
+    /// Each prompt ID mapped to the person's values. A value matching an option
+    /// label is a selection; any other string is free text. Every prompt must
+    /// receive at least one value.
+    answers: Map<String, [String]>
+    mutationId?: String
+  }
+
+  /// Artwork metadata; bytes come from the focused command's `image` endpoint.
+  type SlashCommandImage {
+    /// Base64 ThumbHash placeholder for the image.
+    thumbhash: String @minLength(1) @maxLength(512)
+  }
+
+  /// One public slash command, without its owning module's private handler.
+  type SlashCommand {
+    description: String @minLength(1) @maxLength(1024)
+    hasArguments: Bool
+    image?: SlashCommandImage
+    kind?: String @minLength(1) @maxLength(128)
+    /// The command itself, without a leading slash.
+    name: String @minLength(1) @maxLength(128) @pattern("^[A-Za-z0-9][A-Za-z0-9._:-]*$")
+  }
+
+  /// `POST /v0/agents/:agentId/slash-commands/:name`
+  type InvokeSlashCommandRequest {
+    arguments?: String @maxLength(1000000)
+    mode: api.common.MessageMode
+    mutationId?: api.common.MutationId
+  }
+
+  /// `POST /v0/agents/:agentId/slash-commands/:name`
+  type InvokeSlashCommandResponse {
+    slashCommands: [SlashCommand]
+    /// Absent only when talking to an older compatible daemon.
+    profiles?: [AgentProfile]
+    agent: Agent
+    /// The exact post-refresh descriptor that the owning module accepted.
+    command: SlashCommand
+    /// Stream from here to observe every effect caused by the command.
+    cursor: api.common.EventCursor
+  }
+
+  /// Some fields of `Agent`: only those that change are present.
+  type AgentChanges {
+    archivedAt?: api.common.Timestamp?
+    /// When the agent's archive began while it cleans up after itself before it is archived;
+    /// `null` otherwise. Clients treat it as archived. Sent only by Happy Cloud.
+    archivingAt?: api.common.Timestamp?
+    /// Whether the user-facing send route accepts messages for this agent.
+    canSendMessages?: Bool
+    /// Where a Happy Cloud agent runs; Happy Agent never sends it.
+    compute?: AgentCompute
+    createdAt?: api.common.Timestamp
+    /// The pool or runner a Happy Cloud agent is held to, or null; Happy Agent never sends it.
+    enforcedCompute?: AgentEnforcedCompute?
+    id?: api.common.Cuid2
+    /// When a person last wrote here or the status line last changed, else `createdAt`; it
+    /// never moves for runs, tool calls, or bookkeeping. Absent on older daemons.
+    lastActivityAt?: api.common.Timestamp
+    /// The newest event cursor for this agent, so a stream opens where this left off.
+    lastCursor?: api.common.EventCursor
+    /// Whether another agent owns this agent's Agent Base ancestry.
+    managedByAnotherAgent?: Bool
+    /// Owner-local order for a user-visible root; `null` on an ordinary hidden subagent.
+    orderKey?: String?
+    /// `null` when no agent manages this one; otherwise the managing parent.
+    parentAgentId?: api.common.Cuid2?
+    /// The open question when the run is waiting on the person.
+    pendingQuestionId?: api.common.Cuid2?
+    /// How many background processes started by this agent are running now.
+    processes?: { running: Int }
+    status?: AgentStatus
+    statusLine?: AgentStatusLine?
+    /// How many subagents this agent spawned over its life, and how many run now.
+    subagents?: { running: Int, total: Int }
+    /// A user-interactive, parent-managed subtask. Absent means false on older daemons.
+    subtask?: Bool
+    /// Direct non-archived subtasks, recursively. Absent on older compatible daemons.
+    subtasks?: [Agent]
+    /// Order among the subtask's siblings; `null` until ordered, absent on older daemons.
+    subtaskOrderKey?: String?
+    title?: String?
+    /// `"idle"` while no title has been generated yet.
+    titleStatus?: "idle" | "ready"
+    /// Own recorded input + output on activity rows; null when unmeasured, absent on older daemons.
+    totalTokens?: Int? @min(0)
+    unread?: AgentUnread?
+    updatedAt?: api.common.Timestamp
+    /// Whether this agent belongs to a project or workspace's visible root-agent series.
+    userVisible?: Bool
+    version?: api.common.ResourceVersion
+    /// Scheduling-owned wait interval, null when cleared; absent on older daemons.
+    wait?: AgentWait?
+    /// Automatic recovery in progress, null when none; absent on older daemons.
+    retrying?: AgentRetrying?
+    /// The workspace the agent runs in; its commands and edits land there.
+    workspaceId?: api.common.Cuid2
+  }
+
+  /// Some fields of `BackgroundProcess`: only those that change are present.
+  type BackgroundProcessChanges {
+    id?: api.common.Cuid2
+    /// The agent that started it.
+    agentId?: api.common.Cuid2
+    /// The command line the process was started with.
+    command?: String
+    status?: "running" | "exited"
+    /// `null` while running, and after a kill that produced no code.
+    exitCode?: Int?
+    version?: api.common.ResourceVersion
+    startedAt?: api.common.Timestamp
+    endedAt?: api.common.Timestamp?
+  }
+
+  /// Some fields of `Question`: only those that change are present.
+  type QuestionChanges {
+    id?: api.common.Cuid2
+    agentId?: api.common.Cuid2
+    /// Whose run is waiting.
+    runId?: api.common.Cuid2
+    /// The `request_user_input` tool call that asked it, so its transcript row is
+    /// the question's row. Absent from daemons that predate it, and on questions
+    /// no tool call asked.
+    toolCallId?: String
+    /// `"canceled"` means the run stopped needing the answer.
+    status?: "pending" | "answered" | "canceled"
+    /// Shared Markdown background for all prompts, 1–100,000 characters.
+    /// Absent from daemons that predate question context.
+    context?: String
+    /// One or more prompts, answered together.
+    questions?: [QuestionPrompt]
+    /// Present only when something outside the agent asks for permission.
+    /// Absent from daemons that predate permission requests.
+    permissionRequest?: QuestionPermissionRequest
+    /// When the agent proceeds on its own; `null` waits indefinitely.
+    autoResolveAt?: api.common.Timestamp?
+    /// `null` while pending; a map from prompt ID to the chosen values.
+    answers?: Map<String, [String]>?
+    version?: api.common.ResourceVersion
+    createdAt?: api.common.Timestamp
+    answeredAt?: api.common.Timestamp?
+  }
+
+  /// The account the conversation is on now and the one asked for, if any.
+  type AgentAccountState {
+    agentId: String
+    current: { connectionId: String, modelId: String, account?: AgentAccount? }?
+    requested: RequestedAccount?
+  }
+
+  type AgentAccount {
+    vendor: String
+    credentialId: String
+    /// Null for an account the caller may not see.
+    label: String?
+    private: Bool
+    ownerUserId: String?
+  }
+
+  type RequestedAccount {
+    connectionId: String
+    vendor: String
+    credentialId: String
+    requestedBy: String
+    requestedAt: api.common.Timestamp
+  }
+}

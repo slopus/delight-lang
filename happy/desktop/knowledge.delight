@@ -1,0 +1,187 @@
+use "delight/store"
+
+import "../api/events.delight"
+import "../api/handbook.delight"
+import "../api/memory.delight"
+import "../api/pipelines.delight"
+import "shared.delight"
+
+/// What the server knows: its memory, its handbook, and the pipelines it runs.
+///
+/// Replicates `memoryStores`, `handbookStore`, `handbookDraftStore`, `handbookHistoryStore`,
+/// `pipelinesStore`, `pipelineStore`, `pipelineRunStore`, `pipelineNodeLogStore`.
+store knowledge {
+  scope: server
+
+  // Memory.
+  lazy memory: api.memory.MemoryGraph from api.memory.getMemoryGraph {
+    refetch: api.events.MemoryChanged
+  }
+  lazy memoryEntity(id: String): api.memory.MemoryEntityPage from api.memory.getMemoryEntity(id) {
+    evict: 5m
+    refetch: api.events.MemoryChanged
+  }
+
+  // Handbook.
+  lazy handbook: { folders: [api.handbook.HandbookFolder], items: [api.handbook.HandbookItem], access: api.handbook.HandbookRights } from api.handbook.listHandbook {
+    refetch: [
+      api.events.HandbookCreated,
+      api.events.HandbookUpdated,
+      api.events.HandbookApplied,
+      api.events.HandbookRemoved,
+      api.events.HandbookFolderCreated,
+      api.events.HandbookFolderUpdated,
+      api.events.HandbookFolderDeleted,
+    ]
+  }
+  state handbookSearch: String = ""
+  /// Shows only pages with changes an agent drafted.
+  state agentDraftsOnly: Bool = false
+  /// Titles and flags being typed, saved a moment after the last key.
+  state handbookEdits: Map<String, {
+    title?: String,
+    description?: String,
+    alwaysInContext?: Bool,
+    security?: Bool,
+    saving: Bool,
+    error?: store.shared.Failure,
+  }> = {}
+  /// Drafts being looked at together before they are applied.
+  state review: { itemIds: [String], withheld: [String], note: String, applying: Bool, error?: store.shared.Failure }?
+  state folderEdit: { folderId?: String, parentId?: String, name: String, icon: String?, saving: Bool, error?: store.shared.Failure }?
+  state move: { kind: "item" | "folder", id: String, movingTo?: String?, error?: store.shared.Failure }?
+  state historyOpen: Bool = false
+  state draftView: "diff" | "plain" = "diff"
+  state handbookFailure: store.shared.Failure?
+  action handbookSearchUpdate(value: String) changes handbookSearch
+  action agentDraftsOnlyUpdate(value: Bool) changes agentDraftsOnly
+  action reviewUpdate(itemIds?: [String], note?: String) changes review
+  action reviewClose changes review
+  action folderEditUpdate(folderId?: String, parentId?: String, name?: String, icon?: String?) changes folderEdit
+  action folderEditClose changes folderEdit
+  action moveUpdate(kind?: "item" | "folder", id?: String) changes move
+  action historyToggle changes historyOpen
+  action draftViewUpdate(view: "diff" | "plain") changes draftView
+  action handbookFailureDismiss changes handbookFailure
+
+  mutation itemCreate(input: api.handbook.CreateHandbookItemRequest) via api.handbook.createHandbookItem(body: input) {
+    optimistic: handbook
+    changes: handbookFailure
+  }
+  mutation itemUpdate(itemId: String, input: api.handbook.UpdateHandbookItemRequest) via api.handbook.updateHandbookItem(itemId, body: input) {
+    optimistic: [handbook, handbookEdits]
+    changes: [move, handbookFailure]
+  }
+  mutation itemDiscard(itemId: String, mutationId: String) via api.handbook.discardHandbookDraft(itemId, body: { mutationId: mutationId }) {
+    invalidates: [handbook, handbookDraft(itemId)]
+    changes: handbookFailure
+  }
+  mutation itemRemove(itemId: String, mutationId: String, note?: String) via api.handbook.removeHandbookItem(itemId, body: { mutationId: mutationId, note: note }) {
+    invalidates: handbook
+    changes: handbookFailure
+  }
+  mutation folderCreate(input: api.handbook.CreateHandbookFolderRequest) via api.handbook.createHandbookFolder(body: input) {
+    optimistic: handbook
+    changes: folderEdit
+  }
+  mutation folderUpdate(folderId: String, input: api.handbook.UpdateHandbookFolderRequest) via api.handbook.updateHandbookFolder(folderId, body: input) {
+    optimistic: handbook
+    changes: [folderEdit, move]
+  }
+  mutation folderDelete(folderId: String, mutationId: String) via api.handbook.deleteHandbookFolder(folderId, mutationId) {
+    optimistic: handbook
+    changes: handbookFailure
+  }
+  /// Applies the reviewed drafts at the versions that were seen.
+  mutation reviewSubmit(input: api.handbook.ApplyHandbookRequest) via api.handbook.applyHandbook(body: input) {
+    invalidates: handbook
+    changes: review
+  }
+
+  /// A page's draft, merged as it is typed (Yjs), like a document.
+  lazy handbookDraft(itemId: String): api.handbook.HandbookState from api.handbook.getHandbookState(itemId) {
+    live: api.events.HandbookUpdated
+    refetch: api.events.HandbookApplied
+  }
+  state draftPresence: Map<String, [{ clientId: Int, userId: String, cursor?: Json }]> = {}
+  mutation draftSubscribe(itemId: String, streamId: String) via api.handbook.subscribeHandbook(itemId, body: { streamId: streamId }) {
+    changes: draftPresence
+  }
+  mutation draftUnsubscribe(itemId: String, streamId: String) via api.handbook.unsubscribeHandbook(itemId, body: { streamId: streamId })
+  mutation draftUpdateSend(itemId: String, mutationId: String, update: String) via api.handbook.sendHandbookUpdate(itemId, body: { mutationId: mutationId, update: update }) {
+    optimistic: handbookDraft(itemId)
+  }
+  mutation draftPresenceSend(itemId: String, input: api.handbook.SendHandbookPresenceRequest) via api.handbook.sendHandbookPresence(itemId, body: input)
+
+  /// What was applied, and the editing sessions since; read again while open.
+  lazy revisions(itemId: String): [api.handbook.HandbookRevision] from api.handbook.listHandbookRevisions(itemId) {
+    page: cursor
+    refresh: 5s
+    refetch: [api.events.HandbookApplied, api.events.HandbookRemoved]
+  }
+  lazy sessions(itemId: String): [api.handbook.HandbookSession] from api.handbook.listHandbookSessions(itemId) {
+    page: cursor
+    refresh: 5s
+    refetch: api.events.HandbookUpdated
+  }
+  lazy revision(itemId: String, revision: Int): api.handbook.HandbookRevisionText from api.handbook.getHandbookRevision(itemId, revision)
+  /// Entries unfolded in the history, and one being restored.
+  state historyExpanded: [String] = []
+  state historyRestoring: { key: String, error?: store.shared.Failure }?
+  action historyEntryToggle(key: String) changes historyExpanded
+  mutation historyRestore(itemId: String, input: api.handbook.RestoreHandbookItemRequest) via api.handbook.restoreHandbookItem(itemId, body: input) {
+    invalidates: handbookDraft(itemId)
+    changes: historyRestoring
+  }
+
+  // Pipelines, read only: agents write them.
+  lazy pipelines: [api.pipelines.Pipeline] from api.pipelines.listPipelines {
+    key: id
+    refetch: [api.events.PipelineUpdated, api.events.PipelineRunUpdated]
+  }
+  lazy runs: [api.pipelines.ListedPipelineRun] from api.pipelines.listRuns {
+    page: cursor
+    refetch: api.events.PipelineRunUpdated
+  }
+  lazy pipeline(pipelineId: String): api.pipelines.Pipeline from api.pipelines.getPipeline(pipelineId) {
+    refetch: api.events.PipelineUpdated
+  }
+  lazy pipelineVersions(pipelineId: String): [api.pipelines.PipelineVersion] from api.pipelines.listPipelineVersions(pipelineId) {
+    key: number
+    refetch: api.events.PipelineUpdated
+  }
+  lazy pipelineVersion(pipelineId: String, number: Int): api.pipelines.PipelineVersion from api.pipelines.getPipelineVersion(pipelineId, number)
+  lazy pipelineRuns(pipelineId: String): [api.pipelines.PipelineRunEntry] from api.pipelines.listPipelineRuns(pipelineId) {
+    page: cursor
+    refetch: api.events.PipelineRunUpdated
+  }
+  lazy run(runId: String): api.pipelines.PipelineRun from api.pipelines.getRun(runId) {
+    refetch: [api.events.PipelineRunUpdated, api.events.PipelineNodeUpdated]
+  }
+  lazy nodeLog(runId: String, nodeId: String): [api.pipelines.PipelineLogEntry] from api.pipelines.getNodeLog(runId, nodeId) {
+    page: cursor
+    refetch: api.events.PipelineNodeLog
+  }
+  state pipelineVersionSelected: Int?
+  state pipelineNodeSelected: String?
+  state runAbortState: { state: "idle" | "sending" | "failed", error?: store.shared.Failure } = { state: "idle" }
+  action pipelineVersionSelect(number?: Int) changes [pipelineVersionSelected, pipelineNodeSelected]
+  action pipelineNodeSelect(nodeId?: String) changes pipelineNodeSelected
+  mutation runAbort(runId: String) via api.pipelines.abortRun(runId) {
+    changes: [run(runId), runAbortState]
+  }
+
+  screen Memory { needs: memory }
+  screen MemoryEntity(id: String) { needs: memoryEntity(id) }
+  screen Handbook { needs: handbook }
+  screen HandbookPage(itemId: String) { needs: [handbook, handbookDraft(itemId)] }
+  screen HandbookHistory(itemId: String) { needs: [revisions(itemId), sessions(itemId)] }
+  screen HandbookRevision(itemId: String, revision: Int) { needs: revision(itemId, revision) }
+  screen Pipelines { needs: [pipelines, runs] }
+  screen Pipeline(pipelineId: String, number: Int) {
+    needs: [pipeline(pipelineId), pipelineVersion(pipelineId, number)]
+    prefetch: [pipelineVersions(pipelineId), pipelineRuns(pipelineId)]
+  }
+  screen PipelineRun(runId: String) { needs: run(runId) }
+  screen PipelineNode(runId: String, nodeId: String) { needs: nodeLog(runId, nodeId) }
+}

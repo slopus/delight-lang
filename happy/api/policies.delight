@@ -1,0 +1,292 @@
+// Who may do what: code or rules over objects, denied unless one allows it.
+
+use "delight/api"
+
+import "common.delight"
+
+api policies {
+  title: "Policies"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// Every policy, those of objects of `kind`, or those that apply to object `id` of it (its own
+  /// and those of every object of its kind), oldest first, enabled or not.
+  endpoint listPolicies: GET "/v0/policies" {
+    query kind?: PolicyKind
+    query id?: String
+    returns { policies: [Policy], ignored: [IgnoredPolicy], canChange: Bool }
+  }
+
+  /// A new access policy, enabled unless `enabled` is `false`. An owner always may; anyone else as
+  /// the `policy` rules let them.
+  endpoint createPolicy: POST "/v0/policies" {
+    body CreatePolicyRequest
+    returns 201 { policy: Policy }
+  }
+
+  /// What a policy of objects of `kind` may say: the actions and conditions of its rules, the
+  /// server's teams, and the stub its code is checked against. Without `kind`, every kind a policy
+  /// may be on, each with its name, description, actions, conditions and its one object's ID when
+  /// it has only one: what a client lists, so it names no kind itself.
+  endpoint getPolicySchema: GET "/v0/policies/schema" {
+    query kind?: PolicyKind
+    returns PolicyKindSchema | { kinds: [PolicyKindSchema] }
+  }
+
+  /// One policy.
+  endpoint getPolicy: GET "/v0/policies/{policyId}" {
+    path policyId: String
+    returns { policy: Policy, canChange: Bool }
+  }
+
+  /// Replaces the policy's objects, mode, description and program or rules if it is still at
+  /// `version`. Its kind and format stay.
+  endpoint updatePolicy: PUT "/v0/policies/{policyId}" {
+    path policyId: String
+    body UpdatePolicyRequest
+    returns { policy: Policy }
+  }
+
+  /// Deletes the policy if it is still at that version.
+  endpoint deletePolicy: DELETE "/v0/policies/{policyId}" {
+    path policyId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    returns 204
+  }
+
+  /// Enables or disables the policy if it is still at `version`. Enabling checks its code or rules
+  /// again.
+  endpoint setPolicyEnabled: PUT "/v0/policies/{policyId}/enabled" {
+    path policyId: String
+    body SetPolicyEnabledRequest
+    returns { policy: Policy }
+  }
+
+  /// The API's shape: what is known of it, `"ignored": true` and why.
+  type IgnoredPolicy {
+    id: String
+    targets: { kind: String }
+    mode: String
+    description: String
+    enabled: Bool
+    version: String
+    ignored: true
+    reason: String
+  }
+
+  type CreatePolicyRequest {
+    targets: PolicyTargets
+    mode: String
+    description: String
+    code?: String
+    rules?: [PolicyRule]
+    enabled?: Bool
+  }
+
+  /// The objects a body names: `{ kind, ids }` or `{ kind, all: true }`.
+  type PolicyTargets {
+    kind: String
+    ids?: [String]
+    all?: Bool
+  }
+
+  type UpdatePolicyRequest {
+    targets: PolicyTargets
+    mode: String
+    description: String
+    code?: String
+    rules?: [PolicyRule]
+    version: String
+  }
+
+  type SetPolicyEnabledRequest {
+    enabled: Bool
+    version: String
+  }
+
+  /// Who may do what to some objects: code or rules the server asks before it acts.
+  type Policy {
+    id: String
+    targets: { kind: PolicyKind, ids: [String] } | { kind: PolicyKind, all: true }
+    scope: "access" | "change"
+    mode: "deny" | "allow"
+    format: "code" | "rules"
+    description: String
+    /// A code policy's program.
+    code: String?
+    /// A rules policy's rules.
+    rules: [PolicyRule]?
+    enabled: Bool
+    version: String
+    createdBy: { userId: String?, agentId: String? }
+    updatedBy: { userId: String?, agentId: String? }
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+  }
+
+  enum PolicyKind {
+    compute, repository, vault, plugin, secret, memory, tunnel, agent, space, oidc, notification,
+    handbook, handbook_read, handbook_context, channel, inference, policy, server
+  }
+
+  /// What a policy of a kind may say.
+  type PolicyKindSchema {
+    kind: PolicyKind
+    label: String
+    description: String
+    actions: [String]
+    conditions: [String]
+    /// The ID of its one object, for a kind that has only one.
+    onlyId: String?
+    teams: [String]
+    /// The stub its code is checked against.
+    stub: String
+  }
+
+  /// One rule: whom it is for, what it is not for, the actions it covers and, by kind of object,
+  /// the conditions a request must fit.
+  type PolicyRule {
+    /// The teams it is for: everyone in any of them. `members` is everyone, and also a run
+    /// acting for no one member (for several, or for none, such as a webhook).
+    teams?: [String]
+    /// The people it is for, by user ID, and the shared bots and external users, whose user ID is
+    /// their own. Neither is in `members`: a rule covers one only by naming it here, or its team,
+    /// `shared_bots` or `external_users`, in `teams`.
+    users?: [String]
+    /// What it is not for: it covers no request that one of these clauses matches, so
+    /// `{"teams": ["members"], "not": [{"teams": ["owners"]}]}` is everyone but owners.
+    not?: [PolicyClause]
+    actors?: "any" | "people" | "agents" | "chief_of_staff" | "automata"
+    /// The actions it covers; `*` is every action of the kind.
+    actions: [String]
+    /// Computers: their operating system, `linux`, `macos` or `windows`.
+    os?: [String]
+    /// Computers: their architecture as the computer reports it, patterns (`aarch64`, `x86_64`).
+    arch?: [String]
+    /// Computers: their access, `shared` or `private`.
+    modes?: [String]
+    /// Computers: whether they are personal, a member's own desktop connected by Happy Desktop
+    ///: `true` covers those alone, `false` every other one.
+    personal?: Bool
+    /// Computers: their names, patterns (`build-*`).
+    computers?: [String]
+    /// Repositories: the repositories, `owner/name` patterns, lowercase.
+    repos?: [String]
+    /// Repositories: the branches a push, force push or ref deletion updates, without
+    /// `refs/heads/`. A rule with branches covers no tag.
+    branches?: [String]
+    /// Plugins: the plugins, by plugin ID (`github`).
+    plugins?: [String]
+    /// Plugins: the tools a call names, by their own name.
+    tools?: [String]
+    /// Plugins: the classes of tool a call names (`read`, `safe`, `destructive`, `paid`), as the
+    /// plugin
+    /// declares them, so a tool a plugin adds later falls under the rules of its class.
+    toolClasses?: [String]
+    /// Vaults: the paths a read, write, deletion or move touches.
+    paths?: [String]
+    /// Memory: the classes, by name (`Person`), of the record a request is about, or the class
+    /// it defines or changes. Unlike other conditions, a memory condition covers only a request
+    /// that has its detail.
+    classes?: [String]
+    /// Memory: the entities, by ID, a request is about: a record, or a class's or predicate's
+    /// own entity.
+    entities?: [String]
+    /// Memory: the predicates, by name (`crm/salary`), of the field, link or link field a
+    /// request is about, or the predicate it defines or changes.
+    predicates?: [String]
+    /// Agents: what the agent is, `task` or `bot`.
+    types?: [String]
+    /// Agents: whose the agent is to whoever acts, `self`, `others` or `none`.
+    owner?: [String]
+    /// Spaces match the acting user's relationship to the object.
+    relations?: [String]
+    /// Channels: the acting user's role in the channel.
+    roles?: [String]
+    /// Inference: the vendors a turn is on, patterns: the vendor its route runs on
+    /// (`anthropic`, `claude-code`, `bedrock`, `codex`, `openai`, `grok`, a plugin's provider
+    /// such as `happy-inference`, `openai_compatible` for a team's own endpoint) and the maker of
+    /// its model (`anthropic` for every Claude model), so `anthropic` covers Claude on every
+    /// route.
+    vendors?: [String]
+    /// Inference: the connections a turn runs on, by the ID the conversation picked (`codex`,
+    /// `claude-code`, a team connection's or endpoint's ID), patterns.
+    connections?: [String]
+    /// Inference: the models, by catalog ID, patterns (`anthropic/*`, `openai/gpt-6*`).
+    models?: [String]
+    /// Handbook reading and context: the folders, by folder ID, a page or folder is in, at any
+    /// depth: a folder covers its pages and every folder inside it. Like memory's, it covers
+    /// only a request that has its detail, so a page at the top level is in none
+    ///.
+    folders?: [String]
+    /// Handbook reading and context: the pages, by item ID. It covers only a request about a
+    /// page, never a folder.
+    pages?: [String]
+    /// Policies: the kinds of object whose policies change (`compute`, `agent`, `policy` for
+    /// these rules themselves, ...).
+    kinds?: [String]
+    /// Policies: whom the policies changed are for. A change that is not to such
+    /// a policy is not covered, unlike other conditions, which constrain only a request with
+    /// their detail.
+    subjects?: [String]
+    /// Computers, `sandbox` rules only: paths a restricted command reads.
+    /// Absolute, or `~` for the computer's home. Allowed, it adds nothing yet, since such a
+    /// command reads the whole computer but what is hidden; denied, the path is hidden.
+    readPaths?: [String]
+    /// Computers, `sandbox` rules only: paths a restricted command writes, as `read_paths` names
+    /// them. Allowed, it writes there too; denied, it never writes there.
+    writePaths?: [String]
+    /// Computers, `sandbox` rules only: hosts a restricted command reaches through the sandbox's
+    /// proxy without a review, exact (`pypi.org`) or a subtree (`*.pythonhosted.org`). Denied,
+    /// it never reaches them.
+    hosts?: [String]
+    /// Computers, `sandbox` rules only: services outside the sandbox a restricted command uses,
+    /// by name: `simulators`, iOS simulators on macOS. A service
+    /// is a way out of the sandbox. A personal computer never grants one, whatever a rule says.
+    services?: [String]
+    /// What a person refused by this rule of a deny policy is told; the policy's description
+    /// when absent.
+    message?: String
+  }
+
+  /// Who and what a rule is not for. It matches a request when every field it has does, and a
+  /// condition matches only a request that has that detail.
+  type PolicyClause {
+    teams?: [String]
+    users?: [String]
+    actors?: "any" | "people" | "agents" | "chief_of_staff" | "automata"
+    os?: [String]
+    arch?: [String]
+    modes?: [String]
+    personal?: Bool
+    computers?: [String]
+    repos?: [String]
+    branches?: [String]
+    plugins?: [String]
+    tools?: [String]
+    toolClasses?: [String]
+    paths?: [String]
+    classes?: [String]
+    entities?: [String]
+    predicates?: [String]
+    types?: [String]
+    owner?: [String]
+    relations?: [String]
+    roles?: [String]
+    vendors?: [String]
+    connections?: [String]
+    models?: [String]
+    folders?: [String]
+    pages?: [String]
+    kinds?: [String]
+    subjects?: [String]
+  }
+}

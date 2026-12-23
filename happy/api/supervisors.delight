@@ -1,0 +1,94 @@
+// What the program on a computer (`happy-supervisor`) calls to join a server and serve it.
+
+use "delight/api"
+
+import "common.delight"
+
+api supervisors {
+  title: "Supervisors"
+  auth: node
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// Spends a join token and enrolls the node in its pool. The node gets its ID, its node token and
+  /// where to connect.
+  endpoint joinSupervisor: POST "/v0/supervisors/join" {
+    body SupervisorJoinRequest
+    returns SupervisorJoined
+    errors RateLimited, JoinTokenInvalid
+    auth: none
+  }
+
+  /// The node's link WebSocket, with `Authorization: Bearer <node token>`, or a personal computer's
+  /// connect token, which this connection spends. A token the node no longer holds, one spent or
+  /// older than one spent, or a node removed from the cluster, is `401`, and the node stops for
+  /// good (a personal one asks its desktop once for another).
+  endpoint connectSupervisor: GET "/v0/supervisors/connect" {
+    returns 101 Bytes
+  }
+
+  /// With the node's token: a fresh object for the sandbox's next archive and a signed link that
+  /// uploads it, valid `UPLOAD_LINK`. The link is a credential of the machine's alone; it is never
+  /// logged.
+  endpoint startSandboxBackup: POST "/v0/supervisors/sandbox/backup" {
+    returns {
+      name: String
+      uploadUrl: String
+      uploadHeader: String?
+      maxBytes: Int
+      expiresAt: Int
+    }
+  }
+
+  /// With the node's token and `{"name", "bytes", "skipped", "final"}`: the upload of `name` is
+  /// complete. It becomes the sandbox's archive once the store holds it at `bytes`; the archive two
+  /// before it is deleted. An object the store does not hold at that size is refused (`400`) and
+  /// deleted.
+  endpoint commitSandboxBackup: POST "/v0/supervisors/sandbox/backup/commit" {
+    body CommitSandboxBackupRequest
+    returns { name: String, at: api.common.Timestamp }
+    errors BackupNotKept
+  }
+
+  error RateLimited 429 { code: "rate_limited", error: String }
+  error JoinTokenInvalid 401 { code: "join_token_invalid", error: String }
+  error BackupNotKept 409 { code: "backup_not_kept", error: String }
+
+  type CommitSandboxBackupRequest {
+    name: String
+    bytes: Int
+    skipped?: Int
+    /// The host asked for it before a suspend; only logged.
+    final?: Bool
+  }
+
+  /// What happy-supervisor sends to join.
+  type SupervisorJoinRequest {
+    joinToken: String
+    info: SupervisorInfo
+  }
+
+  /// What a computer says of itself. It carries more than is kept; these are the parts the server
+  /// reads.
+  type SupervisorInfo {
+    os: { family: String, arch: String }
+    hostname: String
+    supervisorVersion: String
+    /// Whether the supervisor runs as root, and the user its commands run as when it does.
+    identity: { root: Bool, workloadUser?: String }
+  }
+
+  /// The computer's own identity. The token is shown this once.
+  type SupervisorJoined {
+    nodeId: String
+    nodeToken: String
+    /// The address of `connectSupervisor`.
+    endpoint: String
+  }
+}

@@ -1,0 +1,149 @@
+// The server's shared graph of what its members and agents know.
+
+use "delight/api"
+
+import "common.delight"
+
+api memory {
+  title: "Memory"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// The whole of the server's memory as a graph.
+  endpoint getMemoryGraph: GET "/v0/memory/graph" {
+    returns MemoryGraph
+  }
+
+  /// One entity with what is known of it, by whom and since when.
+  endpoint getMemoryEntity: GET "/v0/memory/entities/{id}" {
+    path id: String
+    returns MemoryEntityPage
+  }
+
+  /// A class: what its records are, and the fields they hold. Its ID is an entity's, and its
+  /// definition is assertions about that entity, so it is found, inspected, linked and kept in
+  /// history like anything else.
+  type MemoryClass {
+    /// `class:<key>`, the key its name in lowercase letters and digits (`class_key`).
+    id: String
+    name: String
+    description: String
+    /// In the order they were declared; those declared together by name.
+    fields: [MemoryClassField]
+    /// One of the system's: the reflected objects' and the definitions'.
+    builtIn: Bool
+    /// No entity is made a record of it any more.
+    disabled: Bool
+    createdBy: MemorySource
+  }
+
+  /// One field a class declares: the predicate its records use for it, and whether every record
+  /// must hold a value for it. Its type and its description are the predicate's.
+  type MemoryClassField {
+    predicateId: String
+    /// The predicate's name, such as `crm/email`.
+    name: String
+    valueType: "text" | "number" | "boolean" | "timestamp" | "json" | "entity"
+    cardinality: "one" | "many"
+    required: Bool
+    description: String
+  }
+
+  /// Who recorded something, with the app they wrote through.
+  type MemorySource {
+    kind: "system" | "agent" | "user"
+    id: String?
+    via?: { artifactId: String } | { spaceId: String, preview: Bool }
+  }
+
+  type MemoryGraph {
+    entities: [MemoryEntity]
+    classes: [MemoryClass]
+    predicates: [MemoryPredicate]
+    assertions: [MemoryAssertion]
+    /// The fields links carry: assertions about assertions.
+    linkFields: [MemoryAssertion]
+    truncated: Bool
+  }
+
+  type MemoryEntityPage {
+    entity: MemoryEntity
+    /// What is known of it, retracted facts included.
+    assertions: [MemoryAssertion]
+    /// The links that point at it.
+    incoming: [MemoryAssertion]
+    /// The entities those name.
+    related: [MemoryEntity]
+    predicates: [MemoryPredicate]
+    linkFields: [MemoryAssertion]
+    /// The card its class draws it with.
+    ui?: Json
+    /// Set when the entity is itself a class.
+    class?: MemoryClass
+  }
+
+  type MemoryEntity {
+    id: String
+    /// What it reflects, for one the system keeps.
+    baseType?: "session" | "user" | "computer" | "repository" | "predicate" | "class"
+    baseId?: String
+    classes: [String]
+    types: [String]
+    name?: String
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+    disabled: Bool
+  }
+
+  enum MemoryValueType { text, number, boolean, timestamp, json, entity }
+
+  type MemoryPredicate {
+    id: String
+    name: String
+    valueType: MemoryValueType
+    cardinality: "one" | "many"
+    description: String
+    builtIn: Bool
+    ui: MemoryFieldUi?
+    /// The predicates a link of this one may carry.
+    fields?: [String]
+    createdBy: MemorySource
+  }
+
+  /// How a client draws the field.
+  type MemoryFieldUi {
+    component:
+      | "text"
+      | "badge"
+      | "link"
+      | "date"
+      | "number"
+      | "progress"
+      | "markdown"
+      | "entity"
+    label?: String
+    group?: String
+    groupComponent?: "keyValue" | "statRow" | "list"
+    order?: Float
+  }
+
+  /// One fact: a value or another entity, by whom, with what evidence, and until when.
+  type MemoryAssertion {
+    id: String
+    subjectId: String
+    predicateId: String
+    value?: Json
+    objectId?: String
+    source: MemorySource
+    evidence?: String
+    assertedAt: api.common.Timestamp
+    retractedAt?: api.common.Timestamp
+  }
+}

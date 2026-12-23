@@ -1,0 +1,1367 @@
+// The one journal of changes a client follows, as pages or a stream, with every event's payload. An
+// event is a hint: clients reconcile by version, or read the resource again.
+
+use "delight/api"
+
+import "activities.delight"
+import "agents.delight"
+import "artifacts.delight"
+import "automata.delight"
+import "bots.delight"
+import "calls.delight"
+import "cloud.delight"
+import "clusterSecrets.delight"
+import "common.delight"
+import "compute.delight"
+import "connections.delight"
+import "conversations.delight"
+import "feed.delight"
+import "forms.delight"
+import "inbox.delight"
+import "live.delight"
+import "members.delight"
+import "messages.delight"
+import "messaging.delight"
+import "mobileConnector.delight"
+import "notifications.delight"
+import "plugins.delight"
+import "previews.delight"
+import "projects.delight"
+import "providers.delight"
+import "repositories.delight"
+import "sandboxes.delight"
+import "secrets.delight"
+import "server.delight"
+import "settings.delight"
+import "surfaces.delight"
+import "tasks.delight"
+import "usage.delight"
+import "users.delight"
+import "vaults.delight"
+import "viewers.delight"
+import "workspaces.delight"
+
+api events {
+  title: "Events"
+  auth: bearer
+  serves: [local, cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  event ActivityCompleted "activity.completed": {
+    activity: api.activities.ActivityHead
+    previousVersion: String
+  }
+
+  event ActivityCreated "activity.created": { activity: api.activities.ActivityHead }
+
+  event ActivityRemoved "activity.removed": { activityId: String }
+
+  event ActivityUpdated "activity.updated": {
+    activity: api.activities.ActivityHead
+    previousVersion: String
+  }
+
+  event AgentContextUpdated "agent.context.updated": AgentContextUpdatedPayload
+
+  event AgentCreated "agent.created": AgentCreatedPayload
+
+  event AgentDraftUpdated "agent.draft.updated": AgentDraftUpdatedPayload
+
+  event AgentProfilesUpdated "agent.profiles.updated": AgentProfilesUpdatedPayload
+
+  event AgentRemoved "agent.removed": AgentRemovedPayload
+
+  event AgentSlashCommandsUpdated "agent.slash_commands.updated": AgentSlashCommandsUpdatedPayload
+
+  event AgentUpdated "agent.updated": AgentUpdatedPayload
+
+  event ArtifactCreated "artifact.created": ArtifactCreatedPayload
+
+  event ArtifactDeleted "artifact.deleted": ArtifactDeletedPayload
+
+  event ArtifactUpdated "artifact.updated": ArtifactUpdatedPayload
+
+  event AutomatonArchived "automaton.archived": {
+    automaton: api.automata.Automaton
+    previousVersion: String
+  }
+
+  event AutomatonCanvas "automaton.canvas": {
+    automatonId: String
+    previousVersion?: String
+    version: String
+    upserted: { widgets: [api.automata.CanvasWidget], arrows: [api.automata.CanvasArrow] }
+    removed: { widgets: [String], arrows: [String] }
+    mutationId?: api.common.MutationId
+  }
+
+  event AutomatonCreated "automaton.created": { automaton: api.automata.Automaton }
+
+  /// The caller may no longer see it.
+  event AutomatonHidden "automaton.hidden": { automatonId: String }
+
+  /// The caller may see it from now on.
+  event AutomatonShown "automaton.shown": { automatonId: String }
+
+  event AutomatonStatus "automaton.status": {
+    automatonId: String
+    previousVersion: String
+    version: String
+    changes: { status: api.automata.AutomatonStatus, updatedAt: api.common.Timestamp }
+  }
+
+  event AutomatonUnarchived "automaton.unarchived": {
+    automaton: api.automata.Automaton
+    previousVersion: String
+  }
+
+  event AutomatonUpdated "automaton.updated": {
+    automaton: api.automata.Automaton
+    previousVersion: String
+  }
+
+  event BotAccessChanged "bot.access.changed": { botId: String, permissions: [String] }
+
+  event BotCreated "bot.created": BotCreatedPayload
+
+  event BotRemoved "bot.removed": BotRemovedPayload
+
+  event BotUpdated "bot.updated": BotUpdatedPayload
+
+  event BridgeCreated "bridge.created": api.workspaces.WorkspaceBridgeCreatedPayload
+
+  event BridgeUpdated "bridge.updated": api.workspaces.WorkspaceBridgeUpdatedPayload
+
+  event BridgesCapabilitiesUpdated "bridges.capabilities.updated": api.workspaces.WorkspaceBridgeCapabilitiesUpdatedPayload
+
+  event CalendarEventCreated "calendar_event.created": CalendarEventCreatedPayload
+
+  event CalendarEventUpdated "calendar_event.updated": CalendarEventUpdatedPayload
+
+  event CallsCallUpdated "calls.call.updated": { call: api.calls.Call }
+
+  event CallsRecordingUpdated "calls.recording.updated": { callId: String, status: String }
+
+  event CheckoutDeleted "checkout.deleted": { agentId: String, checkoutId: String, folder: String }
+
+  event CheckoutUpdated "checkout.updated": { agentId: String, checkout: api.repositories.Checkout }
+
+  event CloudUpdated "cloud.updated": CloudUpdatedPayload
+
+  event ClusterSecretAttached "cluster_secret.attached": ClusterSecretAttachedPayload
+
+  event ClusterSecretCreated "cluster_secret.created": ClusterSecretCreatedPayload
+
+  event ClusterSecretDetached "cluster_secret.detached": ClusterSecretDetachedPayload
+
+  event ClusterSecretRemoved "cluster_secret.removed": ClusterSecretRemovedPayload
+
+  event ClusterSecretUpdated "cluster_secret.updated": ClusterSecretUpdatedPayload
+
+  event ClusterSecretsChanged "cluster_secrets.changed": ClusterSecretsChangedPayload
+
+  event ComputeApprovalsUpdated "compute.approvals.updated": {}
+
+  event ComputeNodesUpdated "compute.nodes.updated": {}
+
+  event ComputePoolsUpdated "compute.pools.updated": {}
+
+  event ComputersInferenceDiscoveryUpdated "computers.inference_discovery.updated": {
+    computerId: String
+  }
+
+  event ConfigUpdated "config.updated": ConfigUpdatedPayload
+
+  event ConnectionsUpdated "connections.updated": ConnectionsUpdatedPayload
+
+  event ConversationPinsUpdated "conversation.pins.updated": {
+    agentId?: String
+    channelId?: String
+    revision: Int
+    mutationId?: api.common.MutationId
+  }
+
+  /// The caller read further, on this or another device.
+  event ConversationReadUpdated "conversation.read.updated": {
+    agentId: String
+    read: api.conversations.ConversationRead
+  }
+
+  /// Someone else saw the conversation.
+  event ConversationSeen "conversation.seen": {
+    agentId: String
+    taskId?: String
+    userId: String
+    readMessageId: String?
+    readAt: api.common.Timestamp?
+    seenAt: api.common.Timestamp
+  }
+
+  /// Live only: never in the journal.
+  event ConversationTyping "conversation.typing": {
+    agentId?: String
+    channelId?: String
+    userId: String
+    typing: Bool
+    expiresAt: api.common.Timestamp
+    mutationId?: api.common.MutationId
+  }
+
+  event DaemonDraining "daemon.draining": DaemonDrainingPayload
+
+  event FeaturesUpdated "features.updated": { features: [api.server.FeatureAvailability] }
+
+  event FeedHighlightsUpdated "feed.highlights.updated": api.feed.FeedHighlightsUpdatedPayload
+
+  event FeedItemCreated "feed.item.created": api.feed.FeedItemCreatedPayload
+
+  event FeedItemRemoved "feed.item.removed": api.feed.FeedItemRemovedPayload
+
+  event FeedItemUpdated "feed.item.updated": api.feed.FeedItemUpdatedPayload
+
+  event FeedUnreadUpdated "feed.unread.updated": api.feed.FeedUnreadUpdatedPayload
+
+  event FilesUpdated "files.updated": FilesUpdatedPayload
+
+  event FormCreated "form.created": {
+    agentId: String
+    form: api.forms.Form
+    summary?: api.forms.FormSummary
+  }
+
+  event FormResolved "form.resolved": {
+    agentId: String
+    form: api.forms.Form
+    summary?: api.forms.FormSummary
+  }
+
+  event FormUpdated "form.updated": {
+    agentId: String
+    form: api.forms.Form
+    summary?: api.forms.FormSummary
+  }
+
+  event GitUpdated "git.updated": GitUpdatedPayload
+
+  event HandbookApplied "handbook.applied": {
+    changesetId: String
+    items: [{ itemId: String, revision: Int, removed: Bool }]
+    mutationId?: api.common.MutationId
+  }
+
+  event HandbookCreated "handbook.created": { id: String, mutationId?: api.common.MutationId }
+
+  event HandbookFolderCreated "handbook.folder.created": {
+    id: String
+    mutationId?: api.common.MutationId
+  }
+
+  event HandbookFolderDeleted "handbook.folder.deleted": {
+    id: String
+    mutationId?: api.common.MutationId
+  }
+
+  event HandbookFolderUpdated "handbook.folder.updated": {
+    id: String
+    mutationId?: api.common.MutationId
+  }
+
+  event HandbookRemoved "handbook.removed": {
+    id: String
+    changesetId: String
+    mutationId?: api.common.MutationId
+  }
+
+  event HandbookUpdated "handbook.updated": { id: String, mutationId?: api.common.MutationId }
+
+  event HappyIntegrationUpdated "happy.integration.updated": HappyIntegrationUpdatedPayload
+
+  event HomeCardsUpdated "home_cards.updated": {}
+
+  event InboxCreated "inbox.created": {
+    entry: api.inbox.InboxEntry
+    agentId?: String
+    taskId?: String
+    botId?: String
+    automatonId?: String
+  }
+
+  event InboxUpdated "inbox.updated": { unread: Int, mutationId?: api.common.MutationId }
+
+  event InviteCreated "invite.created": { invite: api.members.Invite }
+
+  event InviteRemoved "invite.removed": { inviteId: String }
+
+  event LiveSessionCreated "live.session.created": api.live.LiveSessionCreatedPayload
+
+  event LiveSessionUpdated "live.session.updated": api.live.LiveSessionUpdatedPayload
+
+  event MemberRemoved "member.removed": { accountId: String }
+
+  event MemberUpdated "member.updated": {
+    member: { accountId: String, teams: [String], owner: Bool }
+  }
+
+  event MemoryChanged "memory.changed": {
+    revision: Int
+    entityIds: [String]
+    predicateIds: [String]
+  }
+
+  event MessageCreated "message.created": MessageCreatedPayload
+
+  event MessageDeleted "message.deleted": MessageDeletedPayload
+
+  event MessageDelta "message.delta": MessageDeltaPayload
+
+  event MessagePartial "message.partial": MessagePartialPayload
+
+  event MessageReactionsUpdated "message.reactions.updated": {
+    agentId: String
+    messageId: String
+    revision: Int
+    reactions: [api.conversations.Reaction]
+    change: { reactor: api.conversations.Actor, emoji: String, added: Bool }
+  }
+
+  event MessageUpdated "message.updated": MessageUpdatedPayload
+
+  /// Live only.
+  event MessagingAgentWorking "messaging.agent_working": {
+    channelId: String
+    agentId: String
+    ownerUserId: String
+    working: Bool
+    replyToId: String?
+    at: api.common.Timestamp
+  }
+
+  event MessagingChannelUpdated "messaging.channel.updated": {
+    channel: api.messaging.Channel
+    mutationId?: api.common.MutationId
+  }
+
+  event MessagingMemberUpdated "messaging.member.updated": {
+    channelId: String
+    userId: String
+    member?: api.messaging.ChannelMember
+    membership?: api.messaging.ChannelMembership?
+    mutationId?: api.common.MutationId
+  }
+
+  event MessagingMessageCreated "messaging.message.created": {
+    message: api.messaging.ChannelMessage
+    referencedMessages: [api.messaging.ChannelMessage]
+    mutationId?: api.common.MutationId
+  }
+
+  event MessagingMessageUpdated "messaging.message.updated": {
+    message: api.messaging.ChannelMessage
+    referencedMessages: [api.messaging.ChannelMessage]
+    mutationId?: api.common.MutationId
+  }
+
+  event MessagingReactionsUpdated "messaging.reactions.updated": {
+    channelId: String
+    messageId: String
+    revision: Int
+    reactions: [api.conversations.Reaction]
+    change: { reactor: api.conversations.Actor, emoji: String, added: Bool }
+  }
+
+  event MessagingReadUpdated "messaging.read.updated": {
+    channelId: String
+    read: api.messaging.ChannelRead
+  }
+
+  event MessagingSeenUpdated "messaging.seen.updated": {
+    channelId: String
+    userId: String
+    readSeq: Int
+    readMessageId: String?
+    readAt: api.common.Timestamp
+  }
+
+  event MobileConnectorUpdated "mobile_connector.updated": MobileConnectorUpdatedPayload
+
+  event NotificationsConsentUpdated "notifications.consent.updated": api.notifications.NotificationConsent
+
+  event OnboardingUpdated "onboarding.updated": {}
+
+  event PaymentsUpdated "payments.updated": {}
+
+  event PipelineNodeLog "pipeline.node.log": { runId: String, nodeId: String }
+
+  event PipelineNodeUpdated "pipeline.node.updated": {
+    pipelineId: String
+    runId: String
+    nodeId: String
+  }
+
+  event PipelineRunUpdated "pipeline.run.updated": { pipelineId: String, runId: String }
+
+  event PipelineUpdated "pipeline.updated": { pipelineId: String }
+
+  event PluginsChanged "plugins.changed": {}
+
+  event PluginsUpdated "plugins.updated": api.plugins.PluginsUpdatedPayload
+
+  event PoliciesChanged "policies.changed": {}
+
+  event PreviewsPreviewUpdated "previews.preview.updated": { preview: api.previews.Preview }
+
+  event ProcessExited "process.exited": ProcessUpdatedPayload
+
+  event ProcessStarted "process.started": ProcessStartedPayload
+
+  event ProcessUpdated "process.updated": ProcessUpdatedPayload
+
+  event ProfileUpdated "profile.updated": ProfileUpdatedPayload
+
+  event ProjectCreated "project.created": ProjectCreatedPayload
+
+  event ProjectRemoved "project.removed": ProjectRemovedPayload
+
+  event ProjectUpdated "project.updated": ProjectUpdatedPayload
+
+  event ProviderUsageUpdated "provider.usage.updated": ProviderUsageUpdatedPayload
+
+  event ProviderCliUpdated "provider_cli.updated": api.providers.ProviderCliUpdatedPayload
+
+  event ProviderSignInUpdated "provider_sign_in.updated": api.providers.ProviderSignInUpdatedPayload
+
+  event PushRegistrationUpdated "push.registration.updated": {}
+
+  event PushSettingsUpdated "push.settings.updated": {}
+
+  event QuestionCreated "question.created": QuestionCreatedPayload
+
+  event QuestionUpdated "question.updated": QuestionUpdatedPayload
+
+  event ReceiptsReset "receipts.reset": {}
+
+  event ReceiptsUpdated "receipts.updated": { agentId?: String, channelId?: String }
+
+  event RepositoryCreated "repository.created": { repository: api.repositories.Repository }
+
+  event RepositoryDeleted "repository.deleted": { repositoryId: String }
+
+  /// `changes` holds the fields of the `Repository` that changed.
+  event RepositoryUpdated "repository.updated": {
+    repositoryId: String
+    previousVersion: String
+    version: String
+    changes: Json
+  }
+
+  event RunBoundary "run.boundary": RunBoundaryPayload
+
+  event RunFinished "run.finished": RunFinishedPayload
+
+  event RunStarted "run.started": RunStartedPayload
+
+  event RunnersUpdated "runners.updated": RunnersUpdatedPayload
+
+  event SandboxUpdated "sandbox.updated": { sandbox: api.sandboxes.Sandbox }
+
+  event SecretAttached "secret.attached": SecretAttachedPayload
+
+  event SecretCreated "secret.created": SecretCreatedPayload
+
+  event SecretDetached "secret.detached": SecretDetachedPayload
+
+  event SecretRemoved "secret.removed": SecretRemovedPayload
+
+  event SecretUpdated "secret.updated": SecretUpdatedPayload
+
+  event ServiceCreated "service.created": api.workspaces.WorkspaceServiceCreatedPayload
+
+  event ServiceUpdated "service.updated": api.workspaces.WorkspaceServiceUpdatedPayload
+
+  event SidebarUpdated "sidebar.updated": { revision: Int, mutationId?: api.common.MutationId }
+
+  event SkillsUpdated "skills.updated": api.server.SkillsUpdatedPayload
+
+  event SpacesChanged "spaces.changed": {}
+
+  event StickersRecentsUpdated "stickers.recents.updated": {}
+
+  event StickersUpdated "stickers.updated": {}
+
+  event SurfaceCreated "surface.created": SurfaceCreatedPayload
+
+  event SurfaceDocumentUpdated "surface.document.updated": SurfaceDocumentUpdatedPayload
+
+  event SurfaceUpdated "surface.updated": SurfaceUpdatedPayload
+
+  event SurfaceMessageCreated "surface_message.created": SurfaceMessageCreatedPayload
+
+  event SurfaceMessageUpdated "surface_message.updated": SurfaceMessageUpdatedPayload
+
+  event TaskCreated "task.created": TaskCreatedPayload
+
+  event TaskDeleted "task.deleted": TaskDeletedPayload
+
+  event TaskJoined "task.joined": TaskMembershipPayload
+
+  event TaskLeft "task.left": TaskMembershipPayload
+
+  event TaskMembershipUpdated "task.membership.updated": TaskMembershipPayload
+
+  event TaskRemoved "task.removed": TaskRemovedPayload
+
+  event TaskReordered "task.reordered": TaskMembershipPayload
+
+  event TaskUpdated "task.updated": TaskUpdatedPayload
+
+  event TeamCreated "team.created": { team: api.members.Team }
+
+  event TeamRemoved "team.removed": { teamId: String, previousVersion: String }
+
+  event TeamUpdated "team.updated": {
+    teamId: String
+    previousVersion: String
+    version: String
+    team: api.members.Team
+  }
+
+  event TerminalCreated "terminal.created": TerminalCreatedPayload
+
+  event TerminalUpdated "terminal.updated": TerminalUpdatedPayload
+
+  event TodoCreated "todo.created": TodoCreatedPayload
+
+  event TodoUpdated "todo.updated": TodoUpdatedPayload
+
+  event TunnelsChanged "tunnels.changed": {}
+
+  event UserEnvironmentUpdated "user_environment.updated": UserEnvironmentUpdatedPayload
+
+  event UserSettingsUpdated "user_settings.updated": UserSettingsUpdatedPayload
+
+  event VaultFileCreated "vault.file.created": VaultFileCreatedPayload
+
+  event VaultFileRemoved "vault.file.removed": VaultFileRemovedPayload
+
+  event VaultFileUpdated "vault.file.updated": VaultFileUpdatedPayload
+
+  event VaultFolderCreated "vault.folder.created": VaultFolderCreatedPayload
+
+  event VaultFolderRemoved "vault.folder.removed": VaultFolderRemovedPayload
+
+  event VaultFolderUpdated "vault.folder.updated": VaultFolderUpdatedPayload
+
+  event VaultSettingsUpdated "vault.settings.updated": VaultSettingsUpdatedPayload
+
+  event VaultVersionUpdated "vault.version.updated": VaultVersionUpdatedPayload
+
+  event WidgetUpdated "widget.updated": {
+    widgetId: String
+    version: String
+    deleted: Bool
+    mutationId?: api.common.MutationId
+  }
+
+  event WorkspaceCreated "workspace.created": WorkspaceCreatedPayload
+
+  event WorkspaceRemoved "workspace.removed": WorkspaceRemovedPayload
+
+  event WorkspaceUpdated "workspace.updated": WorkspaceUpdatedPayload
+
+  /// Pulls events, oldest first.
+  ///
+  /// A cursor that fell out of the bounded journal answers `409` with code
+  /// `cursor_unavailable`, carrying the cursor to resync from.
+  endpoint getEvents: GET "/v0/events" {
+    query after?: api.common.EventCursor
+    query until?: api.common.EventCursor
+    query limit?: Int
+    returns EventPageResponse
+  }
+
+  /// The same journal, live.
+  ///
+  /// The iteration yields the opening `hello` frame and then every event, and
+  /// ends when the daemon closes the stream or the signal aborts. One
+  /// connection is one iteration: reconnecting is the caller's decision, made
+  /// with the last cursor it received and honored through `after` or
+  /// `lastEventId`. A stream that delivers nothing, not even a heartbeat, for
+  /// 45 seconds fails with `EventStreamProtocolError`.
+  endpoint streamEvents: GET "/v0/events/stream" {
+    query after?: api.common.EventCursor
+    returns stream EventStreamFrame
+  }
+
+  /// This daemon process entered its sticky read-only drain phase.
+  type DaemonDrainingPayload {
+    daemonId: api.common.Cuid2
+    draining: true
+    /// Whether the process will be restarted or stay stopped. Absent on older daemons.
+    drain?: api.server.DaemonDrain
+  }
+
+  type ProjectCreatedPayload {
+    mutationId?: String
+    project: api.projects.Project
+  }
+
+  type ProjectUpdatedPayload {
+    /// The resource's version before this change.
+    previousVersion: api.common.ResourceVersion
+    /// Its version after.
+    version: api.common.ResourceVersion
+    /// Only the fields that changed; `updatedAt` is always among them.
+    changes: api.projects.ProjectChanges
+    /// Echoed when the mutation behind this change supplied one.
+    mutationId?: String
+    projectId: api.common.Cuid2
+  }
+
+  type WorkspaceCreatedPayload {
+    mutationId?: String
+    workspace: api.workspaces.Workspace
+  }
+
+  type WorkspaceUpdatedPayload {
+    /// The resource's version before this change.
+    previousVersion: api.common.ResourceVersion
+    /// Its version after.
+    version: api.common.ResourceVersion
+    /// Only the fields that changed; `updatedAt` is always among them.
+    changes: api.workspaces.WorkspaceChanges
+    /// Echoed when the mutation behind this change supplied one.
+    mutationId?: String
+    workspaceId: api.common.Cuid2
+  }
+
+  /// An admin bot deleted a project for good, protocol 33 or newer. Clients drop it, and every
+  /// workspace and agent it names arrives with its own removal.
+  type ProjectRemovedPayload {
+    previousVersion: api.common.ResourceVersion
+    projectId: api.common.Cuid2
+  }
+
+  /// An admin bot deleted a workspace for good, protocol 33 or newer.
+  type WorkspaceRemovedPayload {
+    previousVersion: api.common.ResourceVersion
+    workspaceId: api.common.Cuid2
+  }
+
+  /// A global secret entered the catalog; values are absent by construction.
+  type SecretCreatedPayload {
+    mutationId?: api.common.MutationId
+    secret: api.secrets.Secret
+  }
+
+  /// The safe fields that may appear in a version-chained secret update.
+  type SecretUpdatedChanges {
+    availableToAgents?: Bool
+    description?: api.secrets.SecretDescription
+    environmentVariables?: [api.secrets.SecretEnvironmentVariableName] @maxLength(256)
+    updatedAt: api.common.Timestamp
+  }
+
+  /// A version-chained metadata change or value-only rotation.
+  type SecretUpdatedPayload {
+    changes: SecretUpdatedChanges
+    mutationId?: api.common.MutationId
+    previousVersion: api.common.ResourceVersion
+    secretId: api.common.Cuid2
+    version: api.common.ResourceVersion
+  }
+
+  /// One direct project, workspace, or agent grant was created.
+  type SecretAttachedPayload {
+    attachment: api.secrets.SecretAttachment
+    mutationId?: api.common.MutationId
+  }
+
+  /// One direct grant was removed.
+  type SecretDetachedPayload = SecretAttachedPayload
+
+  /// A user deleted one secret, or its owning feature retired it, together with all its grants.
+  type SecretRemovedPayload {
+    mutationId?: api.common.MutationId
+    previousVersion: api.common.ResourceVersion
+    secretId: api.common.Cuid2
+  }
+
+  /// A member created their own cluster secret; only that member receives it.
+  type ClusterSecretCreatedPayload {
+    mutationId?: api.common.MutationId
+    secretId: api.common.Cuid2
+    version: api.common.ResourceVersion
+  }
+
+  /// A member's own cluster secret changed; read it again for the new metadata.
+  type ClusterSecretUpdatedPayload {
+    mutationId?: api.common.MutationId
+    previousVersion: api.common.ResourceVersion
+    secretId: api.common.Cuid2
+    version: api.common.ResourceVersion
+  }
+
+  /// A member's own cluster secret was granted to one agent or workspace.
+  type ClusterSecretAttachedPayload {
+    mutationId?: api.common.MutationId
+    previousVersion: api.common.ResourceVersion
+    secretId: api.common.Cuid2
+    target: api.clusterSecrets.ClusterSecretGrantTarget
+    version: api.common.ResourceVersion
+  }
+
+  /// A member's own cluster secret's grant was revoked.
+  type ClusterSecretDetachedPayload = ClusterSecretAttachedPayload
+
+  /// A member's own cluster secret was deleted, by them or by a manager.
+  type ClusterSecretRemovedPayload {
+    mutationId?: api.common.MutationId
+    previousVersion: api.common.ResourceVersion
+    /// `expired` when the cluster removed an expired secret; clusters from before expiry omit it.
+    reason?: "expired"
+    secretId: api.common.Cuid2
+  }
+
+  /// A team or agent secret changed. It names no secret, so a hidden one never leaks; read again.
+  type ClusterSecretsChangedPayload {
+    mutationId?: api.common.MutationId
+  }
+
+  /// A bot was created together with its dedicated workspace and one agent.
+  type BotCreatedPayload {
+    bot: api.bots.Bot
+    mutationId?: api.common.MutationId
+  }
+
+  /// A version-chained change to a bot's own fields.
+  type BotUpdatedPayload {
+    botId: api.common.Cuid2
+    changes: api.bots.BotChanges
+    mutationId?: api.common.MutationId
+    previousVersion: api.common.ResourceVersion
+    version: api.common.ResourceVersion
+  }
+
+  /// An admin bot deleted a bot for good, protocol 33 or newer.
+  type BotRemovedPayload {
+    botId: api.common.Cuid2
+    previousVersion: api.common.ResourceVersion
+  }
+
+  /// A task was created together with its dedicated workspace and one agent.
+  type TaskCreatedPayload {
+    mutationId?: api.common.MutationId
+    task: api.tasks.Task
+  }
+
+  /// A version-chained change to a task's own fields.
+  type TaskUpdatedPayload {
+    changes: api.tasks.TaskChanges
+    mutationId?: api.common.MutationId
+    previousVersion: api.common.ResourceVersion
+    taskId: api.common.Cuid2
+    version: api.common.ResourceVersion
+  }
+
+  /// An admin bot deleted a task for good, protocol 33 or newer. Its memberships go with it.
+  type TaskRemovedPayload {
+    previousVersion: api.common.ResourceVersion
+    taskId: api.common.Cuid2
+  }
+
+  /// The owner deleted their private task for good, or its self-destruct timer ran out. Sent to the
+  /// owner alone, on servers with `capabilities.privateTasks`; clients drop the task and close it.
+  type TaskDeletedPayload {
+    taskId: api.common.Cuid2
+  }
+
+  /// The caller joined, moved, or left a task in their own list, or a membership changed in place,
+  /// such as being marked read. In team mode these reach only that member's connections.
+  /// `task.left` carries the removed membership.
+  type TaskMembershipPayload {
+    membership: api.tasks.TaskMembership
+    mutationId?: api.common.MutationId
+  }
+
+  /// Members stay present on chat-only and edit-only changes. Chat association, `name`, and `image`
+  /// are additive and present only when they changed; `image: null` means the picture was removed.
+  type SurfaceUpdatedPayload {
+    changes: {
+      chatAgentId?: api.common.Cuid2?
+      image?: { thumbhash: String }?
+      members: [api.surfaces.SurfaceMember]
+      name?: api.surfaces.SurfaceName
+      updatedAt: api.common.Timestamp
+    }
+    mutationId?: api.common.MutationId
+    previousVersion: api.common.ResourceVersion
+    surfaceId: api.surfaces.SurfaceId
+    version: api.common.ResourceVersion
+  }
+
+  type SurfaceCreatedPayload {
+    surface: {
+      /// One persistent contextual chat, or null before first open; older daemons omit it.
+      chatAgentId?: api.common.Cuid2?
+      /// Immutable creator; null means unattributed or standalone. Older daemons omit it.
+      creatorUserId?: api.users.UserId?
+      id: api.surfaces.SurfaceId
+      image: { thumbhash: String }?
+      type: String @minLength(1)
+      members: [api.surfaces.SurfaceMember]
+      name: api.surfaces.SurfaceName
+      updatedAt: api.common.Timestamp
+      version: api.common.ResourceVersion
+    }
+    mutationId?: api.common.MutationId
+  }
+
+  type TodoCreatedPayload {
+    mutationId?: api.common.MutationId
+    todo: api.surfaces.Todo
+  }
+
+  /// Mutable fields only; every revision updates its timestamp.
+  type TodoUpdatedPayload {
+    /// The collaborative artifact holding it, equal to `surfaceId`; older daemons omit it.
+    artifactId?: api.common.Cuid2
+    surfaceId: api.surfaces.SurfaceId
+    changes: {
+      completedAt?: api.common.Timestamp?
+      deletedAt?: api.common.Timestamp?
+      orderKey?: api.surfaces.SurfaceOrderKey?
+      status?: "active" | "completed" | "deleted"
+      text?: api.surfaces.TodoText
+      updatedAt: api.common.Timestamp
+    }
+    mutationId?: api.common.MutationId
+    previousVersion: api.common.ResourceVersion
+    todoId: api.common.Cuid2
+    version: api.common.ResourceVersion
+  }
+
+  type CalendarEventCreatedPayload {
+    event: api.surfaces.CalendarEvent
+    mutationId?: api.common.MutationId
+  }
+
+  /// Only the fields that changed, always with `updatedAt`; timing and recurrence appear whole.
+  /// Payloads describe the series record, never occurrences: reread the visible range instead.
+  type CalendarEventUpdatedPayload {
+    /// The collaborative artifact holding it, equal to `surfaceId`; older daemons omit it.
+    artifactId?: api.common.Cuid2
+    changes: {
+      deletedAt?: api.common.Timestamp?
+      location?: api.surfaces.CalendarEventLocation?
+      notes?: api.surfaces.CalendarEventNotes?
+      recurrence?: api.surfaces.CalendarRecurrence?
+      status?: api.surfaces.CalendarEventStatus
+      timing?: api.surfaces.CalendarTiming
+      title?: api.surfaces.CalendarEventTitle
+      updatedAt: api.common.Timestamp
+    }
+    eventId: api.common.Cuid2
+    mutationId?: api.common.MutationId
+    previousVersion: api.common.ResourceVersion
+    surfaceId: api.surfaces.SurfaceId
+    version: api.common.ResourceVersion
+  }
+
+  /// A person posted to a chat Surface; the full message carries its `seq` for gap detection.
+  type SurfaceMessageCreatedPayload {
+    message: api.surfaces.SurfaceMessage
+    mutationId?: api.common.MutationId
+  }
+
+  /// Only the fields that changed, always with `updatedAt`; `seq` and author never change.
+  type SurfaceMessageUpdatedPayload {
+    changes: {
+      deletedAt?: api.common.Timestamp?
+      editedAt?: api.common.Timestamp?
+      status?: api.surfaces.SurfaceMessageStatus
+      text?: api.surfaces.SurfaceMessageText
+      updatedAt: api.common.Timestamp
+    }
+    messageId: api.common.Cuid2
+    mutationId?: api.common.MutationId
+    previousVersion: api.common.ResourceVersion
+    surfaceId: api.surfaces.SurfaceId
+    version: api.common.ResourceVersion
+  }
+
+  /// A vault folder was created, empty.
+  type VaultFolderCreatedPayload {
+    folder: api.vaults.VaultFolder
+    mutationId?: api.common.MutationId
+  }
+
+  /// Rename, move, role change, Trash, or restore of a folder; only the changed fields, always with
+  /// `updatedAt`
+  /// and `updatedBy`. Deleting or restoring a folder announces the folder alone.
+  type VaultFolderUpdatedPayload {
+    changes: {
+      deletedAt?: api.common.Timestamp?
+      name?: api.vaults.VaultName
+      parentId?: api.common.Cuid2?
+      role?: api.vaults.VaultFolderRole
+      updatedAt: api.common.Timestamp
+      updatedBy: api.vaults.VaultActor
+    }
+    folderId: api.common.Cuid2
+    mutationId?: api.common.MutationId
+    previousVersion: api.common.ResourceVersion
+    surfaceId: api.surfaces.SurfaceId
+    version: api.common.ResourceVersion
+  }
+
+  /// A folder in the Trash was removed for good, with everything inside it; drop all of it.
+  type VaultFolderRemovedPayload {
+    folderId: api.common.Cuid2
+    surfaceId: api.surfaces.SurfaceId
+  }
+
+  /// A vault file was created: a plain file or an artifact, with its version 1.
+  type VaultFileCreatedPayload {
+    file: api.vaults.VaultFile
+    mutationId?: api.common.MutationId
+  }
+
+  /// Rename, move, new version, Trash, or restore of a file; only the changed fields, always with
+  /// `updatedAt` and `updatedBy`.
+  type VaultFileUpdatedPayload {
+    changes: {
+      artifact?: api.vaults.VaultArtifactSummary?
+      deletedAt?: api.common.Timestamp?
+      latestVersion?: Int @min(1)
+      mediaType?: String? @minLength(1)
+      name?: api.vaults.VaultName
+      parentId?: api.common.Cuid2?
+      sha256?: api.artifacts.ArtifactSha256?
+      size?: Int @min(0)
+      updatedAt: api.common.Timestamp
+      updatedBy: api.vaults.VaultActor
+    }
+    fileId: api.common.Cuid2
+    mutationId?: api.common.MutationId
+    previousVersion: api.common.ResourceVersion
+    surfaceId: api.surfaces.SurfaceId
+    version: api.common.ResourceVersion
+  }
+
+  /// A file in the Trash was removed for good, with its versions.
+  type VaultFileRemovedPayload {
+    fileId: api.common.Cuid2
+    surfaceId: api.surfaces.SurfaceId
+  }
+
+  /// A version was pinned or unpinned; the vault file and its `version` are unchanged.
+  type VaultVersionUpdatedPayload {
+    fileId: api.common.Cuid2
+    mutationId?: api.common.MutationId
+    number: Int @min(1)
+    pinned: Bool
+    surfaceId: api.surfaces.SurfaceId
+  }
+
+  type VaultSettingsUpdatedPayload {
+    changes: { retention: api.vaults.VaultRetention, updatedAt: api.common.Timestamp }
+    mutationId?: api.common.MutationId
+    previousVersion: api.common.ResourceVersion
+    surfaceId: api.surfaces.SurfaceId
+    version: api.common.ResourceVersion
+  }
+
+  /// Emitted only by daemons without collaborative documents; current daemons deliver document
+  /// changes as live frames to subscribed streams instead.
+  type SurfaceDocumentUpdatedPayload {
+    surfaceId: api.surfaces.SurfaceId
+    previousVersion: api.common.ResourceVersion
+    version: api.common.ResourceVersion
+    changes: {
+      lastEditorUserId: api.users.UserId?
+      text: api.surfaces.SurfaceDocumentText
+      updatedAt: api.common.Timestamp
+    }
+    mutationId?: api.common.MutationId
+  }
+
+  /// An artifact was created with its first version.
+  type ArtifactCreatedPayload {
+    artifact: api.artifacts.Artifact
+    mutationId?: api.common.MutationId
+  }
+
+  /// The artifact's fields mirroring its new latest version, and who made it, where, and when.
+  type ArtifactUpdatedChanges {
+    /// Absent on older daemons.
+    background?: api.artifacts.ArtifactBackground?
+    /// Absent on older daemons.
+    cover?: api.artifacts.ArtifactCover?
+    /// Absent on older daemons.
+    display?: api.artifacts.ArtifactDisplay?
+    entry: api.artifacts.ArtifactFile
+    fileCount: Int @min(1)
+    /// The artifact's picture, `null` when it has none; absent on older daemons.
+    image?: api.artifacts.ArtifactImage?
+    /// Absent on older daemons.
+    latestMajor?: Int @min(1)
+    /// Absent on older daemons.
+    latestMinor?: Int @min(0)
+    latestVersion: Int @min(1)
+    /// The new version's live content, or `null` for files; absent on older daemons.
+    live?: api.artifacts.ArtifactLive?
+    size: Int @min(1)
+    /// Absent on older daemons.
+    summary?: api.artifacts.ArtifactSummary?
+    title: api.artifacts.ArtifactTitle
+    updatedAt: api.common.Timestamp
+    updatedBy: api.artifacts.ArtifactAuthor
+    updatedSource: api.artifacts.ArtifactSource?
+  }
+
+  /// A version-chained new version of an artifact.
+  type ArtifactUpdatedPayload {
+    artifactId: api.common.Cuid2
+    changes: ArtifactUpdatedChanges
+    mutationId?: api.common.MutationId
+    previousVersion: api.common.ResourceVersion
+    version: api.common.ResourceVersion
+  }
+
+  /// The fields a deletion changes; the artifact is a tombstone from here on.
+  type ArtifactDeletedChanges {
+    deletedAt: api.common.Timestamp
+    deletedBy: api.artifacts.ArtifactAuthor
+    deletedSource: api.artifacts.ArtifactSource?
+    status: "deleted"
+    updatedAt: api.common.Timestamp
+    updatedBy: api.artifacts.ArtifactAuthor
+    updatedSource: api.artifacts.ArtifactSource?
+  }
+
+  /// A version-chained deletion; the client drops the artifact from lists and cached files.
+  type ArtifactDeletedPayload {
+    artifactId: api.common.Cuid2
+    changes: ArtifactDeletedChanges
+    mutationId?: api.common.MutationId
+    previousVersion: api.common.ResourceVersion
+    version: api.common.ResourceVersion
+  }
+
+  type TerminalCreatedPayload {
+    mutationId?: String
+    terminal: api.workspaces.Terminal
+  }
+
+  type TerminalUpdatedPayload {
+    /// The resource's version before this change.
+    previousVersion: api.common.ResourceVersion
+    /// Its version after.
+    version: api.common.ResourceVersion
+    /// Only the fields that changed; `updatedAt` is always among them.
+    changes: api.workspaces.TerminalChanges
+    /// Echoed when the mutation behind this change supplied one.
+    mutationId?: String
+    terminalId: api.common.Cuid2
+  }
+
+  /// Git state is computed, so it has no version chain: the payload is the whole snapshot.
+  type GitUpdatedPayload {
+    workspaceId: api.common.Cuid2
+    git: api.workspaces.GitState
+  }
+
+  /// File state is computed, so clients refetch the affected visible paths.
+  type FilesUpdatedPayload {
+    workspaceId: api.common.Cuid2
+    /// Relative paths, or `null` when the safe scope is every visible path in the workspace.
+    paths: [String]?
+  }
+
+  type AgentCreatedPayload {
+    mutationId?: String
+    agent: api.agents.Agent
+  }
+
+  type AgentUpdatedPayload {
+    /// The resource's version before this change.
+    previousVersion: api.common.ResourceVersion
+    /// Its version after.
+    version: api.common.ResourceVersion
+    /// Only the fields that changed; `updatedAt` is always among them.
+    changes: api.agents.AgentChanges
+    /// Echoed when the mutation behind this change supplied one.
+    mutationId?: String
+    agentId: api.common.Cuid2
+  }
+
+  /// An agent was deleted for good with its conversation, protocol 33 or newer. Clients drop the
+  /// agent, its messages, and every nested subtask entry naming it.
+  type AgentRemovedPayload {
+    agentId: api.common.Cuid2
+    previousVersion: api.common.ResourceVersion
+  }
+
+  /// Current context is computed state, so it carries a complete replacement and no version chain.
+  type AgentContextUpdatedPayload {
+    agentId: api.common.Cuid2
+    context: api.usage.AgentContextUsage?
+  }
+
+  /// Draft state is a complete current-value replacement rather than part of the agent resource.
+  type AgentDraftUpdatedPayload {
+    mutationId?: String
+    agentId: api.common.Cuid2
+    draft: api.agents.AgentDraftSnapshot
+  }
+
+  /// The complete current request-profile catalog is a replacement, not a resource diff.
+  type AgentProfilesUpdatedPayload {
+    mutationId?: String
+    agentId: api.common.Cuid2
+    profiles: [api.agents.AgentProfile]
+  }
+
+  /// The complete current slash-command catalog is a replacement, not a versioned resource diff.
+  type AgentSlashCommandsUpdatedPayload {
+    mutationId?: String
+    agentId: api.common.Cuid2
+    slashCommands: [api.agents.SlashCommand]
+  }
+
+  type ProcessStartedPayload {
+    mutationId?: String
+    process: api.agents.BackgroundProcess
+  }
+
+  type ProcessUpdatedPayload {
+    /// The resource's version before this change.
+    previousVersion: api.common.ResourceVersion
+    /// Its version after.
+    version: api.common.ResourceVersion
+    /// Only the fields that changed; `updatedAt` is always among them.
+    changes: api.agents.BackgroundProcessChanges
+    /// Echoed when the mutation behind this change supplied one.
+    mutationId?: String
+    processId: api.common.Cuid2
+  }
+
+  type QuestionCreatedPayload {
+    mutationId?: String
+    question: api.agents.Question
+  }
+
+  type QuestionUpdatedPayload {
+    /// The resource's version before this change.
+    previousVersion: api.common.ResourceVersion
+    /// Its version after.
+    version: api.common.ResourceVersion
+    /// Only the fields that changed; `updatedAt` is always among them.
+    changes: api.agents.QuestionChanges
+    /// Echoed when the mutation behind this change supplied one.
+    mutationId?: String
+    questionId: api.common.Cuid2
+  }
+
+  /// A run began; the agent left `"idle"`.
+  type RunStartedPayload {
+    mutationId?: String
+    agentId: api.common.Cuid2
+    run: api.messages.Run
+    /// Visible messages accepted into the run, oldest first.
+    acceptedMessageIds: [api.common.Cuid2]
+  }
+
+  /// Steering atomically closed one run and opened its successor.
+  type RunBoundaryPayload {
+    mutationId?: String
+    agentId: api.common.Cuid2
+    finishedRun: api.messages.Run
+    startedRun: api.messages.Run
+    /// Visible steering messages accepted into the successor, oldest first.
+    acceptedMessageIds: [api.common.Cuid2]
+  }
+
+  /// A run reached a terminal state; the agent is `"idle"` again.
+  type RunFinishedPayload {
+    mutationId?: String
+    agentId: api.common.Cuid2
+    run: api.messages.Run
+  }
+
+  /// A message entered history; pending user messages arrive here first.
+  type MessageCreatedPayload {
+    mutationId?: String
+    agentId: api.common.Cuid2
+    /// `null` for a pending user message, which belongs to no run yet.
+    runId: api.common.Cuid2?
+    message: api.messages.Message
+  }
+
+  /// The whole message as of now, not a diff.
+  type MessageUpdatedPayload {
+    mutationId?: String
+    agentId: api.common.Cuid2
+    runId: api.common.Cuid2
+    message: api.messages.Message
+    /// The `seq` of the last `message.delta` the message holds, when it has streamed. Absent on
+    /// older daemons and on messages that never streamed.
+    seq?: Int
+  }
+
+  /// Streaming text: the one event that is not a full object.
+  ///
+  /// Its `seq` decides whether a client accepts it; `blockIndex`, `offset`, and `append` say how to
+  /// apply it. A client that misses deltas recovers the message from the next `message.partial` or
+  /// `message.updated`, and from history only when neither arrives in time.
+  type MessageDeltaPayload {
+    agentId: api.common.Cuid2
+    runId: api.common.Cuid2
+    messageId: api.common.Cuid2
+    /// Which content block grows.
+    blockIndex: Int @min(0)
+    /// The block's prior UTF-16 code-unit length.
+    offset: Int @min(0)
+    /// Text to concatenate onto that block.
+    append: String
+    /// This delta's number within its message: 1 for the first after `message.created`, one more
+    /// for each after it. A delta merged from several carries the last one's. Absent on older
+    /// daemons.
+    seq?: Int @min(1)
+    /// The first merged delta's `seq`; absent, it equals `seq`.
+    firstSeq?: Int @min(1)
+  }
+
+  /// The whole current copy of a message whose text is still streaming, sent at most every
+  /// 5 seconds and only after its text grew. It may arrive before, between, or after the deltas it
+  /// holds, and is never the final message. Absent on daemons without
+  /// `capabilities.messagePartials`.
+  type MessagePartialPayload {
+    agentId: api.common.Cuid2
+    runId: api.common.Cuid2
+    message: api.messages.Message
+    /// The `seq` of the last `message.delta` it holds; `0` when it holds none.
+    seq: Int
+  }
+
+  /// The message is gone from history.
+  ///
+  /// Deletion happens only when the daemon resets a block of the transcript to
+  /// restart inference; the replacements arrive as ordinary `message.created`.
+  type MessageDeletedPayload {
+    agentId: api.common.Cuid2
+    runId: api.common.Cuid2
+    messageId: api.common.Cuid2
+  }
+
+  /// Deliberately empty: a nudge to refetch the config endpoints when convenient.
+  type ConfigUpdatedPayload {}
+
+  /// Complete public roster replacement; keep the greater version across snapshots and events.
+  type ConnectionsUpdatedPayload {
+    connections: [api.connections.Connection] @maxLength(100)
+    version: api.common.ResourceVersion
+  }
+
+  /// Complete runner list replacement; keep the greater version across snapshots and events.
+  type RunnersUpdatedPayload = api.compute.RunnerListResponse
+
+  /// A standalone full-profile replacement or a team-wide identity-only invalidation.
+  type ProfileUpdatedPayload =
+    | { mutationId?: String, profile: api.users.Profile }
+    | { mutationId?: String, userId: api.common.Cuid2 }
+
+  /// Cloud state is a complete replacement rather than a version-chain diff.
+  type CloudUpdatedPayload {
+    mutationId?: String
+    cloud: api.cloud.Cloud
+  }
+
+  /// Happy integration state is computed, so the payload is a complete replacement.
+  type HappyIntegrationUpdatedPayload {
+    integration: api.cloud.HappyIntegration
+  }
+
+  /// One of the person's settings changed: a complete replacement of that entry, delivered only to
+  /// its
+  /// owner in team mode. Keep the entry with the greater `version` for its key.
+  type UserSettingsUpdatedPayload {
+    mutationId?: api.common.MutationId
+    setting: api.settings.StoredUserSetting
+  }
+
+  /// One of the person's devices reported; delivered only to that person in team mode.
+  type UserEnvironmentUpdatedPayload {
+    environment: api.settings.UserDeviceEnvironment
+    mutationId?: api.common.MutationId
+  }
+
+  /// The caller's mobile connector changed: its socket, pairing, or paired phones. A complete
+  /// replacement delivered only to its owner; keep the snapshot with the greater `version`.
+  type MobileConnectorUpdatedPayload {
+    mobileConnector: api.mobileConnector.MobileConnector
+  }
+
+  /// One provider account's complete usage entry, protocol 29 or newer: everything `GET /v0/usage`
+  /// reports for it except the configuration fields. Every change emits one, in order, so the
+  /// latest
+  /// event for a `providerId` is its current state.
+  type ProviderUsageUpdatedPayload = api.usage.ProviderAccountUsageSnapshot
+
+  /// `GET /v0/events`
+  type EventPageResponse {
+    /// Oldest first.
+    events: [HappyAgentEvent]
+    /// Where this page ended; pass it as the next `after`.
+    cursor: api.common.EventCursor
+    /// The newest event the daemon holds, so a client knows how far behind it is.
+    latestCursor: api.common.EventCursor
+  }
+
+  /// The `hello` frame `GET /v0/events/stream` opens with.
+  type EventStreamHello {
+    /// The position the stream continues from.
+    cursor: api.common.EventCursor
+    /// The supplied cursor was lost to the journal window. The stream is live
+    /// from now, but the client must resync its snapshots.
+    gap: Bool
+    /// The supplied cursor was honored; everything since it follows, in order.
+    resumed: Bool
+    connectedAt: api.common.Timestamp
+    /// This daemon process's identity. Absent on older compatible daemons.
+    daemonId?: api.common.Cuid2
+    /// When this daemon process started. Absent on older compatible daemons.
+    daemonStartedAt?: api.common.Timestamp
+    /// Whether this daemon process is draining. Absent on older compatible daemons.
+    draining?: Bool
+    /// Why this daemon process is going away, or `null` before draining or graceful shutdown
+    /// begins. Absent on older compatible daemons.
+    drain?: api.server.DaemonDrain?
+    /// Names this one stream connection for subscribing it to collaborative documents. A
+    /// reconnect gets a new one. Absent on daemons without collaborative documents.
+    streamId?: api.common.Cuid2
+  }
+
+  /// One frame read off `GET /v0/events/stream`.
+  type EventStreamFrame =
+    | { kind: "hello", hello: EventStreamHello }
+    | { kind: "event", event: HappyAgentEvent, cursor: api.common.EventCursor }
+    | { kind: "document", frame: api.surfaces.SurfaceDocumentLiveFrame }
+    | { kind: "viewers", frame: api.viewers.ViewersUpdatedFrame }
+
+  /// One event of the journal. `type` is an event's wire name and `payload` what that event
+  /// declares, both listed in this block; clients skip types they do not know.
+  type HappyAgentEvent {
+    /// This event's place in the journal; never a resource identity.
+    cursor: api.common.EventCursor
+    type: String
+    occurredAt: api.common.Timestamp
+    payload: Json
+  }
+}

@@ -65,7 +65,7 @@ the grammar library has to:
 
 | Option | Why not |
 |---|---|
-| tree-sitter | Built for editors. Every grammar must be generated into C and compiled before use, so definitions cannot be loaded at runtime; errors are recovered silently into the tree rather than reported. |
+| tree-sitter | Built for editors. Every grammar must be generated into C and compiled before use, so definitions cannot be loaded at runtime; errors are recovered silently into the tree rather than reported. That is what an editor wants, so we generate tree-sitter grammars from the Ohm ones for highlighting ([highlighting.md](highlighting.md)). |
 | ANTLR 4 | Good notation and many targets, but grammars are generated into code by a Java tool; its interpreter mode is tied to that tooling. No grammar inheritance. |
 | Lark | Runtime grammars and tree shaping in the grammar, but Python only. |
 | pest + pest_vm | Rust, and can load grammars at runtime, but no grammar inheritance and weaker error messages. |

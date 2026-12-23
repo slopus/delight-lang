@@ -1,0 +1,539 @@
+// happy-accounts: signing in, the account's servers, invitations, sessions and pairing a phone. Its
+// own host, `app.happy.engineering` in production.
+
+use "delight/api"
+
+import "common.delight"
+import "onboarding.delight"
+
+api account {
+  title: "Accounts"
+  auth: account
+  serves: [account]
+  base: "https://app.happy.engineering"
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// A desktop shows its sign-in code: only the hashes of its secrets are sent.
+  endpoint registerDesktopSignIn: POST "/v1/desktop-signin/register" {
+    body RegisterDesktopSignInRequest
+    returns 201 { expiresAt: String, emoji: [String] }
+    auth: none
+  }
+
+  /// The desktop asks whether a phone approved it. `202` until one does.
+  endpoint redeemDesktopSignIn: POST "/v1/desktop-signin/redeem" {
+    body RedeemDesktopSignInRequest
+    returns 202 { pending: true }
+    returns SignedIn
+    auth: none
+  }
+
+  /// A signed-in phone hands a new device a sign-in of its own, sealed to the device's request key.
+  endpoint createDeviceGrant: POST "/v1/device-grants" {
+    header "happy-onboarding"?: "inference" | "pair"
+    body CreateDeviceGrantRequest
+    returns DeviceGrant
+  }
+
+  /// The caller's account, and whether a server they create now starts on the wait list, so the
+  /// apps choose the flow before they show it.
+  endpoint getAccount: GET "/v1/me" {
+    returns { account: Account, server_waitlist: Bool }
+  }
+
+  /// The caller's live sign-ins, most recently used first: account sessions and sign-ins to
+  /// servers. `via` says how each began. `lastUsedAt` is the last refresh or server request, to 15
+  /// minutes.
+  endpoint listSessions: GET "/v1/me/sessions" {
+    returns { sessions: [AccountSession] }
+  }
+
+  /// Sign out everywhere: every app and browser signed in to any server, and every account session,
+  /// this one included, must sign in again.
+  endpoint revokeAllSessions: POST "/v1/me/sessions/revoke-all" {
+    returns { revoked: Int }
+  }
+
+  /// Ends one of the caller's sign-ins.
+  endpoint revokeSession: DELETE "/v1/me/sessions/{id}" {
+    path id: String
+    returns 204
+  }
+
+  /// The caller's servers, with what `getAccount` answers, and whether a server they create now
+  /// starts with the onboarding chat.
+  endpoint listServers: GET "/v1/servers" {
+    returns { servers: [Server], server_waitlist: Bool, onboarding_chat: Bool, account: Account }
+  }
+
+  /// Creates a server, or answers with the one the caller's idempotency key made: `201` the first
+  /// time, `200` after.
+  endpoint createServer: POST "/v1/servers" {
+    body CreateServerRequest
+    returns 201 { server: Server }
+    returns { server: Server }
+  }
+
+  /// Whether a server may take the name.
+  endpoint checkServerName: GET "/v1/servers/availability" {
+    query name: String
+    returns { name: String, available: Bool, reason?: String }
+  }
+
+  /// The server's image bytes, for members. The URL names the image's digest, so a matching request
+  /// may be cached forever; any other is served uncached.
+  endpoint getAccountServerImage: GET "/v1/servers/{id}/image" {
+    path id: String
+    query v?: String
+    returns Bytes
+  }
+
+  /// The chat after `after`, waiting up to `wait` seconds for something new. The first read starts
+  /// it: the agent speaks first.
+  endpoint readServerOnboardingChat: GET "/v1/servers/{id}/onboarding-chat" {
+    path id: String
+    query after?: String
+    query wait?: Int
+    returns api.onboarding.OnboardingChat
+  }
+
+  /// The person's message, text to the agent message `reply_to` (left out while the agent works),
+  /// or the option they picked. Clients retry it indefinitely; every retry is answered the same.
+  endpoint sendServerOnboardingMessage: POST "/v1/servers/{id}/onboarding-chat/messages" {
+    path id: String
+    body api.onboarding.OnboardingChatMessage
+    returns api.onboarding.OnboardingChat
+    errors UnknownMessage
+  }
+
+  /// The person pressed Complete. The same again once completed.
+  endpoint completeServerOnboardingChat: POST "/v1/servers/{id}/onboarding-chat/complete" {
+    path id: String
+    returns { server: api.onboarding.OnboardingServer }
+  }
+
+  /// The bytes of an image the caller's chat shows, only that chat's own media, whether it is open
+  /// or completed. The digest names the bytes, so they are cached for good.
+  endpoint getServerOnboardingMedia: GET "/v1/servers/{id}/onboarding-chat/media/{digest}" {
+    path id: String
+    path digest: String
+    returns Bytes
+  }
+
+  /// What the join pages show before anyone signs in: the server's name and picture, who invited,
+  /// and when the invitation expires. The token comes in the body only, and is never logged.
+  endpoint previewInvite: POST "/v1/invites/preview" {
+    body InviteToken
+    returns InvitePreview
+    auth: none
+  }
+
+  /// Joins the invitation's server. `email_mismatch` carries `emailHint`, whom it was sent to.
+  endpoint acceptInvite: POST "/v1/invites/accept" {
+    body InviteToken
+    returns { server: Server }
+    errors EmailMismatch
+  }
+
+  /// Redeems an identity token, once, for an account session: an hour's account token and a refresh
+  /// token for `POST /token`.
+  endpoint startSession: POST "/v1/session" {
+    body StartSessionRequest
+    returns Tokens
+    auth: none
+  }
+
+  /// The OAuth token endpoint: a form post with a refresh token, or a device grant
+  /// (`urn:happy:grant-type:device-grant`), which answers a whole sign-in. Its errors are OAuth's,
+  /// `{ error }`.
+  endpoint refreshTokens: POST "/token" {
+    body RefreshTokensRequest
+    returns Tokens | SignedIn
+    errors OAuthError
+    auth: none
+  }
+
+  /// Ends the family of a refresh token. Always 200 (RFC 7009), so the answer says nothing about
+  /// the token; only a fault is not.
+  endpoint revokeToken: POST "/revoke" {
+    body RevokeTokenRequest
+    returns {}
+    auth: none
+  }
+
+  /// A server token for a server the caller belongs to, and a new family to refresh it at `POST
+  /// /token` as the apps' client.
+  endpoint createServerToken: POST "/v1/servers/{id}/token" {
+    path id: String
+    returns Tokens
+  }
+
+  /// The public key server and account tokens are checked with.
+  endpoint getAccountKeys: GET "/.well-known/jwks.json" {
+    returns {
+      keys: [{
+        kty: "OKP"
+        crv: "Ed25519"
+        x: String
+        kid: String
+        alg: "EdDSA"
+        use: "sig"
+      }]
+    }
+    auth: none
+  }
+
+  endpoint getPickerScript: GET "/picker.js" {
+    returns Bytes
+    auth: none
+  }
+
+  endpoint getPickerStyles: GET "/picker.css" {
+    returns Bytes
+    auth: none
+  }
+
+  /// The page an invitation link opens: HTML.
+  endpoint getJoinPage: GET "/join" {
+    returns Bytes
+    auth: none
+  }
+
+  endpoint getJoinScript: GET "/join.js" {
+    returns Bytes
+    auth: none
+  }
+
+  /// On the picker's host, in a browser (no app opened it): on to the server's web app,
+  /// `https://<name>.WEB_BASE/`, which signs its members in and tells anyone else how to join. A
+  /// name no server could have, or any other host, is 404.
+  endpoint openServerPage: GET "/servers/{name}" {
+    path name: String
+    returns 302
+    auth: none
+  }
+
+  /// Which paths the iOS app opens.
+  endpoint getAppleAppLinks: GET "/.well-known/apple-app-site-association" {
+    returns Json
+    auth: none
+  }
+
+  /// Which app opens the site's links on Android.
+  endpoint getAndroidAppLinks: GET "/.well-known/assetlinks.json" {
+    returns Json
+    auth: none
+  }
+
+  /// Sends the browser to the identity provider.
+  endpoint startWebSignIn: GET "/auth/login" {
+    query return?: String
+    /// Passed on to the sign-in page, which then goes straight to that provider.
+    query provider?: String
+    /// `login` or `select_account`, passed on (OIDC `prompt`): the join page's "another email" asks
+    /// the provider for a fresh sign-in rather than its current session.
+    query prompt?: String
+    /// `1` on a server's web host: sign in only to accept an invitation here. The host gets an
+    /// account session that `POST /v1/invites/accept` takes and nothing else does; a member then
+    /// signs in again as one.
+    query join?: String
+    returns 302
+    auth: none
+  }
+
+  /// Where the identity provider sends the browser back, for every web host.
+  endpoint finishProviderSignIn: GET "/auth/callback" {
+    query state?: String
+    query code?: String
+    query error?: String
+    returns 302
+    auth: none
+  }
+
+  /// Finishes a sign-in in the browser that started it: the code is taken only with that browser's
+  /// nonce, and only for a family of this very host.
+  endpoint finishWebSignIn: GET "/auth/handoff" {
+    query code?: String
+    query return?: String
+    returns 302
+    auth: none
+  }
+
+  /// Rotates the browser's refresh cookie for new cookies. A refusal ends the sign-in and clears
+  /// both.
+  endpoint refreshWebSession: POST "/auth/refresh" {
+    returns { expiresAt: Int }
+    auth: cookie
+  }
+
+  /// Ends this browser's sign-in on this host, then sends the browser to the identity provider's
+  /// sign-out. A form post or navigation is redirected there; a script gets the address.
+  endpoint signOutWeb: POST "/auth/logout" {
+    returns { next: String }
+    returns 303
+    auth: cookie
+  }
+
+  /// Whether this browser is signed in on this host, and as whom: the access cookie, checked
+  /// against the directory now (the account, every-session revocation, and the membership).
+  endpoint getWebSession: GET "/auth/session" {
+    returns { signedIn: false } | { signedIn: true, account: Account, expiresAt: Int }
+    auth: cookie
+  }
+
+  /// The hidden test-account form, on the picker or a server's web app: the password goes to the
+  /// identity provider's password endpoint, and its identity token signs this host in directly,
+  /// with the cookies a sign-in through the provider would leave.
+  endpoint signInWithPassword: POST "/auth/password" {
+    body SignInWithPasswordRequest
+    returns { signedIn: true, expiresAt: Int }
+    errors NotMember
+    auth: none
+  }
+
+  /// A signed-in desktop offers its server to a phone.
+  endpoint startPhonePairing: POST "/v1/phone-pairing/start" {
+    body StartPhonePairingRequest
+    returns 201 { code: String, desktopSecret: String, expiresAt: Int }
+  }
+
+  /// Where the pairing stands, for the desktop.
+  endpoint getPhonePairing: POST "/v1/phone-pairing/status" {
+    body GetPhonePairingRequest
+    returns PhonePairingStatus
+  }
+
+  /// The desktop's owner approves the phone whose emoji match.
+  endpoint approvePhonePairing: POST "/v1/phone-pairing/approve" {
+    body ApprovePhonePairingRequest
+    returns { approved: true }
+  }
+
+  /// The phone that scanned the code claims it.
+  endpoint claimPhonePairing: POST "/v1/phone-pairing/claim" {
+    body ClaimPhonePairingRequest
+    returns { emoji: [String], expiresAt: Int, confirmation?: "phone" }
+    errors Expired, Cancelled, Redeemed
+    auth: none
+  }
+
+  /// The phone's owner approves instead, when the pairing asked for that.
+  endpoint confirmPhonePairing: POST "/v1/phone-pairing/confirm" {
+    body PhonePairingRequest
+    returns { approved: true }
+    auth: none
+  }
+
+  /// The phone takes its sign-in once approved. `202` until then.
+  endpoint redeemPhonePairing: POST "/v1/phone-pairing/redeem" {
+    body PhonePairingRequest
+    returns 202 { state: "claimed" }
+    returns SignedIn
+    auth: none
+  }
+
+  /// Either side calls it off.
+  endpoint cancelPhonePairing: POST "/v1/phone-pairing/cancel" {
+    body CancelPhonePairingRequest
+    returns 204
+    auth: none
+  }
+
+  /// OAuth's own error body, which `refreshTokens` answers instead of `{ code, error }`.
+  error OAuthError 400 {
+    error:
+      | "invalid_request"
+      | "invalid_grant"
+      | "unsupported_grant_type"
+      | "invalid_target"
+      | "temporarily_unavailable"
+  }
+  error UnknownMessage 404 { code: "unknown_message", error: String }
+  error EmailMismatch 403 { code: "email_mismatch", error: String }
+  error NotMember 403 { code: "not_member", error: String }
+  error Expired 410 { code: "expired", error: String }
+  error Cancelled 410 { code: "cancelled", error: String }
+  error Redeemed 410 { code: "redeemed", error: String }
+
+  type RegisterDesktopSignInRequest {
+    requestId: String
+    qrSecretHash: String
+    desktopSecretHash: String
+    computerName: String
+  }
+
+  type RedeemDesktopSignInRequest {
+    requestId: String
+    desktopSecret: String
+  }
+
+  type CreateDeviceGrantRequest {
+    requestId: String
+    publicKey: String
+    document: String
+    signature: String
+  }
+
+  /// The caller as `GET /v1/me` and `GET /v1/servers` show them: `{id, name, email}`.
+  type Account {
+    id: String
+    name: String?
+    email: String?
+  }
+
+  type CreateServerRequest {
+    name?: String
+    onboarding_chat?: Bool
+    private?: Bool
+    idempotency_key?: String
+  }
+
+  type InviteToken {
+    token: String
+  }
+
+  /// What a join page shows before anyone signs in.
+  type InvitePreview {
+    server: { name: String, displayName: String, image: String?, webUrl: String }
+    inviter: { name: String?, image: String? }?
+    roleName: String
+    expiresAt: String
+  }
+
+  type StartSessionRequest {
+    id_token: String
+  }
+
+  type RefreshTokensRequest {
+    grant_type: String
+    client_id?: String
+    refresh_token?: String
+    resource?: String
+    /// A device grant and the request key's proof.
+    grant?: String
+    proof?: String
+  }
+
+  type RevokeTokenRequest {
+    token: String
+  }
+
+  type SignInWithPasswordRequest {
+    login: String
+    password: String
+  }
+
+  type StartPhonePairingRequest {
+    refreshToken: String
+    confirmation?: "phone"
+  }
+
+  type GetPhonePairingRequest {
+    code: String
+    desktopSecret: String
+  }
+
+  type ApprovePhonePairingRequest {
+    code: String
+    desktopSecret: String
+    claimId: String
+    refreshToken: String
+  }
+
+  type ClaimPhonePairingRequest {
+    code: String
+    phoneSecretHash: String
+  }
+
+  type PhonePairingRequest {
+    code: String
+    phoneSecret: String
+  }
+
+  /// Exactly one of the two secrets: the desktop's, or the one behind the phone's claim.
+  type CancelPhonePairingRequest {
+    code: String
+    desktopSecret?: String
+    phoneSecret?: String
+  }
+
+  /// The server as the chat's answers name it: its ID, its handle, and whether its chat is open.
+  type Server {
+    id: String
+    name: String
+    onboarding_chat_open: false
+  }
+
+  /// A sign-in to one server, with everything an app needs to open it.
+  type SignedIn {
+    access_token: String
+    token_type: "Bearer"
+    /// Seconds.
+    expires_in: Int
+    refresh_token: String
+    accountLabel: String
+    serverId: String
+    serverName: String
+  }
+
+  type Tokens {
+    access_token: String
+    token_type: "Bearer"
+    /// Seconds.
+    expires_in: Int
+    refresh_token: String
+  }
+
+  /// A sign-in for a new device, sealed to its request key: only that device can open it.
+  type DeviceGrant {
+    sealed: String
+    expiresAt: Int
+    /// Which of the onboarding's two device flows it is for.
+    onboarding?: "inference" | "pair"
+    handoffId?: String
+  }
+
+  /// One of the caller's sign-ins.
+  type AccountSession {
+    id: String
+    scope: "account" | "server"
+    server: { id: String, name: String }?
+    client: String
+    createdAt: api.common.Timestamp
+    lastUsedAt: api.common.Timestamp
+    via: "sign-in" | "device-grant" | "pairing"
+    device: AccountDevice?
+  }
+
+  type AccountDevice {
+    name: String
+    platform: String
+    appVersion: String
+    deviceKind?: String
+    model?: String
+    osVersion?: String
+  }
+
+  type PhonePairingStatus =
+    | { state: "waiting", expiresAt: Int }
+    | { state: "claimed", claimId: String, emoji: [String], expiresAt: Int }
+    | { state: "approved" }
+    | { state: "redeemed" }
+
+  /// How a device describes itself in the `happy-device` header: this object as JSON, in
+  /// unpadded base64url. Every account request may carry it.
+  type DeviceDescription {
+    deviceKind: String
+    platform: String
+    model: String
+    osVersion: String
+    appVersion: String
+    deviceId?: String
+  }
+}

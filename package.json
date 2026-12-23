@@ -1,16 +1,25 @@
 {
   "name": "delight",
   "version": "0.1.0",
-  "description": "Turns DSL source into a JSON or YAML AST, from DSL definitions loaded at runtime: an Ohm grammar plus a declarative AST mapping and checks",
+  "description": "Create a small language for any domain and turn what you write in it into JSON or YAML",
   "license": "MIT",
+  "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "engines": { "node": ">=24" },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "typecheck": "tsc",
     "test": "node --test 'test/**/*.test.ts'",
     "update-expect": "UPDATE_EXPECT=1 node --test 'test/**/*.test.ts'",
-    "check": "npm run typecheck && npm test"
+    "binary": "node scripts/binary.ts",
+    "generator": "node scripts/generator.ts",
+    "generate": "node src/cli.ts generate -o tree-sitter delight/api delight/store",
+    "format": "node src/cli.ts format examples happy",
+    "check": "npm run typecheck && node src/cli.ts format --check examples happy && npm test"
   },
   "dependencies": {
     "ohm-js": "17.5.0",
@@ -18,6 +27,8 @@
   },
   "devDependencies": {
     "@types/node": "26.6.12",
+    "bun": "1.5.0",
+    "tree-sitter-cli": "0.27.3",
     "typescript": "7.1.2"
   }
 }

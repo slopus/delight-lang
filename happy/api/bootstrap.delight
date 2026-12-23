@@ -1,0 +1,115 @@
+// Everything a client needs on start, in one answer with the cursor its event stream begins at.
+
+use "delight/api"
+
+import "agents.delight"
+import "bots.delight"
+import "cloud.delight"
+import "common.delight"
+import "messages.delight"
+import "projects.delight"
+import "server.delight"
+import "settings.delight"
+import "surfaces.delight"
+import "tasks.delight"
+import "usage.delight"
+import "users.delight"
+import "workspaces.delight"
+
+api bootstrap {
+  title: "Bootstrap"
+  auth: bearer
+  serves: [local, cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// One request that gets a client on screen.
+  ///
+  /// The `cursor` it carries is the newest event as of the snapshot, so a
+  /// stream opened from it leaves no window for a change to fall through.
+  endpoint getDesktopBootstrap: GET "/v0/bootstrap/desktop" {
+    returns DesktopBootstrapResponse
+  }
+
+  /// `GET /v0/agents/:agentId/bootstrap`
+  ///
+  /// The small, current agent facts a conversation client needs before following events. Usage and
+  /// mode keep their own focused endpoints; this composes those exact response fields with the
+  /// durable pending composer queue and the cursor that closes the snapshot window.
+  type AgentBootstrapResponse {
+    draft: api.agents.AgentDraftSnapshot
+    /// Everything the last submitted message used; `null` before the first message.
+    mode: api.common.MessageMode?
+    slashCommands: [api.agents.SlashCommand]
+    /// Absent only when talking to an older compatible daemon.
+    profiles?: [api.agents.AgentProfile]
+    agent: api.agents.Agent
+    /// The root agent's current context; descendant contexts are deliberately separate.
+    context: api.usage.AgentContextUsage?
+    usage: api.usage.UsageBreakdown
+    /// Queued and steering messages not yet accepted by inference, oldest first.
+    pending: [api.messages.UserMessage]
+    /// Full background-process activity, newest first. Absent on older compatible daemons.
+    processes?: [api.agents.BackgroundProcess]
+    /// Full child-agent activity, newest first. Absent on older compatible daemons.
+    subagents?: [api.agents.Agent]
+    cursor: api.common.EventCursor
+  }
+
+  /// `GET /v0/bootstrap/desktop`
+  ///
+  /// A composition of other endpoints' objects; nothing here has a shape of its
+  /// own. There is no separate list of active agents: each included project and
+  /// workspace carries its own ordered active top-level agents, and the archived agents of those
+  /// owners arrive together in `archivedAgents`. Every full agent may embed its recursive
+  /// active subtask tree, including each bot's agent and shared-filesystem subtasks.
+  type DesktopBootstrapResponse {
+    /// The archived agents of the included projects and workspaces, newest `archivedAt` first
+    /// with the agent ID as the tie-breaker, bounded to the most recently archived ones. Absent
+    /// on older compatible daemons, which carry no archived agents in bootstrap.
+    archivedAgents?: [api.agents.Agent]
+    /// Every bot, archived ones included. Absent on older compatible daemons.
+    bots?: [api.bots.Bot]
+    /// The server's Chief of Staff and the name it goes by there, chosen in onboarding and
+    /// renamed in Settings; null while the server has none. A rename arrives as `bot.updated`
+    /// for `botId` with `changes.name`. Absent on older compatible daemons.
+    chiefOfStaff?: { botId: api.common.Cuid2, name: api.bots.BotName }?
+    config: api.server.DaemonConfig
+    /// Exactly `GET /v0/health`. Absent on older compatible daemons and some servers.
+    health?: api.server.HealthResponse
+    /// The newest event cursor as of this snapshot. Opening the event stream
+    /// from here leaves no window for a change to fall between the two.
+    cursor: api.common.EventCursor
+    /// Current Happy Cloud authentication state. Absent on older compatible daemons.
+    cloud?: api.cloud.Cloud
+    /// Current Happy mobile connection state. Absent on older compatible daemons.
+    happyIntegration?: api.cloud.HappyIntegration
+    onboarding: api.server.OnboardingState
+    profile: api.users.Profile
+    /// Every active project, in catalog order.
+    projects: [api.projects.Project]
+    /// The caller's task memberships, in the caller's own order. Absent together with `tasks` on
+    /// older compatible daemons.
+    taskMemberships?: [api.tasks.TaskMembership]
+    /// Every task, archived ones included, oldest first. Absent on older compatible daemons.
+    tasks?: [api.tasks.Task]
+    /// The predefined catalog. Absent on older daemons without Surfaces.
+    surfaces?: [api.surfaces.Surface]
+    /// The caller's count of open Feed entries; follow `feed.unread.updated` from `cursor`. Absent
+    /// on daemons without the Feed and for guests.
+    feedUnread?: Int @min(0)
+    /// Every team member who signs in, the caller included, in name order: whom `@` can mention.
+    /// Absent in standalone mode and on older daemons.
+    teammates?: [api.users.User]
+    /// The caller's own user settings, exactly as `GET /v0/user-settings` lists them. Absent on
+    /// daemons without user settings; keep those preferences on the device there.
+    userSettings?: [api.settings.StoredUserSetting]
+    /// Each project's root workspace and the workspaces directly under it.
+    workspaces: [api.workspaces.Workspace]
+  }
+}

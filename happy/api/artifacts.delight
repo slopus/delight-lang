@@ -1,0 +1,812 @@
+// Versioned documents, pages, images, todo lists, documents and calendars agents publish.
+
+use "delight/api"
+
+import "agents.delight"
+import "common.delight"
+import "secrets.delight"
+import "surfaces.delight"
+import "users.delight"
+import "workspaces.delight"
+
+api artifacts {
+  title: "Artifacts"
+  auth: bearer
+  serves: [local, cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// One page of the global catalog, newest created first, tombstones only
+  /// with `includeDeleted`. Follow `nextPageCursor` as `pageCursor`; `cursor` is where to follow
+  /// events from so no change made while paging is missed.
+  endpoint listArtifacts: GET "/v0/artifacts" {
+    /// Only artifacts whose `source.agentId` is this conversation.
+    query agentId?: api.common.Cuid2
+    /// Requires `authorKind`; the creator's `agentId` or `userId`.
+    query authorId?: String
+    /// Matches `createdBy.kind`.
+    query authorKind?: String
+    query includeDeleted?: Bool
+    query limit?: Int @max(100) @min(1)
+    query pageCursor?: String
+    /// Requires `sourceKind`; the source's `botId`, `taskId`, `projectId`, `workspaceId`, or
+    /// `agentId`.
+    query sourceId?: String
+    query sourceKind?: String
+    query type?: String
+    returns ArtifactListResponse
+  }
+
+  /// A deleted artifact answers as its tombstone.
+  endpoint getArtifact: GET "/v0/artifacts/{artifactId}" {
+    path artifactId: String
+    returns ArtifactResponse
+  }
+
+  /// Newest first.
+  endpoint listArtifactVersions: GET "/v0/artifacts/{artifactId}/versions" {
+    path artifactId: String
+    query limit?: Int @max(100) @min(1)
+    query pageCursor?: String
+    returns ArtifactVersionListResponse
+  }
+
+  /// One version with its whole manifest;
+  /// `"latest"` names whichever version is latest when the daemon answers.
+  endpoint getArtifactVersion: GET "/v0/artifacts/{artifactId}/versions/{version}" {
+    path artifactId: String
+    path version: String
+    returns ArtifactVersionResponse
+  }
+
+  /// One file's bytes, or one
+  /// range of them, by its path in the version; `null` when `ifNoneMatch` still matches.
+  endpoint getArtifactFile: GET "/v0/artifacts/{artifactId}/versions/{version}/files/{*path}" {
+    path artifactId: String
+    path version: String
+    path path: String
+    returns Bytes
+  }
+
+  /// The still WebP preview of
+  /// one file with a `preview`; `null` when `ifNoneMatch` still matches.
+  endpoint getArtifactPreview: GET "/v0/artifacts/{artifactId}/versions/{version}/previews/{*path}" {
+    path artifactId: String
+    path version: String
+    path path: String
+    header "If-None-Match"?: String
+    returns Bytes
+    returns 304
+  }
+
+  /// One file's bytes for a later creation or update, up to
+  /// 256 MiB. The file's name and media type come from the path it is placed at.
+  endpoint uploadArtifactFile: POST "/v0/artifact-uploads" {
+    body Bytes
+    returns 201 ArtifactUploadResponse
+  }
+
+  /// The artifact and its first version, by the authenticated person.
+  endpoint createArtifact: POST "/v0/artifacts" {
+    body CreateArtifactRequest
+    returns 201 ArtifactResponse
+  }
+
+  /// A new version; the previous ones are kept.
+  endpoint updateArtifact: PATCH "/v0/artifacts/{artifactId}" {
+    path artifactId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body UpdateArtifactRequest
+    returns ArtifactResponse
+  }
+
+  /// The picture's WebP bytes, or `null` on `304`.
+  endpoint getArtifactImage: GET "/v0/artifacts/{artifactId}/image" {
+    path artifactId: String
+    header "If-None-Match"?: String
+    returns Bytes
+    returns 304
+  }
+
+  /// Replaces the artifact's picture without making a version.
+  endpoint setArtifactImage: PUT "/v0/artifacts/{artifactId}/image" {
+    path artifactId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body SetArtifactImageRequest
+    returns ArtifactResponse
+  }
+
+  /// Removes the artifact's picture without making a version.
+  endpoint removeArtifactImage: DELETE "/v0/artifacts/{artifactId}/image" {
+    path artifactId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body {}
+    returns ArtifactResponse
+  }
+
+  endpoint deleteArtifact: POST "/v0/artifacts/{artifactId}/delete" {
+    path artifactId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body { mutationId?: api.common.MutationId, source?: ArtifactSourceInput }
+    returns ArtifactResponse
+  }
+
+  /// Saves the form a `secret` action
+  /// opened. The daemon stores the secret, attaches it to the version's origin agent, and tells
+  /// that agent, all at once; `request.id` makes a retry answer the first save.
+  endpoint saveArtifactSecretAction: POST "/v0/artifacts/{artifactId}/versions/{version}/actions" {
+    path artifactId: String
+    path version: String
+    body ArtifactSecretActionRequest
+    returns 201 ArtifactSecretActionResponse
+  }
+
+  /// Loads every active todo by default, with a snapshot cursor for following changes.
+  endpoint listArtifactTodos: GET "/v0/artifacts/{artifactId}/todos" {
+    path artifactId: String
+    query scope?: api.surfaces.TodoListScope
+    returns api.surfaces.TodoListResponse
+  }
+
+  /// Adds at the top; a supplied ID safely resolves an uncertain creation outcome.
+  endpoint createArtifactTodo: POST "/v0/artifacts/{artifactId}/todos" {
+    path artifactId: String
+    body api.surfaces.CreateTodoRequest
+    returns 201 api.surfaces.TodoResponse
+  }
+
+  /// Deleted tombstones remain readable by ID.
+  endpoint getArtifactTodo: GET "/v0/artifacts/{artifactId}/todos/{todoId}" {
+    path artifactId: String
+    path todoId: String
+    returns api.surfaces.TodoResponse
+  }
+
+  endpoint updateArtifactTodo: PATCH "/v0/artifacts/{artifactId}/todos/{todoId}" {
+    path artifactId: String
+    path todoId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body api.surfaces.UpdateTodoRequest
+    returns api.surfaces.TodoResponse
+  }
+
+  /// Only active todos can move; completed and deleted targets reject reordering.
+  endpoint reorderArtifactTodo: POST "/v0/artifacts/{artifactId}/todos/{todoId}/reorder" {
+    path artifactId: String
+    path todoId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body api.surfaces.ReorderTodoRequest
+    returns api.surfaces.TodoResponse
+  }
+
+  /// Deletion retains the text and every immutable revision.
+  endpoint deleteArtifactTodo: DELETE "/v0/artifacts/{artifactId}/todos/{todoId}" {
+    path artifactId: String
+    path todoId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body { mutationId?: String }
+    returns api.surfaces.TodoResponse
+  }
+
+  /// Permanent revisions, oldest first; the cursor belongs to this todo's version history.
+  endpoint listArtifactTodoVersions: GET "/v0/artifacts/{artifactId}/todos/{todoId}/versions" {
+    path artifactId: String
+    path todoId: String
+    query afterVersion?: String
+    query limit?: Int
+    returns api.surfaces.TodoVersionListResponse
+  }
+
+  endpoint getArtifactTodoVersion: GET "/v0/artifacts/{artifactId}/todos/{todoId}/versions/{version}" {
+    path artifactId: String
+    path todoId: String
+    path version: String
+    returns api.surfaces.TodoVersionResponse
+  }
+
+  /// Occurrences overlapping `[from, to)`, expanded by the daemon in `timeZone`.
+  endpoint listArtifactCalendarEvents: GET "/v0/artifacts/{artifactId}/calendar" {
+    path artifactId: String
+    query from: Int
+    query to: Int
+    query timeZone: String
+    returns api.surfaces.CalendarRangeResponse
+  }
+
+  /// A supplied ID safely resolves an uncertain creation outcome.
+  endpoint createArtifactCalendarEvent: POST "/v0/artifacts/{artifactId}/calendar" {
+    path artifactId: String
+    body api.surfaces.CreateCalendarEventRequest
+    returns 201 api.surfaces.CalendarEventResponse
+  }
+
+  /// Deleted tombstones remain readable by ID.
+  endpoint getArtifactCalendarEvent: GET "/v0/artifacts/{artifactId}/calendar/{eventId}" {
+    path artifactId: String
+    path eventId: String
+    returns api.surfaces.CalendarEventResponse
+  }
+
+  /// Changes the whole series; applying a revision's fields restores that state.
+  endpoint updateArtifactCalendarEvent: PATCH "/v0/artifacts/{artifactId}/calendar/{eventId}" {
+    path artifactId: String
+    path eventId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body api.surfaces.UpdateCalendarEventRequest
+    returns api.surfaces.CalendarEventResponse
+  }
+
+  /// Deletion tombstones the whole series and keeps every immutable revision.
+  endpoint deleteArtifactCalendarEvent: DELETE "/v0/artifacts/{artifactId}/calendar/{eventId}" {
+    path artifactId: String
+    path eventId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body { mutationId?: String }
+    returns api.surfaces.CalendarEventResponse
+  }
+
+  /// Permanent revisions, oldest first; the cursor belongs to this event's version history.
+  endpoint listArtifactCalendarEventVersions: GET "/v0/artifacts/{artifactId}/calendar/{eventId}/versions" {
+    path artifactId: String
+    path eventId: String
+    query afterVersion?: String
+    query limit?: Int
+    returns api.surfaces.CalendarEventVersionListResponse
+  }
+
+  endpoint getArtifactCalendarEventVersion: GET "/v0/artifacts/{artifactId}/calendar/{eventId}/versions/{version}" {
+    path artifactId: String
+    path eventId: String
+    path version: String
+    returns api.surfaces.CalendarEventVersionResponse
+  }
+
+  /// The read-only Markdown projection and the shared cursor captured before it was read;
+  /// `seq` reads the document as of that change.
+  endpoint getArtifactDocument: GET "/v0/artifacts/{artifactId}/document" {
+    path artifactId: String
+    query seq?: Int
+    returns api.surfaces.SurfaceDocumentSnapshotResponse
+  }
+
+  /// The collaborative document as one Yjs update: only what `stateVector` lacks, the whole
+  /// document, or the whole document as of `seq`.
+  endpoint getArtifactDocumentState: GET "/v0/artifacts/{artifactId}/document/state" {
+    path artifactId: String
+    query stateVector?: String
+    query seq?: Int
+    returns api.surfaces.SurfaceDocumentStateResponse
+  }
+
+  /// Stores one change before answering; repeating its mutation ID returns the original seq.
+  endpoint sendArtifactDocumentUpdate: POST "/v0/artifacts/{artifactId}/document/updates" {
+    path artifactId: String
+    body api.surfaces.SendSurfaceDocumentUpdateRequest
+    returns api.surfaces.SurfaceDocumentSeqResponse
+  }
+
+  /// The permanent change log, oldest first, without change bytes.
+  endpoint listArtifactDocumentUpdates: GET "/v0/artifacts/{artifactId}/document/updates" {
+    path artifactId: String
+    query afterSeq?: Int
+    query limit?: Int
+    returns api.surfaces.SurfaceDocumentChangeListResponse
+  }
+
+  /// Sends this document's live frames to the event stream named by its hello `streamId`.
+  endpoint subscribeArtifactDocument: POST "/v0/artifacts/{artifactId}/document/subscribe" {
+    path artifactId: String
+    body api.surfaces.SurfaceDocumentSubscriptionRequest
+    returns api.surfaces.SurfaceDocumentSeqResponse
+  }
+
+  /// Stops this document's live frames on that stream and ends its presence there.
+  endpoint unsubscribeArtifactDocument: POST "/v0/artifacts/{artifactId}/document/unsubscribe" {
+    path artifactId: String
+    body api.surfaces.SurfaceDocumentSubscriptionRequest
+    returns {}
+  }
+
+  /// Relays an awareness update to the document's other subscribed streams; never stored.
+  endpoint sendArtifactDocumentPresence: POST "/v0/artifacts/{artifactId}/document/presence" {
+    path artifactId: String
+    body api.surfaces.SendSurfaceDocumentPresenceRequest
+    returns {}
+  }
+
+  /// Markdown revisions frozen before a document became collaborative, oldest first.
+  endpoint listArtifactDocumentVersions: GET "/v0/artifacts/{artifactId}/document/versions" {
+    path artifactId: String
+    query afterVersion?: String
+    query limit?: Int
+    returns api.surfaces.SurfaceDocumentVersionListResponse
+  }
+
+  endpoint getArtifactDocumentVersion: GET "/v0/artifacts/{artifactId}/document/versions/{version}" {
+    path artifactId: String
+    path version: String
+    returns api.surfaces.SurfaceDocumentVersionResponse
+  }
+
+  /// A blank frame for clients that cannot run app scripts under the host page's CSP. It has no
+  /// account context. The parent authorizes and supplies the app over a port.
+  endpoint getArtifactViewer: GET "/v0/artifact-viewer" {
+    returns Bytes
+    serves: [cloud]
+  }
+
+  /// The secret name a person chose in the form, under the secret-name rules.
+  type ArtifactActionSecretId = String @minLength(2) @maxLength(32) @pattern("^[a-z][a-z0-9_-]*$")
+
+  /// The key of the render element the person tapped.
+  type ArtifactActionElement = String @minLength(1) @maxLength(512)
+
+  /// A form that creates a secret: the whole environment bundle.
+  type ArtifactSecretActionCreateRequest {
+    id: api.common.Cuid2
+    element: ArtifactActionElement
+    secret: {
+      id: ArtifactActionSecretId
+      description: api.secrets.SecretDescription
+      environment: api.secrets.SecretEnvironment
+    }
+    mutationId?: api.common.MutationId
+  }
+
+  /// A form that changes the secret it showed: an environment patch, where a string sets a value,
+  /// `null` removes the variable, and a name left out keeps its stored value.
+  type ArtifactSecretActionChangeRequest {
+    id: api.common.Cuid2
+    element: ArtifactActionElement
+    secret: {
+      id: ArtifactActionSecretId
+      description: api.secrets.SecretDescription
+      environment: api.secrets.SecretEnvironmentPatch
+    }
+    ifMatch: api.common.ResourceVersion
+    mutationId?: api.common.MutationId
+  }
+
+  /// `POST /v0/artifacts/:artifactId/versions/:number/actions` for a `secret` action.
+  type ArtifactSecretActionRequest = ArtifactSecretActionCreateRequest | ArtifactSecretActionChangeRequest
+
+  /// The saved secret as safe metadata, and whether the save made it or changed it.
+  type ArtifactSecretActionResponse {
+    secret: api.secrets.Secret
+    outcome: "created" | "updated"
+  }
+
+  /// The types whose versions hold the content's files, or a live URL for `html`.
+  enum FileArtifactType { markdown, html, image, image_series, video, model, document, gen_ui }
+
+  /// The collaborative types, whose content people and agents keep editing through typed routes
+  /// under the artifact. Daemons with `capabilities.collaborativeArtifacts`.
+  enum CollaborativeArtifactType { todo, rich_document, calendar }
+
+  /// What an artifact is. The set grows; a client offers an unknown type's entry for download.
+  enum ArtifactType {
+    markdown,
+    html,
+    image,
+    image_series,
+    video,
+    model,
+    document,
+    gen_ui,
+    todo,
+    rich_document,
+    calendar,
+  }
+
+  /// A human display title: nonblank, bounded, and free of ASCII control characters.
+  type ArtifactTitle = String @maxLength(256) @minLength(1) @pattern("^(?=.*\\S)[^\\x00-\\x1f\\x7f]+$")
+
+  /// A file's place in an artifact: `/`-joined segments of 1–255 characters, none empty, `.`, or
+  /// `..`,
+  /// and none holding `\` or a control character. Case-sensitive.
+  type ArtifactPath = String @maxLength(1024) @minLength(1) @pattern("^(?!\\.\\.?(?:/|$))(?!.*/\\.\\.?(?:/|$))[^/\\\\\\x00-\\x1f\\x7f]{1,255}(?:/[^/\\\\\\x00-\\x1f\\x7f]{1,255})*$")
+
+  /// The colour a client paints behind a version's content instead of a transparent slot: a
+  /// lowercase
+  /// hexadecimal `#rgb`, `#rgba`, `#rrggbb`, or `#rrggbbaa`, never other CSS. Most artifacts have
+  /// none.
+  type ArtifactBackground = String @pattern("^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$")
+
+  /// How a version's author wants it shown in a chat: inline collapsed to its title, inline at its
+  /// full height, or as a card that opens it beside the chat. Whether one viewer collapsed an
+  /// inline
+  /// artifact is that viewer's own state, never the artifact's.
+  enum ArtifactDisplay { inline_compact, inline_expanded, side }
+
+  /// A normalized, absolute HTTP(S) URL without embedded credentials; never fetched by the daemon.
+  type ArtifactUrl = String @minLength(1) @maxLength(4096) @pattern("^https?://[^\\s/@?#\\\\]+(?:[/?#][^\\s\\\\]*)?$")
+
+  /// Live content, preferred over the inert file entry. The network is frozen at creation; clients
+  /// fail closed if it is unavailable and use a browser profile isolated to this artifact's ID.
+  /// Never forward daemon or artifact-data credentials to the live page.
+  type ArtifactLive {
+    url: ArtifactUrl
+    networkId: api.workspaces.NetworkId
+  }
+
+  /// Post-like plain text a client shows under the title, like a tweet or a short post: trimmed,
+  /// with
+  /// `\n` line breaks and no other control characters, and no Markdown. At most 5,000 characters,
+  /// counted as code points; the schema bounds UTF-16 units. Clients may linkify `http(s)` URLs.
+  type ArtifactSummary = String @maxLength(10000) @minLength(1) @pattern("^(?!\\s)(?![\\s\\S]*\\s$)[^\\x00-\\x09\\x0b-\\x1f\\x7f-\\x9f\\u2028\\u2029]+$")
+
+  /// A summary as a request writes it. The daemon turns CRLF into `\n`, trims it, and refuses one
+  /// that is then empty, over 5,000 characters, or holds another control character.
+  type ArtifactSummaryInput = String @maxLength(20000) @minLength(1)
+
+  /// A cover's standard shape: `"wide"` (16:9) or `"square"` (1:1). The set may grow; a client that
+  /// meets a shape it does not know shows the artifact without its cover.
+  type ArtifactCoverAspect = "wide" | "square" | String
+
+  /// The pixel size of a file's still preview, served by the preview route.
+  type ArtifactFilePreview {
+    width: Int @min(1)
+    height: Int @min(1)
+  }
+
+  /// The image a feed shows for a version, full width: one of the version's files, served by the
+  /// file route, with its intrinsic size in pixels decoded by the daemon and the standard shape
+  /// that
+  /// size matches. Always a raster image, at most 4096 pixels a side.
+  type ArtifactCover {
+    /// One of `image/png`, `image/jpeg`, `image/webp`, or `image/gif`.
+    mimeType: String
+    /// The file's `path` in the same version.
+    path: ArtifactPath
+    /// Shared display measurements, absent on older daemons.
+    kind?: api.agents.AttachmentKind
+    animated?: true
+    scale?: Float @max(4)
+    durationMs?: Int @min(0)
+    width: Int @min(1)
+    height: Int @min(1)
+    aspect: ArtifactCoverAspect
+    /// The first frame's ThumbHash in base64, drawn while the image loads: `null` when the daemon
+    /// could not decode it, and absent on older daemons.
+    thumbhash?: String?
+    /// The cover file's still preview, as its file object's `preview`, for a list or grid to load
+    /// instead of the whole cover; absent when it has none and on older daemons.
+    preview?: ArtifactFilePreview
+  }
+
+  /// A background as a request names it: the same colours in either case, or `null` for none.
+  type ArtifactBackgroundInput = String? @pattern("^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
+
+  /// A lowercase hexadecimal SHA-256 digest.
+  type ArtifactSha256 = String @pattern("^[0-9a-f]{64}$")
+
+  /// One file of one version. Equal digests mean equal content. The daemon measures the pictures of
+  /// image and image series versions, every cover, and a video artifact's video; each measurement
+  /// is
+  /// optional, absent when the daemon could not take it and on older daemons.
+  type ArtifactFile {
+    /// From the artifact path's extension; shared display metadata does not change this type.
+    mimeType: String
+    path: ArtifactPath
+    sha256: ArtifactSha256
+    /// Bytes, at least 1.
+    size: Int @min(1)
+    kind?: api.agents.AttachmentKind
+    animated?: true
+    scale?: Float @max(4)
+    /// The picture's or video's pixel size as displayed, after EXIF orientation or rotation.
+    width?: Int @min(1)
+    height?: Int @min(1)
+    /// A video's length in whole milliseconds.
+    durationMs?: Int @min(0)
+    /// The first frame's ThumbHash in standard base64, at most 128 characters.
+    thumbhash?: String @maxLength(128) @minLength(1)
+    /// A still WebP of the first frame, a video's poster included, fitted within 640×640 and never
+    /// enlarged; load it with `artifactPreviewUrl` or `getArtifactPreview`.
+    preview?: ArtifactFilePreview
+  }
+
+  /// Created in a bot's conversation, or in work under it.
+  type ArtifactBotSource {
+    agentId: api.common.Cuid2?
+    botId: api.common.Cuid2
+    kind: "bot"
+  }
+
+  /// Created in a task's conversation, or in work under it.
+  type ArtifactTaskSource {
+    agentId: api.common.Cuid2?
+    kind: "task"
+    taskId: api.common.Cuid2
+  }
+
+  /// Created in a project's root folder.
+  type ArtifactProjectSource {
+    agentId: api.common.Cuid2?
+    kind: "project"
+    projectId: api.common.Cuid2
+  }
+
+  /// Created in a workspace below a project.
+  type ArtifactWorkspaceSource {
+    agentId: api.common.Cuid2?
+    kind: "workspace"
+    projectId: api.common.Cuid2
+    workspaceId: api.common.Cuid2
+  }
+
+  /// Created in a conversation that belongs to no bot, task, project, or workspace.
+  type ArtifactAgentSource {
+    agentId: api.common.Cuid2
+    kind: "agent"
+  }
+
+  /// Where an artifact or one of its versions was made. New kinds may be added: a client treats an
+  /// unknown `kind` as "made elsewhere" and may still read `agentId`.
+  type ArtifactSource =
+    | ArtifactBotSource
+    | ArtifactTaskSource
+    | ArtifactProjectSource
+    | ArtifactWorkspaceSource
+    | ArtifactAgentSource
+
+  /// An agent; `botId` names the bot it works for, or is `null`.
+  type ArtifactAgentAuthor {
+    agentId: api.common.Cuid2
+    botId: api.common.Cuid2?
+    kind: "agent"
+  }
+
+  /// A person; `null` for the one person of a standalone installation.
+  type ArtifactUserAuthor {
+    kind: "user"
+    userId: api.users.UserId?
+  }
+
+  /// Who made a change. New kinds may be added; a client shows an unknown one as someone else.
+  type ArtifactAuthor = ArtifactAgentAuthor | ArtifactUserAuthor
+
+  /// A `rich_document` artifact's place among the installation's important documents: the admin's
+  /// description, and the display name agents see when the admin gave one.
+  type ArtifactPromptDocument {
+    description: String @minLength(1) @maxLength(1024) @pattern("\\S")
+    name?: ArtifactTitle
+  }
+
+  /// An artifact's picture, shown beside its title: the ThumbHash of the stored WebP.
+  type ArtifactImage {
+    thumbhash: String
+  }
+
+  /// A PNG, JPEG, or WebP picture as base64, at most 8 MiB decoded; the daemon stores a WebP.
+  type ArtifactImageInput {
+    data: String @minLength(1) @maxLength(11184812)
+  }
+
+  /// The artifact as its latest version and lifecycle leave it.
+  type Artifact {
+    /// The latest version's background; `null` for a transparent slot, absent on older daemons.
+    background?: ArtifactBackground?
+    /// The latest version's cover; `null` for none, absent on older daemons.
+    cover?: ArtifactCover?
+    createdAt: api.common.Timestamp
+    createdBy: ArtifactAuthor
+    deletedAt: api.common.Timestamp?
+    deletedBy: ArtifactAuthor?
+    deletedSource: ArtifactSource?
+    /// The latest version's display preference; `null` leaves it to the client, absent on older
+    /// daemons.
+    display?: ArtifactDisplay?
+    /// The latest version's entry: the file a client opens to show the artifact.
+    entry: ArtifactFile
+    /// How many files the latest version holds.
+    fileCount: Int @min(1)
+    id: api.common.Cuid2
+    /// The artifact's own picture, not a version's: `null` for none, absent on older daemons.
+    /// Its bytes are served by `GET /v0/artifacts/:artifactId/image`.
+    image?: ArtifactImage?
+    /// The latest version's major label, from 1; absent on older daemons.
+    latestMajor?: Int @min(1)
+    /// The latest version's minor label, from 0; absent on older daemons.
+    latestMinor?: Int @min(0)
+    /// The number of the latest version, from 1.
+    latestVersion: Int @min(1)
+    /// Live URL content, or `null` for files; absent on older daemons.
+    live?: ArtifactLive?
+    /// `rich_document` only: `null` when not an important document. Resolved on read, so it is
+    /// not covered by `version` and events omit it; other types and older daemons omit it.
+    promptDocument?: ArtifactPromptDocument?
+    /// The latest version's files' bytes together.
+    size: Int @min(1)
+    /// Where the artifact was created.
+    source: ArtifactSource?
+    status: "active" | "deleted"
+    /// The latest version's summary; `null` for none, absent on older daemons.
+    summary?: ArtifactSummary?
+    title: ArtifactTitle
+    type: ArtifactType
+    updatedAt: api.common.Timestamp
+    /// Who made the latest change: a version, or the deletion.
+    updatedBy: ArtifactAuthor
+    updatedSource: ArtifactSource?
+    version: api.common.ResourceVersion
+  }
+
+  /// One immutable version and its whole manifest.
+  type ArtifactVersion {
+    artifactId: api.common.Cuid2
+    /// The colour behind this version's content; `null` for a transparent slot, absent on older
+    /// daemons.
+    background?: ArtifactBackground?
+    /// The image a feed shows for this version; `null` for none, absent on older daemons.
+    cover?: ArtifactCover?
+    createdAt: api.common.Timestamp
+    createdBy: ArtifactAuthor
+    /// How this version's author wants it shown; `null` leaves it to the client, absent on older
+    /// daemons.
+    display?: ArtifactDisplay?
+    /// One of `files`: the file a client opens to show this version.
+    entry: ArtifactFile
+    /// Every file, in `path` order by Unicode code point.
+    files: [ArtifactFile]
+    /// This version's URL and the artifact's original network; `null` for files, absent on older
+    /// daemons.
+    live?: ArtifactLive?
+    /// The major part of the version's `major.minor` label, from 1; absent on older daemons.
+    major?: Int @min(1)
+    /// The minor part of the version's label, from 0; absent on older daemons.
+    minor?: Int @min(0)
+    /// The version's identity within its artifact, from 1, whatever its label.
+    number: Int @min(1)
+    source: ArtifactSource?
+    /// Post-like text shown under the title; `null` for none, absent on older daemons.
+    summary?: ArtifactSummary?
+    title: ArtifactTitle
+  }
+
+  /// Bytes waiting to be placed by one creation or update; they expire unused after 24 hours. An
+  /// upload has no name or media type: both come from the path it is placed at.
+  type ArtifactUpload {
+    createdAt: api.common.Timestamp
+    expiresAt: api.common.Timestamp
+    id: api.common.Cuid2
+    sha256: ArtifactSha256
+    size: Int @min(1)
+  }
+
+  /// `GET /v0/artifacts` — newest created first.
+  type ArtifactListResponse {
+    artifacts: [Artifact]
+    /// The event cursor captured before the first read.
+    cursor: api.common.EventCursor
+    nextPageCursor: String?
+  }
+
+  /// Every single-artifact route answers with the artifact.
+  type ArtifactResponse {
+    artifact: Artifact
+  }
+
+  /// `GET /v0/artifacts/:artifactId/versions` — newest first.
+  type ArtifactVersionListResponse {
+    nextPageCursor: String?
+    versions: [ArtifactVersion]
+  }
+
+  /// `GET /v0/artifacts/:artifactId/versions/:number`
+  type ArtifactVersionResponse {
+    version: ArtifactVersion
+  }
+
+  /// `POST /v0/artifact-uploads`
+  type ArtifactUploadResponse {
+    upload: ArtifactUpload
+  }
+
+  /// A source a person names when creating or changing an artifact. `agentId` may be omitted
+  /// except on an `agent` source.
+  type ArtifactSourceInput =
+    | { agentId?: api.common.Cuid2?, botId: api.common.Cuid2, kind: "bot" }
+    | { agentId?: api.common.Cuid2?, kind: "task", taskId: api.common.Cuid2 }
+    | { agentId?: api.common.Cuid2?, kind: "project", projectId: api.common.Cuid2 }
+    | {
+      agentId?: api.common.Cuid2?
+      kind: "workspace"
+      projectId?: api.common.Cuid2
+      workspaceId: api.common.Cuid2
+    }
+    | ArtifactAgentSource
+
+  /// One file placed at a path in a new version: its whole text, or an upload's bytes.
+  type ArtifactFileInput =
+    | { path: ArtifactPath, text: String @minLength(1) }
+    | { path: ArtifactPath, uploadId: api.common.Cuid2 }
+
+  /// `POST /v0/artifacts` for a type whose first version holds the content's files.
+  type CreateFileArtifactRequest {
+    /// The first version's background. Leave it out unless the content needs one fixed canvas.
+    background?: ArtifactBackgroundInput
+    /// The path of the first version's cover among `files`, or `null` for none. Absent takes the
+    /// type's default: an image's own file or an image series' first, and none for other types.
+    cover?: ArtifactPath?
+    /// Every file of the first version, in any order.
+    files: [ArtifactFileInput] @maxLength(256) @minLength(1)
+    /// The retry key: repeating it returns the existing artifact unchanged.
+    id?: api.common.Cuid2
+    /// The artifact's picture. Daemons with `capabilities.artifactImages`.
+    image?: ArtifactImageInput
+    mutationId?: api.common.MutationId
+    source?: ArtifactSourceInput
+    /// The first version's summary; absent or `null` for none.
+    summary?: ArtifactSummaryInput?
+    title: ArtifactTitle
+    type: FileArtifactType
+  }
+
+  /// `POST /v0/artifacts` for a todo list, rich document, or calendar: no files, and optional
+  /// initial
+  /// Markdown for a rich document. Daemons with `capabilities.collaborativeArtifacts`.
+  type CreateCollaborativeArtifactRequest {
+    /// The retry key: repeating it returns the existing artifact unchanged.
+    id?: api.common.Cuid2
+    /// The artifact's picture. Daemons with `capabilities.artifactImages`.
+    image?: ArtifactImageInput
+    mutationId?: api.common.MutationId
+    source?: ArtifactSourceInput
+    /// The first version's summary; absent or `null` for none.
+    summary?: ArtifactSummaryInput?
+    /// `rich_document` only: initial Markdown, at most 262,144 UTF-16 code units, no NUL.
+    text?: String @maxLength(262144) @pattern("^[^\\u0000]*$")
+    title: ArtifactTitle
+    type: CollaborativeArtifactType
+  }
+
+  /// `POST /v0/artifacts`
+  type CreateArtifactRequest = CreateFileArtifactRequest | CreateCollaborativeArtifactRequest
+
+  /// `PATCH /v0/artifacts/:artifactId` — requires `If-Match` and at least one of `title`,
+  /// `background`, `cover`, `summary`, `files`, `remove`, `replaceAll`, and `major`. The new
+  /// version starts from the
+  /// latest one's files, or from none with `replaceAll`; `files` adds or replaces paths and
+  /// `remove`
+  /// takes paths out.
+  type UpdateArtifactRequest {
+    /// A colour sets the new version's background, `null` clears it, and absent keeps it.
+    background?: ArtifactBackgroundInput
+    /// A path in the new version sets its cover, `null` clears it, and absent keeps it; the kept
+    /// cover's file must stay in the version.
+    cover?: ArtifactPath?
+    files?: [ArtifactFileInput] @maxLength(256)
+    /// Make the new version this major version, `major.0`: exactly one more than the latest
+    /// major, and only while the latest version's minor is above 0. Absent makes the next minor.
+    major?: Int @min(2)
+    mutationId?: api.common.MutationId
+    remove?: [ArtifactPath] @maxLength(256)
+    replaceAll?: Bool
+    /// Where this change is being made.
+    source?: ArtifactSourceInput
+    /// Text sets the new version's summary, `null` clears it, and absent keeps it.
+    summary?: ArtifactSummaryInput?
+    title?: ArtifactTitle
+  }
+
+  /// `PUT /v0/artifacts/:artifactId/image` — requires `If-Match`; makes no version.
+  type SetArtifactImageRequest {
+    data: String @minLength(1) @maxLength(11184812)
+    mutationId?: api.common.MutationId
+  }
+}

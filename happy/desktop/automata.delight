@@ -1,0 +1,98 @@
+use "delight/store"
+
+import "../api/agents.delight"
+import "../api/automata.delight"
+import "../api/events.delight"
+import "shared.delight"
+
+/// Automata: agents that work without a conversation, and the canvas each lays out.
+///
+/// Replicates `automataListStore`, `canvasStore` and `automatonUsage`.
+store automata {
+  scope: server
+  idempotencyKey: mutationId
+
+  eager automata: [api.automata.Automaton] from api.automata.listAutomata {
+    blocking: false
+    key: id
+    live: [
+      api.events.AutomatonCreated,
+      api.events.AutomatonUpdated,
+      api.events.AutomatonStatus,
+      api.events.AutomatonArchived,
+      api.events.AutomatonUnarchived,
+      api.events.AutomatonHidden,
+      api.events.AutomatonShown,
+    ]
+  }
+  /// One that is linked but not in the list.
+  lazy automaton(automatonId: String): api.automata.Automaton from api.automata.getAutomaton(automatonId) {
+    live: [api.events.AutomatonUpdated, api.events.AutomatonStatus]
+  }
+  /// Automata whose chat beside the canvas is closed.
+  state chatsClosed: [String] = [] { persist: true }
+  state modelsPending: Map<String, api.automata.AutomatonModel> = {}
+  /// Messages sent and not picked up yet, so the automaton shows as thinking.
+  state repliesAwaited: Map<String, { since: Timestamp, version: String }> = {}
+  state stopping: [String] = []
+  state errors: Map<String, store.shared.Failure> = {}
+  state settings: {
+    automatonId: String,
+    nameDraft: String?,
+    instructionsDraft: String?,
+    submitting: Bool,
+    error: store.shared.Failure?,
+  }?
+  action chatOpenUpdate(automatonId: String, open: Bool) changes chatsClosed
+  action replyAwait(automatonId: String) changes repliesAwaited
+  action settingsUpdate(automatonId?: String, name?: String, instructions?: String) changes settings
+  action settingsCancel changes settings
+  mutation settingsSubmit(automatonId: String, name?: String, instructions?: String) via api.automata.updateAutomaton(automatonId, body: { name: name, instructions: instructions }) {
+    optimistic: automata
+    changes: settings
+  }
+  mutation modelUpdate(automatonId: String, model: api.automata.AutomatonModel) via api.automata.updateAutomaton(automatonId, body: { model: model }) {
+    optimistic: [automata, modelsPending]
+    changes: errors
+  }
+  mutation runStop(agentId: String) via api.agents.abortAgent(agentId, body: {}) {
+    optimistic: stopping
+    changes: errors
+  }
+  lazy usage(automatonId: String): api.automata.AutomatonUsage from api.automata.getAutomatonUsage(automatonId) {
+    refresh: 5s
+  }
+
+  lazy canvas(automatonId: String): api.automata.Canvas from api.automata.getCanvas(automatonId) {
+    evict: 10m
+    refetch: api.events.AutomatonCanvas
+  }
+  lazy widgetHtml(automatonId: String, widgetId: String): Bytes from api.automata.getCanvasWidgetHtml(automatonId, widgetId) {
+    refetch: api.events.AutomatonCanvas
+  }
+  lazy widgetFile(automatonId: String, widgetId: String): Bytes from api.automata.getCanvasWidgetFile(automatonId, widgetId) {
+    refetch: api.events.AutomatonCanvas
+  }
+  state widgetError: store.shared.Failure?
+  state formDrafts: Map<String, Map<String, store.shared.FormDraft>> = {}
+  action formDraftUpdate(widgetId: String, name: String, draft: store.shared.FormDraft) changes formDrafts
+  mutation widgetMove(automatonId: String, widgetId: String, x: Int, y: Int, version?: String) via api.automata.moveCanvasWidget(automatonId, widgetId, body: { x: x, y: y, version: version }) {
+    optimistic: canvas(automatonId)
+    changes: widgetError
+  }
+  mutation widgetDismiss(automatonId: String, widgetId: String, version?: String) via api.automata.dismissCanvasWidget(automatonId, widgetId, body: { version: version }) {
+    optimistic: canvas(automatonId)
+    changes: widgetError
+  }
+  mutation formSubmit(automatonId: String, widgetId: String, input: api.automata.SubmitCanvasFormRequest) via api.automata.submitCanvasForm(automatonId, widgetId, body: input) {
+    changes: [canvas(automatonId), formDrafts, widgetError]
+  }
+
+  screen Automaton(automatonId: String) {
+    needs: canvas(automatonId)
+    prefetch: usage(automatonId)
+  }
+  screen AutomatonLink(automatonId: String) { needs: automaton(automatonId) }
+  screen CanvasPage(automatonId: String, widgetId: String) { needs: widgetHtml(automatonId, widgetId) }
+  screen CanvasFile(automatonId: String, widgetId: String) { needs: widgetFile(automatonId, widgetId) }
+}

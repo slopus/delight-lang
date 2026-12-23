@@ -1,0 +1,258 @@
+// Questions agents ask with typed fields, and actions and forms of inline cards.
+
+use "delight/api"
+
+import "clusterSecrets.delight"
+import "common.delight"
+import "messages.delight"
+
+api forms {
+  title: "Forms"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// A person submits the action of one element of the inline card the call showed. The action and
+  /// the terms are read from the call's stored card, and the origin agent is the agent that made
+  /// the call. A retry with the same `id` answers the same.
+  endpoint submitCardAction: POST "/v0/agents/{agentId}/tool-calls/{callId}/actions" {
+    path agentId: String
+    path callId: String
+    body SubmitCardActionRequest
+    returns 201 CardActionResult
+  }
+
+  /// A person answers the form of the inline card the call showed, once.
+  endpoint submitCardForm: POST "/v0/agents/{agentId}/tool-calls/{callId}/form" {
+    path agentId: String
+    path callId: String
+    body SubmitCardFormRequest
+    returns { form: CardForm }
+    errors InvalidAnswers
+  }
+
+  /// The conversation's pending forms in tray order, or its latest forms, newest first; with its
+  /// summary.
+  endpoint listAgentForms: GET "/v0/agents/{agentId}/forms" {
+    path agentId: String
+    query status?: "pending" | "all"
+    returns { forms: [Form], summary: FormSummary? }
+  }
+
+  /// The summary of every conversation the member sees that has pending forms, for the chat list.
+  endpoint listPendingForms: GET "/v0/forms/pending" {
+    returns { summaries: [FormSummary] }
+  }
+
+  /// One form.
+  endpoint getForm: GET "/v0/forms/{formId}" {
+    path formId: String
+    returns { form: Form }
+  }
+
+  /// Every transition, who made it, when, from which device.
+  endpoint getFormHistory: GET "/v0/forms/{formId}/history" {
+    path formId: String
+    returns { events: [FormEvent] }
+  }
+
+  /// Answers a form. `409` carries the form too when it was resolved otherwise or has expired.
+  endpoint answerForm: POST "/v0/forms/{formId}/answer" {
+    path formId: String
+    body AnswerFormRequest
+    returns { form: Form, outcome?: String }
+    errors InvalidAnswers, FormResolved
+  }
+
+  /// A person dismisses an agent's form, which a waiting call hears as canceled. A system form is
+  /// answered, never dismissed.
+  endpoint cancelForm: POST "/v0/forms/{formId}/cancel" {
+    path formId: String
+    body CancelFormRequest
+    returns { form: Form }
+  }
+
+  /// Somebody answered it otherwise, or it expired: the form as it stands.
+  error FormResolved 409 { form: Form }
+  error InvalidAnswers 422 { code: "invalid_answers", error: String }
+
+  /// A form's state as clients read it, on its call's `tool_call` block and in the form route's
+  /// answers: `{"mode","state","expiresAt","submission"}`, the last two `null` when unset.
+  type CardForm {
+    mode: "wait" | "background"
+    state: "open" | "submitted" | "expired" | "cancelled"
+    /// When a waiting form expires, in epoch milliseconds; null when it waits until answered.
+    expiresAt: Int?
+    /// The one submission it took, once submitted.
+    submission: CardFormSubmission?
+  }
+
+  /// What a person submitted on a form: the element that sent it, the recorded answer (fixed values
+  /// included), who, and when.
+  type CardFormSubmission {
+    /// The render key the submission named: a `submit` element, or a select that submits on a pick.
+    element: String
+    values: Map<String, Json>
+    userId: String
+    /// Epoch milliseconds.
+    at: api.common.Timestamp
+  }
+
+  type SubmitCardActionRequest {
+    /// The client's ID for this submission, the same on a retry.
+    id: String
+    /// The render key of the element the person activated.
+    element: String
+    /// The ID the client gave the message it shows for this submission: the message delivered to
+    /// the origin agent takes it. Without one it is derived from `id`.
+    messageId?: String
+    /// The secret form: a create body, or for an action naming a secret a change body with the
+    /// `version` it changes. A plugin setup report has none.
+    secret?: api.clusterSecrets.CreateClusterSecretRequest | api.clusterSecrets.UpdateClusterSecretRequest
+    /// Whether the origin agent gets the secret.
+    grant?: Bool
+  }
+
+  type SubmitCardFormRequest {
+    /// The client's ID of this submission, the same on a retry.
+    id: String
+    /// The render key of the element that sent it.
+    element: String
+    /// The inputs' answers, by name.
+    values: Map<String, Json>
+  }
+
+  /// A question an agent, or the server, puts to people, answered with a card's inputs.
+  type Form {
+    id: String
+    agentId: String
+    toolCallId: String?
+    runId: String?
+    origin: "agent" | "system"
+    security: Bool
+    kind: String
+    category: String
+    severity: "critical" | "normal" | "low"
+    urgency: "urgent" | "normal"
+    /// The agent waits for it.
+    blocking: Bool
+    topLabel: String?
+    topLabelKey: String?
+    title: String
+    bodyMarkdown: String?
+    document: api.messages.GenUiRenderDocument?
+    /// Buttons beside the card, when it has no inputs.
+    actions: [{ id: String, label: String, style?: String }]
+    createdAt: api.common.Timestamp
+    expiresAt: Int?
+    onTimeout: { action: "deny" | "default" | "cancel", values: Map<String, Json>? }?
+    /// Who may answer.
+    audience:
+      | { kind: "owner_input" }
+      | { kind: "users", userIds: [String] }
+      | { kind: "permission", permission: String }
+    status: "pending" | "answered" | "expired" | "canceled" | "superseded"
+    response: FormAnswer?
+    outcome: (
+      | "approved"
+      | "denied"
+      | "applied"
+      | "dismissed"
+      | "answered"
+      | "expired"
+      | "canceled"
+      | "superseded"
+    )?
+    resolution: { reason: String }?
+    route: "tool_result" | "agent_message" | "server_action"
+    serverAction: FormServerAction?
+    version: String
+    canAnswer: Bool
+  }
+
+  /// What one chat shows of its pending forms, in its tray and its row of the chat list.
+  type FormSummary {
+    agentId: String
+    count: Int
+    /// The highest among them.
+    severity: "critical" | "normal" | "low"
+    urgent: Bool
+    blocking: Bool
+    security: Bool
+    /// The first form's in tray order.
+    topLabel: String?
+    earliestExpiresAt: api.common.Timestamp?
+    /// In tray order.
+    formIds: [String]
+  }
+
+  type FormEvent {
+    type: String
+    at: api.common.Timestamp
+    by: String
+    answeredBy: String?
+    device: FormDevice?
+    action: String?
+    reason: String?
+  }
+
+  type AnswerFormRequest {
+    /// The client's ID of this answer, the same on a retry.
+    answerId: String
+    /// The submit element's ID (its render key), or a `submitOnPick` select's input key.
+    action: String
+    /// The inputs' answers, by name.
+    values?: Map<String, Json>
+  }
+
+  type CancelFormRequest {
+    reason?: String
+  }
+
+  /// The device an answer came from, as recorded at the moment of the answer.
+  type FormDevice {
+    /// The app installation's ID, when the client reported one.
+    deviceId: String?
+    /// `ios`, `android`, `desktop`, `web` or `unknown`.
+    platform: String
+    appVersion: String
+    /// What people call it: the model, or a paired device's name ("iPhone 17").
+    name: String?
+    source: "session" | "header"
+  }
+
+  /// The action a `server_action` form runs once answered: `{"type","params"}`. Its params name
+  /// what to act on and never hold a secret value.
+  type FormServerAction {
+    type: String
+    params: Map<String, Json>
+  }
+
+  type CardActionResult {
+    secretId?: String
+    /// Whether the agent got the secret.
+    granted?: Bool
+    messageId: String?
+    /// What was submitted and what came of it, as the card shows it from now on.
+    action: Map<String, Json>
+  }
+
+  /// The one answer a form took.
+  type FormAnswer {
+    /// The action's ID, such as `approve`, or `deny` for a denying timeout.
+    action: String
+    values: Map<String, Json>
+    /// Null when the timeout answered.
+    answeredBy: String?
+    answeredAt: api.common.Timestamp
+    device: FormDevice?
+    sessionId: String?
+    by: "person" | "timeout" | "system"
+  }
+}

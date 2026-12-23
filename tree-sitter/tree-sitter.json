@@ -1,0 +1,47 @@
+{
+  "grammars": [
+    {
+      "name": "delight",
+      "camelcase": "Delight",
+      "scope": "source.delight",
+      "path": "delight",
+      "file-types": [
+        "delight"
+      ],
+      "highlights": [
+        "delight/queries/highlights.scm"
+      ],
+      "injections": [
+        "delight/queries/injections.scm"
+      ],
+      "injection-regex": "^delight$"
+    },
+    {
+      "name": "delight_api",
+      "camelcase": "DelightApi",
+      "scope": "source.delight_api",
+      "path": "delight_api",
+      "file-types": [],
+      "highlights": [
+        "delight_api/queries/highlights.scm"
+      ],
+      "injection-regex": "^delight_api$"
+    },
+    {
+      "name": "delight_store",
+      "camelcase": "DelightStore",
+      "scope": "source.delight_store",
+      "path": "delight_store",
+      "file-types": [],
+      "highlights": [
+        "delight_store/queries/highlights.scm"
+      ],
+      "injection-regex": "^delight_store$"
+    }
+  ],
+  "metadata": {
+    "version": "0.1.0",
+    "license": "MIT",
+    "description": "Delight files and the DSLs in them"
+  }
+}

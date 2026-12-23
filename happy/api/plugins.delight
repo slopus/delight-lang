@@ -1,0 +1,659 @@
+// The plugin catalog, a team's installations, their setup, policies and default tools.
+
+use "delight/api"
+
+import "common.delight"
+import "policies.delight"
+
+api plugins {
+  title: "Plugins"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// Installed plugins, including installing and failed ones.
+  endpoint listPlugins: GET "/v0/plugins" {
+    returns PluginInstallationListResponse
+    serves: [local, cloud]
+  }
+
+  /// The cached catalog sources, each version marked installable.
+  endpoint listAvailablePlugins: GET "/v0/plugins/available" {
+    returns AvailablePluginListResponse
+    serves: [local]
+  }
+
+  /// Starts installing one cached catalog plugin version; answers `202`.
+  endpoint installPlugin: POST "/v0/plugins" {
+    body InstallPluginRequest
+    returns PluginInstallationResponse
+    serves: [local]
+  }
+
+  /// Uninstalls a plugin and removes its skills.
+  endpoint uninstallPlugin: DELETE "/v0/plugins/{installationId}" {
+    path installationId: String
+    body UninstallPluginRequest
+    returns PluginInstallationResponse
+    serves: [local]
+  }
+
+  /// A plugin's image, by the digest its listing names: a plugin's this server offers or a picture
+  /// or video of its store page, the picture of a plugin's inference provider (which the model
+  /// picker shows), the avatar of a custom plugin the caller sees, or the avatar an installation of
+  /// the team presents itself with.
+  endpoint getPluginImage: GET "/v0/plugins/images/{digest}" {
+    path digest: String
+    returns Bytes
+  }
+
+  /// Deletes a custom plugin the caller sees, with its skills, for everyone who sees it.
+  endpoint deleteCustomPlugin: DELETE "/v0/plugins/custom/{customPluginId}" {
+    path customPluginId: String
+    returns { deleted: true }
+  }
+
+  /// One plugin with the team's installations of it; a feature plugin with the caller's own.
+  endpoint getPlugin: GET "/v0/plugins/{pluginId}" {
+    path pluginId: String
+    returns { plugin: OfferedPlugin, installations: [CloudInstallation], canManage: Bool }
+  }
+
+  /// What the owners tell the permission reviewer about the plugin's calls.
+  endpoint getPluginPermissions: GET "/v0/plugins/{pluginId}/permissions" {
+    path pluginId: String
+    returns { permissions: PluginPermissions }
+  }
+
+  /// Replaces what the owners tell the reviewer about the plugin's calls, if its permissions are
+  /// still at `version`. Needs `policy.edit`.
+  endpoint setPluginGuidance: PUT "/v0/plugins/{pluginId}/guidance" {
+    path pluginId: String
+    body SetPluginGuidanceRequest
+    returns { permissions: PluginPermissions }
+  }
+
+  /// The installations the caller sees (the team's and their own private ones) and the caller's own
+  /// feature plugins, by plugin and ordinal. Each has its `defaults` when the caller may manage it,
+  /// and null otherwise and for a feature plugin.
+  endpoint listCloudInstallations: GET "/v0/plugins/installations" {
+    returns { installations: [ListedInstallation], canManage: Bool }
+  }
+
+  /// A new installation: the team's, which takes `mcp.manage`, or the caller's own (`private`),
+  /// which any member makes, as far as the plugin's `sharing` allows. A feature plugin the caller
+  /// has already answers `200`.
+  endpoint installCloudPlugin: POST "/v0/plugins/installations" {
+    body InstallCloudPluginRequest
+    returns 201 { installation: CloudInstallation }
+    returns { installation: CloudInstallation }
+  }
+
+  /// One installation with the accounts it is connected with: its secrets' names, never their
+  /// values.
+  endpoint getCloudInstallation: GET "/v0/plugins/installations/{installationId}" {
+    path installationId: String
+    returns InstallationDetails
+  }
+
+  /// The plugin cleans up outside, then the installation's secrets, storage and pending setups are
+  /// deleted with it.
+  endpoint uninstallCloudPlugin: DELETE "/v0/plugins/installations/{installationId}" {
+    path installationId: String
+    returns {
+      deleted: true
+      secretsDeleted: Int
+      storageEntriesDeleted: Int
+      cleanedUpOutside: Bool
+    }
+  }
+
+  /// Sets the installation up with a form's values. Refused fields answer `invalid_fields` with
+  /// what is wrong with each; values the plugin accepted for a provider that signs people in answer
+  /// `sign_in_required` with the redirect method to start with `connectPlugin` next.
+  endpoint configurePlugin: POST "/v0/plugins/installations/{installationId}/configure" {
+    path installationId: String
+    body ConfigurePluginRequest
+    returns { installation: CloudInstallation }
+    errors InvalidFields, SignInRequired
+  }
+
+  /// Starts a redirect setup: the address to send the person to. They come back to this app, or to
+  /// the plugin server's own page (`finish`).
+  endpoint connectPlugin: POST "/v0/plugins/installations/{installationId}/connect" {
+    path installationId: String
+    body ConnectPluginRequest
+    returns { authorizeUrl: String }
+  }
+
+  /// Revokes upstream what the installation's secrets grant, as far as the provider can be told,
+  /// and deletes them.
+  endpoint disconnectPlugin: POST "/v0/plugins/installations/{installationId}/disconnect" {
+    path installationId: String
+    body DisconnectPluginRequest
+    returns { installation: CloudInstallation, removed: [String] }
+  }
+
+  /// Changes the installation's server-wide switch, leaving its connections and defaults intact. A
+  /// disabled installation is absent everywhere: no agent gets its tools.
+  endpoint setInstallationEnabled: PUT "/v0/plugins/installations/{installationId}/enabled" {
+    path installationId: String
+    body SetInstallationEnabledRequest
+    returns { installation: CloudInstallation }
+  }
+
+  /// What people call the installation beside its plugin's name, such as the account it connects;
+  /// null or empty takes it away.
+  endpoint setInstallationLabel: PUT "/v0/plugins/installations/{installationId}/label" {
+    path installationId: String
+    body SetInstallationLabelRequest
+    returns { installation: CloudInstallation }
+  }
+
+  /// Every policy that applies to the installation, its own and those of every plugin, enabled or
+  /// not, oldest first.
+  endpoint listInstallationPolicies: GET "/v0/plugins/installations/{installationId}/policies" {
+    path installationId: String
+    returns { policies: [api.policies.Policy], canChange: Bool }
+  }
+
+  /// A new access policy, enabled unless `enabled` is `false`. Needs `policy.edit`.
+  endpoint createInstallationPolicy: POST "/v0/plugins/installations/{installationId}/policies" {
+    path installationId: String
+    body CreateInstallationPolicyRequest
+    returns 201 { policy: api.policies.Policy }
+  }
+
+  /// Replaces the policy's description and code if it is still at `version`. It stays a deny code
+  /// policy on the objects it names; `/v0/policies` changes the rest. Needs `policy.edit`.
+  endpoint updateInstallationPolicy: PUT "/v0/plugins/installations/{installationId}/policies/{policyId}" {
+    path installationId: String
+    path policyId: String
+    body UpdateInstallationPolicyRequest
+    returns { policy: api.policies.Policy }
+  }
+
+  /// Deletes the policy if it is still at that version. Needs `policy.edit`.
+  endpoint deleteInstallationPolicy: DELETE "/v0/plugins/installations/{installationId}/policies/{policyId}" {
+    path installationId: String
+    path policyId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    returns 204
+  }
+
+  /// Enables or disables the policy if it is still at `version`. Enabling type-checks its code
+  /// again. Needs `policy.edit`.
+  endpoint setInstallationPolicyEnabled: PUT "/v0/plugins/installations/{installationId}/policies/{policyId}/enabled" {
+    path installationId: String
+    path policyId: String
+    body SetInstallationPolicyEnabledRequest
+    returns { policy: api.policies.Policy }
+  }
+
+  /// What every agent gets of the installation while it is on. Needs `mcp.manage`, or the caller's
+  /// own installation.
+  endpoint getDefaultTools: GET "/v0/plugins/installations/{installationId}/default-tools" {
+    path installationId: String
+    returns { defaults: DefaultTools }
+  }
+
+  /// Sets what every agent gets of the installation while it is on: every tool, these tools, or
+  /// these tool groups of the plugin's store page. Needs `mcp.manage`, or the caller's own
+  /// installation; feature installations have no defaults to set.
+  endpoint setDefaultTools: PUT "/v0/plugins/installations/{installationId}/default-tools" {
+    path installationId: String
+    body { allTools: true } | { tools: [String] } | { groups: [String] }
+    returns { defaults: DefaultTools }
+  }
+
+  error InvalidFields 422 { code: "invalid_fields", error: String }
+  error SignInRequired 409 { code: "sign_in_required", error: String }
+
+  /// A catalog plugin's kebab-case manifest `id`.
+  type PluginId = String @minLength(1) @maxLength(128) @pattern("^[a-z0-9]+(?:-[a-z0-9]+)*$")
+
+  /// A manifest's semantic version, kept as published.
+  type PluginVersion = String @minLength(1) @maxLength(128)
+
+  /// The catalog an entry or installation came from; the two are never merged.
+  enum PluginSource { public, cluster }
+
+  enum PluginSourceStatus { synced, syncing, failed, unavailable }
+
+  /// How fresh one source's cached list is; a failed source keeps serving its last good list.
+  type PluginSourceSync {
+    source: PluginSource
+    status: PluginSourceStatus
+    url: String?
+    lastSyncedAt: api.common.Timestamp?
+    error: String?
+  }
+
+  enum PluginKind { external, internal }
+
+  /// One catalog plugin version and whether this daemon can install it.
+  type AvailablePlugin {
+    source: PluginSource
+    pluginId: PluginId
+    version: PluginVersion
+    name: String @minLength(1) @maxLength(256)
+    description: String @maxLength(4096)
+    kind: PluginKind
+    multiInstance: Bool
+    installable: Bool
+    /// Why `installable` is false, in plain English; `null` when it is installable.
+    reason: String?
+    /// The published `plugin.json`, including fields this daemon does not interpret.
+    manifest: Map<String, Json>
+  }
+
+  type AvailablePluginListResponse {
+    plugins: [AvailablePlugin] @maxLength(2000)
+    sources: [PluginSourceSync] @maxLength(16)
+    /// Journal position captured before reading.
+    cursor: api.common.EventCursor
+  }
+
+  enum PluginInstallationStatus { installing, installed, failed }
+
+  type PluginInstallation {
+    id: api.common.Cuid2
+    source: PluginSource
+    pluginId: PluginId
+    version: PluginVersion
+    name: String @minLength(1) @maxLength(256)
+    description: String @maxLength(4096)
+    status: PluginInstallationStatus
+    error: String?
+    /// The absolute folder on the daemon's machine that holds the unpacked plugin.
+    path: String @minLength(1)
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+  }
+
+  type PluginInstallationListResponse {
+    plugins: [PluginInstallation] @maxLength(256)
+    /// Journal position captured before reading.
+    cursor: api.common.EventCursor
+  }
+
+  type InstallPluginRequest {
+    /// Defaults to `"public"`, so `pluginId` and `version` always name one entry.
+    source?: PluginSource
+    pluginId: PluginId
+    version: PluginVersion
+    mutationId?: api.common.MutationId
+  }
+
+  type UninstallPluginRequest {
+    mutationId?: api.common.MutationId
+  }
+
+  type PluginInstallationResponse {
+    plugin: PluginInstallation
+  }
+
+  /// Which installed plugin a global skill came from.
+  type GlobalSkillPlugin {
+    installationId: api.common.Cuid2
+    pluginId: PluginId
+    name: String @minLength(1) @maxLength(256)
+  }
+
+  /// Compact invalidation; removed installations may be named here too.
+  type PluginsUpdatedPayload {
+    installationIds: [api.common.Cuid2]? @maxLength(100)
+    /// `true` when a source's cached list or sync state changed; absent means `false`.
+    catalog?: Bool
+    mutationId?: api.common.MutationId
+  }
+
+  /// A plugin's permissions as clients read them. `version` is `0` while the team never set them.
+  type PluginPermissions {
+    plugin: String
+    guidance: PluginGuidance
+    version: Int
+    updatedBy: String?
+    updatedAt: api.common.Timestamp?
+    canChange: Bool
+  }
+
+  /// What a server's owners tell the reviewer about a plugin's calls, as part of its security
+  /// policy: for every tool of the plugin, and for some tools by their own names. The reviewer
+  /// reads it beside each reviewed call of the plugin; it decides nothing by itself: the access
+  /// policies still decide a reviewed call after its review. Every member can read it, and the
+  /// reviewer's model provider is sent it, so it holds no secrets. JSON:
+  /// `{"plugin":"…","tools":{"merge":"…"}}`.
+  type PluginGuidance {
+    plugin?: String
+    tools?: Map<String, String>
+  }
+
+  type SetPluginGuidanceRequest {
+    guidance: PluginGuidance
+    /// The version read, `0` for permissions never set.
+    version: Int
+  }
+
+  type InstallCloudPluginRequest {
+    plugin: String
+    label?: String
+    /// The caller's own installation (`true`), the team's (`false`), or as the plugin's `sharing`
+    /// says.
+    private?: Bool
+  }
+
+  type ConfigurePluginRequest {
+    method: String
+    values: Map<String, String>
+  }
+
+  type ConnectPluginRequest {
+    method: String
+    /// How the plugin server ends the flow; by default as `finish` decides.
+    finish?: "redirect" | "page"
+  }
+
+  type DisconnectPluginRequest {
+    /// One secret of the installation; without it, all of them.
+    secretId?: String
+  }
+
+  type SetInstallationEnabledRequest {
+    enabled: Bool
+  }
+
+  /// A team's installation, as clients list it.
+  type CloudInstallation {
+    id: String
+    plugin: String
+    /// null while unavailable.
+    pluginName: String?
+    ordinal: Int
+    label: String?
+    enabled: Bool
+    /// `not_configured` too when it was set up with a method its plugin no longer offers.
+    status: "not_configured" | "active"
+    /// Why it is `not_configured` though it was set up: `method_unavailable`, its auth method is no
+    /// longer offered (such as GitHub's App install on a server without the App), so it must be set
+    /// up again with another or removed. null otherwise.
+    reason: String?
+    /// The auth method it was last set up with.
+    authMethod: String?
+    /// What the installation's tools are called under: `plugin__github__`, `plugin__github_2__`.
+    toolPrefix: String
+    /// null while unavailable.
+    image: PluginImage?
+    /// Whether this process offers the installation's plugin. One it does not (a plugin since
+    /// removed from the server) is listed unavailable, and nothing else reaches it.
+    available: Bool
+    /// How it presents itself, as what it connected to says; absent when it says nothing.
+    presentation?: InstallationPresentation
+    /// The member whose own (private) installation it is; null for the team's.
+    ownerUserId: String?
+    kind: "integration"
+  }
+
+  type PluginImage {
+    digest: String
+    mime: String
+    thumbhash: String
+  }
+
+  /// `{name?, description?, avatar?: {digest, mime}}`, the avatar served by digest like a plugin's
+  /// image.
+  type InstallationPresentation {
+    name?: String
+    description?: String
+    avatar?: InstallationAvatar
+  }
+
+  type InstallationAvatar {
+    digest: String
+    mime: String
+  }
+
+  type SetInstallationLabelRequest {
+    /// Null or empty takes the label away.
+    label?: String
+  }
+
+  type CreateInstallationPolicyRequest {
+    description: String
+    code: String
+    enabled?: Bool
+  }
+
+  type UpdateInstallationPolicyRequest {
+    description: String
+    code: String
+    version: String
+  }
+
+  type SetInstallationPolicyEnabledRequest {
+    enabled: Bool
+    version: String
+  }
+
+  /// An installation's server defaults: what every agent gets of it. `givesTools` is false when it
+  /// is disabled or allows no tool. `groups` says of each tool group of its plugin's store page
+  /// whether its tools are all allowed (`on`), none (`off`) or some (`partial`).
+  type DefaultTools {
+    installationId: String
+    enabled: Bool
+    allTools: Bool
+    tools: [String]
+    givesTools: Bool
+    groups: [{ id: String, state: "off" | "on" | "partial" }]
+  }
+
+  /// A plugin this server offers, as clients list it, with what its store button does for the
+  /// team's `installations` (`install_state`). Who may use it is its access policies' to say
+  /// (`/v0/policies`).
+  type OfferedPlugin {
+    id: String
+    name: String
+    description: String
+    version: String
+    image: PluginImage
+    auth: PluginAuth
+    tools: [PluginTool]
+    /// Its plugin store page; null for a plugin without one.
+    store: StorePage?
+    /// Whom its installations are for by default, and whether the installer may choose:
+    /// `team_only`, `team`, `private` or `private_only`.
+    sharing: "team_only" | "team" | "private" | "private_only"
+    kind: "integration"
+    install:
+      | { state: "ready", installationId: String }
+      | { state: "needsSetup", installationId: String }
+      | { state: "notInstalled", installationId: null }
+  }
+
+  /// Whether an installation must be set up, and the methods a person picks one of.
+  type PluginAuth {
+    required: Bool
+    methods: [PluginAuthMethod]
+  }
+
+  type PluginAuthMethod =
+    | {
+      id: String
+      label: String
+      /// How to produce what the method asks for.
+      guide: String
+      type: "oauth"
+      scopes: [String]
+      /// The fields method this sign-in continues: not one to pick on its own.
+      after?: String
+    }
+    | {
+      id: String
+      label: String
+      /// How to produce what the method asks for.
+      guide: String
+      type: "fields"
+      fields: [PluginAuthField]
+    }
+
+  type PluginAuthField {
+    key: String
+    label: String
+    help: String
+    required: Bool
+    secret: Bool
+    multiline: Bool
+  }
+
+  type PluginTool {
+    name: String
+    summary: String
+  }
+
+  /// A plugin's store page, as clients show it.
+  type StorePage {
+    tagline: String
+    category: StoreCategory
+    publisher: StorePublisher
+    pricing: StorePricing
+    /// Markdown.
+    about: String
+    facts: [StoreFact]
+    /// Desktop clients show the `desktop` ones only, phones the `phone` ones only.
+    previews: [StorePreview]
+    featured: StoreFeature?
+    toolGroups: [StoreToolGroup]
+    /// One for each method the plugin offers here that has store text, in the auth methods' order;
+    /// join on `id` with `auth.methods`.
+    methods: [StoreMethod]
+  }
+
+  type StoreCategory {
+    id: String
+    title: String
+    /// Where its shelf sits among the store's shelves, from 0.
+    order: Int
+  }
+
+  type StorePublisher {
+    name: String
+    url: String?
+    /// Made by Happy and part of every server.
+    builtIn: Bool
+  }
+
+  type StorePricing {
+    /// `free`, `payPerUse` or `ownAccount`.
+    kind: String
+    note: String?
+  }
+
+  type StoreFact {
+    label: String
+    value: String
+    detail: String?
+  }
+
+  type StorePreview {
+    /// `desktop` or `phone`.
+    platform: String
+    image: StoreAsset
+    caption: String?
+  }
+
+  /// A store picture or video, served at `/v0/plugins/images/{digest}`.
+  type StoreAsset {
+    /// Its name in the plugin, as Markdown refers to it.
+    name: String
+    kind: "image" | "video"
+    digest: String
+    mime: String
+    /// Of the picture, or of a video's poster.
+    thumbhash: String
+    width: Int
+    height: Int
+    /// A video's still picture; null for a picture.
+    poster: { digest: String, mime: String, width: Int, height: Int }?
+  }
+
+  type StoreFeature {
+    eyebrow: String
+    headline: String
+    image: StoreAsset
+  }
+
+  type StoreToolGroup {
+    id: String
+    title: String
+    description: String
+    /// An Ionicons name.
+    icon: String
+    tools: [StoreTool]
+  }
+
+  type StoreTool {
+    /// The tool's own name, as default tools name it.
+    name: String
+    title: String
+    description: String?
+  }
+
+  type StoreMethod {
+    /// An `auth.methods[].id`.
+    id: String
+    summary: String
+    recommended: Bool
+    /// null: no guide pane for this method.
+    setupGuide: StoreGuide?
+  }
+
+  type StoreGuide {
+    /// Markdown. Its pictures and videos are image syntax naming an asset of `assets`: `![Generate
+    /// new token](token-1.webp)`; a video asset is shown as a player.
+    markdown: String
+    link: StoreLink?
+    assets: [StoreAsset]
+  }
+
+  type StoreLink {
+    label: String
+    url: String
+  }
+
+  type ListedInstallation {
+    id: String
+    plugin: String
+    /// Null while its plugin is unavailable.
+    pluginName: String?
+    ordinal: Int
+    label: String?
+    enabled: Bool
+    status: "not_configured" | "active"
+    reason: String?
+    authMethod: String?
+    toolPrefix: String
+    image: PluginImage?
+    available: Bool
+    presentation?: InstallationPresentation
+    ownerUserId: String?
+    kind: String
+    /// Null when the caller may not manage it.
+    defaults: DefaultTools?
+  }
+
+  type InstallationDetails {
+    installation: CloudInstallation
+    /// The accounts it is connected with.
+    connections: [{ id: String, name: String, description: String }]
+    /// What each tool does, by its name.
+    toolClasses: Map<String, "read" | "safe" | "destructive" | "paid">
+    canManage: Bool
+  }
+}

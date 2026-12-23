@@ -1,0 +1,319 @@
+// Agents with a purpose of their own that work without a conversation, and the canvas they lay out.
+
+use "delight/api"
+
+import "activities.delight"
+import "agents.delight"
+import "bots.delight"
+import "common.delight"
+import "forms.delight"
+import "members.delight"
+import "messages.delight"
+import "usage.delight"
+
+api automata {
+  title: "Automata"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// The automata the caller sees, archived ones included.
+  endpoint listAutomata: GET "/v0/automata" {
+    returns { automata: [Automaton] }
+  }
+
+  /// One automaton.
+  endpoint getAutomaton: GET "/v0/automata/{automatonId}" {
+    path automatonId: String
+    returns { automaton: Automaton }
+  }
+
+  /// Changes its name, model, instructions or audience.
+  endpoint updateAutomaton: PATCH "/v0/automata/{automatonId}" {
+    path automatonId: String
+    header "If-Match"?: String
+    body UpdateAutomatonRequest
+    returns { automaton: Automaton }
+  }
+
+  /// Archives it: its agents stop.
+  endpoint archiveAutomaton: POST "/v0/automata/{automatonId}/archive" {
+    path automatonId: String
+    header "If-Match"?: String
+    body AutomatonMutation
+    returns { automaton: Automaton }
+  }
+
+  /// Brings it back.
+  endpoint unarchiveAutomaton: POST "/v0/automata/{automatonId}/unarchive" {
+    path automatonId: String
+    header "If-Match"?: String
+    body AutomatonMutation
+    returns { automaton: Automaton }
+  }
+
+  /// The tokens its own agent and every agent below it used. The windows roll to the hour, the
+  /// current one included; `total` is lifetime. `running` says whether any agent of the tree has a
+  /// current run.
+  endpoint getAutomatonUsage: GET "/v0/automata/{automatonId}/usage" {
+    path automatonId: String
+    returns AutomatonUsage
+  }
+
+  /// Its canvas, which its own agent lays out, for every member.
+  endpoint getCanvas: GET "/v0/automata/{automatonId}/canvas" {
+    path automatonId: String
+    returns Canvas
+  }
+
+  /// One widget, all of its content, as a client reads it after an `automaton.canvas` event that
+  /// left some out.
+  endpoint getCanvasWidget: GET "/v0/automata/{automatonId}/canvas/widgets/{widgetId}" {
+    path automatonId: String
+    path widgetId: String
+    returns { widget: CanvasWidget }
+  }
+
+  /// A person moves a widget at the version they saw; its size, content and arrows stay.
+  endpoint moveCanvasWidget: PATCH "/v0/automata/{automatonId}/canvas/widgets/{widgetId}" {
+    path automatonId: String
+    path widgetId: String
+    header "If-Match"?: String
+    body MoveCanvasWidgetRequest
+    returns { widget: CanvasWidget }
+  }
+
+  /// A person dismisses a form they answered, at the version they saw, with its arrows; the
+  /// automaton's own agent is told at its next inference.
+  endpoint dismissCanvasWidget: DELETE "/v0/automata/{automatonId}/canvas/widgets/{widgetId}" {
+    path automatonId: String
+    path widgetId: String
+    header "If-Match"?: String
+    body DismissCanvasWidgetRequest
+    returns { version: String, removed: CanvasRemoved }
+  }
+
+  /// A person submits the form of a canvas widget, checked against the widget's stored render
+  /// document, once. `200 {form, widget}`; a retry under the same `id` answers the same.
+  endpoint submitCanvasForm: POST "/v0/automata/{automatonId}/canvas/widgets/{widgetId}/form" {
+    path automatonId: String
+    path widgetId: String
+    body SubmitCanvasFormRequest
+    returns CanvasFormAnswer
+    errors InvalidAnswers
+  }
+
+  /// An HTML widget's document, which clients draw in a sandboxed frame of the widget's size.
+  endpoint getCanvasWidgetHtml: GET "/v0/automata/{automatonId}/canvas/widgets/{widgetId}/html" {
+    path automatonId: String
+    path widgetId: String
+    returns Bytes
+  }
+
+  /// A file widget's bytes, with its media type and name, for the app's viewer.
+  endpoint getCanvasWidgetFile: GET "/v0/automata/{automatonId}/canvas/widgets/{widgetId}/file" {
+    path automatonId: String
+    path widgetId: String
+    returns Bytes
+  }
+
+  /// Picture `n` of a Gen UI widget's `images`.
+  endpoint getCanvasWidgetMedia: GET "/v0/automata/{automatonId}/canvas/widgets/{widgetId}/media/{index}" {
+    path automatonId: String
+    path widgetId: String
+    path index: String
+    returns Bytes
+  }
+
+  /// Sets the automaton's own permissions, for its owner or a server owner.
+  endpoint setAutomatonPermissions: PATCH "/v0/automata/{automatonId}/permissions" {
+    path automatonId: String
+    body api.bots.SetPermissionsRequest
+    returns { automaton: api.members.AutomatonMember }
+  }
+
+  /// The bytes of its picture.
+  endpoint getAutomatonAvatar: GET "/v0/automata/{automatonId}/avatar" {
+    path automatonId: String
+    returns Bytes
+  }
+
+  error InvalidAnswers 422 { code: "invalid_answers", error: String }
+
+  /// An agent of the server's own with a bot's identity: a team member that works on its own and
+  /// whose chat is its root agent's conversation.
+  type Automaton {
+    id: String
+    name: String
+    username: String
+    avatar: api.common.EntityAvatar?
+    agentId: String
+    agent: api.agents.Agent?
+    createdByUser: String?
+    owner: String?
+    audience: AutomatonAudience
+    status: AutomatonStatus
+    model: AutomatonModel
+    instructions: String?
+    /// Since when a person's message waits for its reply.
+    replyPending: { since: api.common.Timestamp }?
+    version: String
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+    archivedAt: api.common.Timestamp?
+    /// Whether the caller may share it.
+    canShare: Bool
+  }
+
+  type UpdateAutomatonRequest {
+    name?: String
+    model?: AutomatonModel
+    /// The whole text; empty clears them.
+    instructions?: String
+    /// Changed on its own, by its owner or a server owner alone.
+    audience?: AutomatonAudience
+    mutationId?: api.common.MutationId
+  }
+
+  type AutomatonMutation {
+    mutationId?: String
+  }
+
+  /// Widgets and arrows on a grid, measured from the automaton's own card.
+  type Canvas {
+    widgets: [CanvasWidget]
+    arrows: [CanvasArrow]
+    version: String?
+    /// Where the automaton's own card stands.
+    base: { id: "base", x: Int, y: Int, w: Int, h: Int }
+    /// Pixels a grid unit.
+    unit: Int
+  }
+
+  type CanvasWidget {
+    id: String
+    x: Int
+    y: Int
+    w: Int
+    h: Int
+    title: String?
+    content: CanvasWidgetContent
+    /// The automaton waits on a person here.
+    needsInput: Bool
+    /// Placed by the server itself, such as an open activity's card.
+    auto: Bool
+    version: String
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+  }
+
+  type MoveCanvasWidgetRequest {
+    x?: Int
+    y?: Int
+    /// The widget's version the person saw, unless `If-Match` carries it.
+    version?: String
+    mutationId?: String
+  }
+
+  type DismissCanvasWidgetRequest {
+    version?: String
+    mutationId?: String
+  }
+
+  type SubmitCanvasFormRequest {
+    /// The client's ID of this submission, the same on a retry.
+    id: String
+    /// The render key of the element that sent it.
+    element: String
+    /// The inputs' answers, by name.
+    values: Map<String, Json>
+    /// The widget's version the person saw.
+    version: String
+  }
+
+  type CanvasFormAnswer {
+    form: api.forms.CardForm?
+    widget: CanvasWidget
+  }
+
+  type AutomatonUsage {
+    /// Each window by provider, then model.
+    usage: { hour: ModelUsages, day: ModelUsages, week: ModelUsages, total: ModelUsages }
+    running: Bool
+  }
+
+  type ModelUsages = Map<String, Map<String, api.usage.ModelUsage>>
+
+  /// Who on the server sees it.
+  type AutomatonAudience = { kind: "everyone" } | { kind: "users", userIds: [String] }
+
+  /// Where it stands, as its agents last wrote it.
+  type AutomatonStatus {
+    state: "ongoing" | "paused" | "blocked" | "completed"
+    outcome: ("success" | "failure" | "canceled")?
+    title: String
+    summary: String
+    status: api.activities.ActivityPill?
+    updatedAt: api.common.Timestamp
+    agentId: String?
+  }
+
+  type AutomatonModel {
+    providerId: String
+    modelId: String
+    effort: api.common.Effort
+    serviceTier?: api.common.ServiceTier?
+  }
+
+  /// `automaton.canvas` leaves `render`, `images` and `text` out: read the widget for them.
+  type CanvasWidgetContent =
+    | {
+      kind: "genui"
+      render?: api.messages.GenUiRenderDocument
+      images?: [api.messages.GenUiImage]
+      form: api.forms.CardForm?
+    }
+    | { kind: "activity", activityId: String }
+    | { kind: "html", digest: String, size: Int }
+    | { kind: "markdown", text?: String }
+    | { kind: "file", digest: String, name: String, mediaType: String, size: Int }
+
+  type CanvasArrow {
+    id: String
+    from: CanvasAnchor
+    to: CanvasAnchor
+    shape: "straight" | "elbow" | "curved"
+    line: "solid" | "dashed" | "dotted"
+    width: 1 | 2 | 3
+    color:
+      | "text"
+      | "muted"
+      | "accent"
+      | "chart-1"
+      | "chart-2"
+      | "chart-3"
+      | "chart-4"
+      | "chart-5"
+      | "chart-6"
+    heads: "end" | "start" | "both" | "none"
+    label: String?
+  }
+
+  /// A grid point on a widget's edge.
+  type CanvasAnchor {
+    widget: String
+    side: "top" | "right" | "bottom" | "left"
+    index: Int
+  }
+
+  type CanvasRemoved {
+    widgets: [String]
+    arrows: [String]
+  }
+}

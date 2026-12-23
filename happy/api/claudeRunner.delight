@@ -1,0 +1,129 @@
+// The cluster's process that runs Claude Code sessions for the workers.
+
+use "delight/api"
+
+import "common.delight"
+
+api claudeRunner {
+  title: "The Claude Code runner"
+  auth: internal
+  serves: [internal]
+
+  endpoint getHealth: GET "/healthz" {
+    returns Bytes
+    auth: none
+  }
+
+  endpoint getReadiness: GET "/readyz" {
+    /// The live Claude Code processes.
+    returns { processes: Int }
+    auth: none
+  }
+
+  /// Runs one turn of a session. The conversation travels whole: the server sends its process
+  /// what is new, or rebuilds the process. Answers one `TurnEvent` a line, ending with `done` or
+  /// `error`. A session takes one turn at a time.
+  endpoint runTurn: POST "/v1/sessions/{sessionId}/turns" {
+    path sessionId: String @pattern("^[A-Za-z0-9_-]{1,128}$")
+    /// The credential's access token, so it never enters a body.
+    header "x-hc-claude-token": String
+    /// The caller's W3C trace context.
+    header "traceparent"?: String
+    body TurnRequest
+    returns stream TurnEvent
+    errors InvalidTurn, SessionBusy
+  }
+
+  /// Stops the session's turn, or ends its idle process.
+  endpoint interruptSession: POST "/v1/sessions/{sessionId}/interrupt" {
+    path sessionId: String
+    returns 204
+  }
+
+  /// Ends the session and forgets it.
+  endpoint deleteSession: DELETE "/v1/sessions/{sessionId}" {
+    path sessionId: String
+    returns 204
+  }
+
+  error InvalidTurn 400 { error: TurnError }
+  error SessionBusy 409 { error: TurnError }
+
+  type TurnRequest {
+    /// Digest of who the exchange acts for and of the exact credential. A process is never
+    /// reused across bindings.
+    binding: String
+    /// Opaque digest of the team, for its share of the processes.
+    tenant?: String
+    /// A side job, such as a name: its process ends with it.
+    ephemeral?: Bool
+    /// The catalog's ID, such as `anthropic/opus-5-5`.
+    model: String
+    effort?: String
+    instructions: String
+    tools: [TurnTool]
+    /// The CLI's own web search is on: only for an `ephemeral` exchange without tools.
+    webSearch?: Bool
+    messages: [TurnMessage]
+    /// Compacts `messages` with Claude Code's own `/compact` instead of a turn.
+    compact?: { instructions?: String }
+  }
+
+  type TurnTool {
+    name: String
+    description: String
+    /// JSON Schema of the arguments.
+    parameters: Json
+  }
+
+  type TurnMessage =
+    | { role: "user", content: [TurnInput] }
+    | { role: "system", content: [TurnInput] }
+    | { role: "assistant", content: [TurnAssistantBlock] }
+    | { role: "tool", callId: String, name: String, content: [TurnInput], isError?: Bool }
+    | { role: "compaction", entries: [Json] }
+
+  type TurnInput =
+    | { type: "text", text: String }
+    | { type: "image", data: String, mimeType: String }
+
+  type TurnAssistantBlock =
+    | { type: "text", text: String }
+    | { type: "reasoning", text?: String, reasoning?: String }
+    | { type: "tool_call", callId: String, name: String, arguments: String }
+    | { type: "compaction", block: Json }
+
+  /// One line of a turn's answer.
+  type TurnEvent =
+    | { type: "text_delta", delta: String }
+    | { type: "reasoning_delta", delta: String }
+    | { type: "block", block: TurnOutputBlock }
+    | { type: "usage", usage: { input: Int, output: Int, cacheRead: Int, cacheWrite: Int } }
+    | { type: "account_usage", usage: Json }
+    | { type: "compaction", entries: [Json], kept?: Int }
+    | { type: "retrying", attempt: Int }
+    | { type: "done", state: "normal" | "tool_call" }
+    | { type: "error", error: TurnError }
+
+  type TurnOutputBlock =
+    | { type: "text", text: String }
+    | { type: "thinking", thinking: String, signature: String }
+    | { type: "redacted_thinking", data: String }
+    | { type: "tool_use", id: String, name: String, arguments: String }
+    | { type: "compaction", block: Json }
+
+  type TurnError {
+    kind:
+      | "unauthorized"
+      | "usage_limit"
+      | "rate_limited"
+      | "context_overflow"
+      | "transient"
+      | "busy"
+      | "cancelled"
+      | "fatal"
+    message: String
+    resetsAt?: api.common.Timestamp
+    retryAfterMs?: Int
+  }
+}

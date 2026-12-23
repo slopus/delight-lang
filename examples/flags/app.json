@@ -1,9 +1,15 @@
 {
-  "delight": 1,
-  "uses": [
+  "delight": 2,
+  "files": [
     {
-      "keyword": "flags",
-      "module": "acme/flags"
+      "file": "app.delight",
+      "uses": [
+        {
+          "keyword": "flags",
+          "module": "acme/flags"
+        }
+      ],
+      "imports": []
     }
   ],
   "blocks": [
@@ -11,6 +17,7 @@
       "keyword": "flags",
       "module": "acme/flags",
       "name": "checkout",
+      "file": "app.delight",
       "doc": null,
       "ast": [
         {

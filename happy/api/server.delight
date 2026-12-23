@@ -1,0 +1,1064 @@
+// Health, sign-in options, configuration, features and skills of the server or daemon itself.
+
+use "delight/api"
+
+import "common.delight"
+import "plugins.delight"
+import "providers.delight"
+
+api server {
+  title: "The server"
+  auth: bearer
+  serves: [local, cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// Authenticated image bytes; `null` when unchanged.
+  endpoint getNodeAvatar: GET "/v0/node/avatar" {
+    header "If-None-Match"?: String
+    returns Bytes
+    returns 304
+  }
+
+  /// A greeting confirming the caller reached a Happy agent.
+  endpoint getGreeting: GET "/" {
+    returns GreetingResponse
+  }
+
+  /// Whether the daemon is alive and ready to serve.
+  ///
+  /// The only route guaranteed to answer during startup; a client polls it
+  /// until `ready` is `true` before using the rest of the API.
+  endpoint getHealth: GET "/v0/health" {
+    returns HealthResponse
+  }
+
+  /// Whether this client is signed in, and how to sign in.
+  ///
+  /// Needs no token. Sign in with an `oauth` method through `beginOAuthSignIn`,
+  /// which talks to the authorization server rather than this daemon.
+  endpoint getAuthentication: GET "/v0/authentication" {
+    returns AuthenticationResponse
+  }
+
+  /// The sanitized effective configuration.
+  endpoint getConfig: GET "/v0/config" {
+    returns ConfigResponse
+  }
+
+  /// Requests a runtime settings change.
+  ///
+  /// A daemon that cannot reconfigure itself at runtime answers `409`.
+  endpoint patchConfig: PATCH "/v0/config" {
+    body ConfigPatch
+    returns ConfigResponse
+  }
+
+  /// The global instructions document.
+  endpoint getInstructions: GET "/v0/config/instructions" {
+    returns InstructionsResponse
+  }
+
+  /// Replaces it; the maximum size is 256 KB.
+  endpoint putInstructions: PUT "/v0/config/instructions" {
+    body { instructions: String }
+    returns InstructionsResponse
+  }
+
+  /// The security policy document.
+  endpoint getSecurityPolicy: GET "/v0/config/security" {
+    returns SecurityPolicyResponse
+  }
+
+  /// Replaces it; the maximum size is 32 KB.
+  endpoint putSecurityPolicy: PUT "/v0/config/security" {
+    body { policy: String }
+    returns SecurityPolicyResponse
+  }
+
+  /// Permanently enters this daemon process's read-only drain mode. The
+  /// intent, cause, and target version tell every client whether a replacement is coming; with
+  /// none of them the daemon records a shutdown requested through the API.
+  endpoint drain: POST "/v0/drain" {
+    body DrainRequest
+    returns DrainResponse
+    serves: [local]
+  }
+
+  /// Asks the daemon to shut down; it answers first.
+  endpoint shutdown: POST "/v0/shutdown" {
+    returns ShutdownResponse
+    serves: [local]
+  }
+
+  /// Starts the Node.js inspector on the daemon.
+  endpoint startInspector: POST "/v0/debug/inspector" {
+    returns InspectorStartedResponse
+    serves: [local]
+  }
+
+  /// Stops it.
+  endpoint stopInspector: DELETE "/v0/debug/inspector" {
+    returns InspectorStoppedResponse
+    serves: [local]
+  }
+
+  /// Installed global skills, including disabled and broken records.
+  endpoint listGlobalSkills: GET "/v0/skills" {
+    query limit?: Int @min(1) @max(100)
+    query pageCursor?: SkillPageCursor
+    returns GlobalSkillListResponse
+  }
+
+  /// The summary, original document, and parsed Markdown body.
+  endpoint getGlobalSkill: GET "/v0/skills/{skillId}" {
+    path skillId: String
+    returns GlobalSkillDocumentResponse
+  }
+
+  /// Enable or disable without modifying installed files.
+  endpoint updateGlobalSkill: PATCH "/v0/skills/{skillId}" {
+    path skillId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body UpdateGlobalSkillRequest
+    returns GlobalSkillResponse
+  }
+
+  /// One version-bound page of supporting files.
+  endpoint listGlobalSkillFiles: GET "/v0/skills/{skillId}/files" {
+    path skillId: String
+    query limit?: Int @min(1) @max(100)
+    query pageCursor?: SkillPageCursor
+    returns GlobalSkillFileListResponse
+  }
+
+  /// Original file bytes, including for disabled skills.
+  endpoint readGlobalSkillFile: GET "/v0/skills/{skillId}/file" {
+    path skillId: String
+    query path: String
+    returns Bytes
+  }
+
+  /// Whether the process is up. Not authenticated.
+  endpoint getLiveness: GET "/livez" {
+    returns { ok: true }
+    auth: none
+    serves: [cloud]
+  }
+
+  /// False once terminating. Kubernetes already takes a deleted pod out of its endpoints; this only
+  /// keeps a probe from calling a stopping pod ready.
+  endpoint getReadiness: GET "/readyz" {
+    returns { ok: Bool }
+    auth: none
+    serves: [cloud]
+  }
+
+  /// No sign-in: the picture of the server whose host this is, public to anyone with its link. A
+  /// URL naming the current digest may be cached for good; any other is revalidated. `404` when it
+  /// has none, at any other host, or for a server that is not live.
+  endpoint getServerImage: GET "/v0/server/image" {
+    query v?: String
+    returns Bytes
+    auth: none
+    serves: [cloud]
+  }
+
+  /// The card, a 1200×630 PNG. A URL naming the current version may be cached for good; any other
+  /// is drawn now and kept briefly.
+  endpoint getShareCard: GET "/v0/server/og.png" {
+    query kind?: String
+    query v?: String
+    returns Bytes
+    auth: none
+    serves: [cloud]
+  }
+
+  /// The HTML page a link crawler reads for the server's own address.
+  endpoint getShareCardPage: GET "/v0/server/card" {
+    returns Bytes
+    auth: none
+    serves: [cloud]
+  }
+
+  /// The HTML page a link crawler reads for `https://<name>.<web host>/<path>`.
+  endpoint getSharedPathCardPage: GET "/v0/server/card/{*path}" {
+    path path: String
+    returns Bytes
+    auth: none
+    serves: [cloud]
+  }
+
+  /// Whether the member's server is let in, on the wait list or banned, whatever its state, before
+  /// a profile is saved too. Opening it is opening the server: a server first opened here while the
+  /// wait list is on goes on it.
+  endpoint getServerAccess: GET "/v0/server/access" {
+    returns { access: "active" | "waitlisted" | "banned" }
+    serves: [cloud]
+  }
+
+  /// The server's picture as raw image bytes, applied as `PATCH /v0/config { node: { avatar } }`
+  /// applies it. Returns the effective config.
+  endpoint putNodeAvatar: PUT "/v0/node/avatar" {
+    body Bytes
+    returns ConfigResponse
+    serves: [cloud]
+  }
+
+  /// Clears the server's picture, as `node.avatar: null` does.
+  endpoint deleteNodeAvatar: DELETE "/v0/node/avatar" {
+    returns ConfigResponse
+    serves: [cloud]
+  }
+
+  /// The owner deletes the server. Accounts leaves a tombstone, and the server's data is purged
+  /// after the grace period.
+  endpoint deleteServer: DELETE "/v0/server" {
+    body DeleteServerRequest
+    returns 204
+    serves: [cloud]
+  }
+
+  /// The features the caller's account may turn off, and whether each is available to them.
+  endpoint listFeatures: GET "/v0/features" {
+    returns { features: [FeatureAvailability] }
+    serves: [cloud]
+  }
+
+  type Url = String @minLength(1) @maxLength(2048)
+
+  /// A sign-in completed with the OAuth authorization code flow and PKCE.
+  ///
+  /// The client talks to these endpoints directly. The daemon never receives the
+  /// authorization code, the PKCE verifier, or a refresh token.
+  type OAuthAuthenticationMethod {
+    type: "oauth"
+    /// Stable method identity, such as `"jwt"`.
+    id: String @minLength(1)
+    /// Human-readable method name for display.
+    name: String @minLength(1) @maxLength(64)
+    /// The authorization endpoint, opened in the system browser.
+    authorizationUrl: Url
+    /// Where the authorization code is exchanged for tokens.
+    tokenUrl: Url
+    /// Where a refresh token is exchanged; absent when refresh is unavailable.
+    refreshUrl?: Url
+    /// The public OAuth client identifier.
+    clientId: String @minLength(1) @maxLength(256)
+    /// The space-separated scope requested during authorization.
+    scope?: String @minLength(1) @maxLength(1024)
+    /// The RFC 8707 resource indicator sent on the authorization, token, and refresh requests;
+    /// absent when the deployment configures none.
+    resource?: Url
+  }
+
+  /// One way to sign in, discriminated by `type`.
+  ///
+  /// The set grows with the product; clients ignore methods whose `type` they do
+  /// not recognize.
+  type AuthenticationMethod = OAuthAuthenticationMethod
+
+  /// `GET /v0/authentication`
+  type AuthenticationResponse {
+    /// `true` only when the request carried a valid bearer token.
+    authenticated: Bool
+    /// The onboarded team member's installation-local Happy user ID; otherwise `null`.
+    userId: String?
+    /// Available sign-in methods in display order.
+    methods: [AuthenticationMethod]
+  }
+
+  /// `GET /` — a greeting confirming the caller reached a Happy agent.
+  type GreetingResponse {
+    text: String
+  }
+
+  /// What a daemon says about itself.
+  type DaemonVersion {
+    /// The product version string, for display and diagnostics.
+    daemon: String
+    /// The wire protocol number; the client's compatibility check.
+    protocol: Int
+  }
+
+  /// A live agent still moving toward its draining edge.
+  type DrainWaitingAgent {
+    /// Stable agent identity.
+    id: String
+    /// The durable Agent Base stage the agent is currently finishing.
+    stage: "inference" | "tools" | "compaction" | "settlement"
+  }
+
+  /// One runtime component whose admitted work has not finished draining.
+  type DrainWaitingFor {
+    /// Stable, extensible component name.
+    name: String
+    /// Exact number of operations still holding this component open.
+    count: Int @min(1)
+    /// Bounded, ID-sorted details for an agent-system component.
+    agents?: [DrainWaitingAgent] @maxLength(100)
+    /// Present only when more agents are waiting than fit in `agents`.
+    truncated?: true
+  }
+
+  /// What brought a drain about. Clients decide what to show from the intent.
+  enum DaemonDrainCause { reload, update, stop, signal, api }
+
+  type DaemonDrainVersion = String @minLength(1) @maxLength(128)
+
+  /// Why this daemon process is going away, recorded once before it stops admitting work and
+  /// reported until it exits. A shutdown never names a target version.
+  type DaemonDrain =
+    | {
+      intent: "restart"
+      cause: DaemonDrainCause
+      /// This daemon's own product version.
+      currentVersion: String
+      /// The product version the replacement will run, when the restarter knows it.
+      targetVersion: DaemonDrainVersion?
+      /// When draining, or graceful shutdown without a drain, began.
+      startedAt: api.common.Timestamp
+    }
+    | {
+      intent: "shutdown"
+      cause: DaemonDrainCause
+      currentVersion: String
+      targetVersion: null
+      startedAt: api.common.Timestamp
+    }
+
+  /// `POST /v0/drain` body. No body is the same as `{ intent: "shutdown", cause: "api" }`.
+  type DrainRequest =
+    | {
+      intent: "restart"
+      cause?: DaemonDrainCause
+      targetVersion?: DaemonDrainVersion
+    }
+    | { intent?: "shutdown", cause?: DaemonDrainCause }
+
+  /// `GET /v0/health`
+  type HealthResponse {
+    capabilities?: {
+      /// True only for the authenticated, window-scoped GPT-Live desktop control contract.
+      desktopLiveControl?: Bool
+      /// True when the daemon serves local workspace bridges.
+      workspaceBridges?: Bool
+      /// Additive voice desktop capability names accepted in `desktopCapabilities`.
+      desktopLiveCapabilities?: [String]
+      /// True when document Surfaces are collaborative Yjs documents.
+      collaborativeDocuments?: Bool
+      /// True when the daemon serves calendar Surfaces.
+      calendarSurfaces?: Bool
+      /// True when the daemon serves System Monitor Surfaces.
+      systemMonitorSurfaces?: Bool
+      /// True when the daemon serves `GET /v0/system-monitor`, read without a Surface.
+      hostSystemMonitor?: Bool
+      /// True when the daemon serves chat Surfaces and their people's messages.
+      chatSurfaces?: Bool
+      /// True when the daemon serves vault Surfaces and `/v0/vault-uploads`.
+      vaults?: Bool
+      /// True when the daemon serves `/v0/agents/:agentId/attachments` and accepts `file`
+      /// blocks in `send`, under Attachments.
+      attachments?: Bool
+      /// True when global `/v0/media` routes and IDs on tool-call media are available.
+      media?: Bool
+      /// True when the daemon can rename Surfaces and change their images.
+      surfaceEditing?: Bool
+      /// True when the daemon serves `/v0/provider-clis` and the `provider_cli.updated`
+      /// event, described under Provider CLIs.
+      providerClis?: Bool
+      /// True when the daemon serves `/v0/provider-routes`, described under Provider routes.
+      providerRoutes?: Bool
+      /// True when the daemon serves `/v0/providers/:providerId/sign-in`, the token route,
+      /// `provider_sign_in.updated`, and provider `credential`, under Provider sign-in.
+      /// Reported in team mode too.
+      providerSignIn?: Bool
+      /// True when the daemon serves `POST /v0/providers` and
+      /// `DELETE /v0/providers/:providerId`, and reports provider `origin`, under Provider
+      /// accounts. Reported in team mode too.
+      providerAccounts?: Bool
+      /// True when every proxy tunnel has a WebSocket twin and the daemon pings its
+      /// WebSockets, described under WebSocket tunnels and Keepalive.
+      webSocketTunnels?: Bool
+      /// True when the daemon serves `/v0/feed` and the `feed.*` events, under Feed.
+      feed?: Bool
+      /// True when `GET /v0/feed` and `POST /v0/feed/read-all` take `subjects`, under Feed.
+      feedSubjectFilter?: Bool
+      /// True when the Feed has Main and Team views: `view` on `GET /v0/feed` and read-all,
+      /// `view` on items, and `unreadByView`, under Feed.
+      feedViews?: Bool
+      /// True when the Feed has highlights: `highlights` on `GET /v0/feed`, `preview` and
+      /// `highlight` on items, `highlightsUnread`, and `feed.highlights.updated`, under Feed.
+      feedHighlights?: Bool
+      /// True when todo lists, rich documents, and calendars are `todo`, `rich_document`,
+      /// and `calendar` artifacts, under Collaborative artifacts.
+      collaborativeArtifacts?: Bool
+      /// True when artifacts carry `image` and the daemon serves
+      /// `/v0/artifacts/:artifactId/image`, under Artifacts.
+      artifactImages?: Bool
+      /// True when artifacts and their versions carry `cover` and `summary`, under Artifacts.
+      artifactCovers?: Bool
+      /// True when the daemon serves `POST /v0/search`, under Search.
+      search?: Bool
+      /// Passive legacy capability from older daemons; current daemons omit it.
+      chatUi?: Json
+      /// True when the daemon sends `message.partial` while text streams; a client then
+      /// waits for one to mend a missed delta instead of reading history at once.
+      messagePartials?: Bool
+      /// True when the daemon serves `GET /v0/usage/daily`, under Usage.
+      dailyUsage?: Bool
+      /// True when the daemon serves `PUT /v0/environment`, accepts `deviceId` on sends, and
+      /// emits `user_environment.updated`, under User environment.
+      userEnvironment?: Bool
+      /// True when the daemon serves `PUT /v0/viewers/streams/:streamId` and emits
+      /// `viewers.updated`, under Viewers; reported only in team mode.
+      viewers?: Bool
+      /// True when `PUT /v0/viewers/streams/:streamId` also accepts `active` and `deviceKind`,
+      /// under Viewers; send them only then. Happy Agent does not report it.
+      viewersPresence?: Bool
+      /// True when the daemon serves `POST /v0/artifacts/:artifactId/versions/:number/actions`
+      /// for `secret` actions and offers `request_secret`; enable `secret` actions only then.
+      artifactSecretActions?: Bool
+      /// True when the daemon serves `/v0/plugins` and `plugins.updated`, under Plugins; show
+      /// plugins and enable Gen UI `plugin` actions only then.
+      plugins?: Bool
+      /// True when the server takes payments, such as Happy Cloud's credit top-ups through
+      /// Stripe Checkout; offer payments only then. Happy Agent never reports it.
+      payments?: Bool
+      /// True when tasks may be private: `private` and `selfDestructAt` on tasks, the
+      /// privacy fields of `POST` and `PATCH /v0/tasks`, `DELETE /v0/tasks/:taskId`, and
+      /// `task.deleted`; offer private tasks only then.
+      privateTasks?: Bool
+      /// True when the server serves `/v0/stickers` and takes `sticker` blocks in `send`;
+      /// offer stickers only then. Happy Agent does not report it.
+      stickers?: Bool
+    }
+    /// Always `true`; a daemon that cannot answer does not answer.
+    healthy: Bool
+    /// This installation's persisted identity for instance links; absent on older daemons.
+    instanceId?: api.common.InstanceId
+    /// `false` while the agent system is still loading.
+    ready: Bool
+    /// `true` after this daemon process has entered its sticky draining mode.
+    draining?: Bool
+    /// Structured progress for components that have not reached a safe draining edge.
+    drainWaitingFor?: [DrainWaitingFor]
+    /// Why this process is going away: `null` until draining or graceful shutdown begins. Absent
+    /// on older compatible daemons.
+    drain?: DaemonDrain?
+    /// `true` while the daemon is completing its graceful-shutdown handlers.
+    shuttingDown?: Bool
+    status: "starting" | "ready"
+    version: DaemonVersion
+    /// Stable names of graceful-shutdown handlers that have not finished yet.
+    waitingFor?: [String]
+  }
+
+  /// What a new agent gets when it names nothing.
+  type ConfigDefaults {
+    effort: api.common.Effort
+    modelId: String
+    permissionMode: api.common.PermissionMode
+    providerId: String
+  }
+
+  /// Which optional product areas are switched on.
+  type ConfigFeatures {
+    crossWorkspace: Bool
+    workflows: Bool
+    workspaces: Bool
+  }
+
+  /// A configured MCP server, stripped of everything private.
+  type McpServerConfig {
+    enabled: Bool
+    transport: "stdio" | "http"
+  }
+
+  /// The sandbox network policy.
+  type NetworkConfig {
+    allowedDomains: [String]
+    allowedLoopbackPorts: [Int]
+    allowedPorts: [Int]
+    allowLocalBinding: Bool
+    deniedDomains: [String]
+  }
+
+  /// The installation's own display name, independent of its P2P name.
+  type NodeName = String @minLength(1) @maxLength(128) @pattern("^[^\\u0000-\\u001f\\u007f-\\u009f]+$")
+
+  /// Base64 ThumbHash placeholder; image bytes are fetched separately.
+  type NodeAvatar {
+    thumbhash: String @minLength(1)
+  }
+
+  /// Installation display information belongs to config, not a separate resource.
+  type NodeConfig {
+    name: NodeName
+    /// Null when no image is set.
+    avatar: NodeAvatar?
+  }
+
+  /// Only the name is HTTP-mutable; avatar mutations belong to admin-bot tools.
+  type NodeConfigPatch {
+    name?: NodeName
+  }
+
+  /// Daemon-owned public reachability, independent of mobile pairing. Older daemons omit it.
+  type ApiConfig {
+    /// Missing means no advertisement; null explicitly removes the public endpoint.
+    publicUrl?: String? @minLength(1) @maxLength(2048)
+    /// Read-only loopback port for the shared HTTP listener behind the operator's TLS proxy.
+    localPort?: Int @min(1) @max(65535)
+  }
+
+  /// Omission preserves the endpoint; null removes it even over a machine-file URL.
+  type ApiConfigPatch {
+    publicUrl?: String? @minLength(1) @maxLength(2048)
+  }
+
+  /// Existing connectivity projection; newer daemons expose the same endpoint under `api`.
+  type MobileConnectorConfig {
+    /// Canonical HTTPS origin, or null to use Tailcat.
+    publicUrl?: String? @minLength(1) @maxLength(2048)
+    /// Read-only loopback HTTP port behind an operator-managed TLS proxy.
+    localPort?: Int @min(1) @max(65535)
+  }
+
+  /// Omission preserves the endpoint; null explicitly selects Tailcat.
+  type MobileConnectorConfigPatch {
+    publicUrl?: String? @minLength(1) @maxLength(2048)
+  }
+
+  /// The voice controller's speed, named as the model picker names it.
+  enum VoiceSpeed { regular, fast, ultrafast }
+
+  /// Machine-level voice settings; `null` controller fields mean the default.
+  type VoiceConfig {
+    controller: {
+      providerId: String?
+      modelId: String?
+      effort: String?
+      fastMode: Bool
+      /// The stored speed; `null` takes the fastest the account's plan offers.
+      speed?: VoiceSpeed?
+    }
+    /// What a call starting now would use.
+    effectiveController: {
+      providerId: String?
+      modelId: String
+      effort: String
+      serviceTier: String?
+      /// The speed a call starting now uses, and every speed its route offers.
+      speed?: VoiceSpeed
+      speeds?: [VoiceSpeed] @maxLength(3)
+      /// Why a setting is currently ignored or unusable, in plain English.
+      notice: String?
+    }
+    /// The accounts a call can use as its voice credential, each with the credential kind it
+    /// holds; an empty list means none is usable. Older daemons omit it.
+    accounts?: [{
+      providerId: String
+      credential: "codex_subscription" | "openai_api_key"
+      name?: String
+    }] @maxLength(256)
+    /// The built-in voice model prompt; never persisted.
+    defaultSystemPrompt: String
+    systemPromptOverride: String?
+    effectiveSystemPrompt: String
+  }
+
+  /// Omitted properties are unchanged; `null` removes the stored value.
+  type VoiceConfigPatch {
+    controller?: {
+      providerId?: String? @minLength(1) @maxLength(128) @pattern("\\S")
+      modelId?: String? @minLength(1) @maxLength(256) @pattern("\\S")
+      effort?: String? @minLength(1) @maxLength(32) @pattern("\\S")
+      fastMode?: Bool?
+      speed?: VoiceSpeed?
+    }
+    systemPrompt?: String? @minLength(1) @maxLength(32768) @pattern("\\S")
+  }
+
+  /// Peer-to-peer identity and transports.
+  type P2pConfig {
+    enableDirect: Bool
+    enableIroh: Bool
+    enableSsh: Bool
+    exposeApi: Bool
+    name: String
+    role: String
+  }
+
+  /// Permission policy that applies across every project.
+  type PermissionsConfig {
+    /// Project-relative paths that mutations must not touch unattended.
+    protectedPaths: [String]
+  }
+
+  /// One presence state the person can be in.
+  type PresenceState {
+    /// How long a question waits for an answer; `null` waits indefinitely.
+    answerWaitMs: Int?
+    emoji: String
+    /// What the model is told about the person's availability.
+    prompt: String
+    title: String
+  }
+
+  /// The person's availability states and which one is current.
+  type PresenceConfig {
+    current: String
+    fallback: String
+    states: Map<String, PresenceState>
+  }
+
+  /// One daemon-owned speed choice. A null ID clears the service tier.
+  type ServiceTierOption {
+    id: api.common.ServiceTier?
+    label: String
+  }
+
+  /// Everything a client needs to present a model, defined once.
+  type ModelDefinition {
+    /// Measured conversation tokens at which the daemon compacts automatically, below
+    /// `contextWindow`. Absent from older daemons; `null` when the model has no curated threshold.
+    /// Clients showing remaining context count down to this value when present.
+    autoCompactWindow?: Int? @min(1)
+    /// Maximum measured conversation tokens accepted before provider inference must compact.
+    contextWindow: Int? @min(1)
+    defaultEffort: api.common.Effort
+    efforts: [api.common.Effort]
+    name: String
+    /// Complete ordered speed menu, including the default choice; absent from older daemons.
+    serviceTierOptions?: [ServiceTierOption]
+    /// Empty when the model has no service tiers.
+    serviceTiers: [api.common.ServiceTier]
+  }
+
+  /// A provider's reference to a model in the top-level catalog.
+  ///
+  /// A provider serving a model with narrower capabilities than the shared
+  /// definition overrides just those fields.
+  type ProviderModelReference {
+    defaultEffort?: api.common.Effort
+    efforts?: [api.common.Effort]
+    enabled: Bool
+    /// Display-only: the account still serves the model, for agents already on it, but pickers and
+    /// new-subagent choices leave it out. Older daemons omit it; treat a missing value as `false`.
+    hidden?: Bool
+    id: String
+    name?: String
+    /// Replaces the shared speed menu with this account/model's eligible choices.
+    serviceTierOptions?: [ServiceTierOption]
+    serviceTiers?: [api.common.ServiceTier]
+  }
+
+  /// Pool strategies with understood behavior; unknown wire values are still readable.
+  type KnownProviderPoolStrategy = "round_robin"
+
+  /// The accounts a smart provider routes through.
+  type ProviderPool {
+    /// The configured routing strategy, such as `"round_robin"`; extensible.
+    strategy: String @minLength(1) @maxLength(64)
+    /// Provider IDs of the accounts the pool can route to, in configured failover order, hidden and
+    /// disabled accounts included. Join each to its own `providers` entry.
+    members: [String]
+  }
+
+  /// One configured inference provider and the models it serves.
+  type ProviderConfig {
+    name?: String @minLength(1) @maxLength(256) @pattern("\\S")
+    /// Whether the account is on and may be routed to. It never includes `hidden`.
+    enabled: Bool
+    /// Display-only: omit this provider and its models from model pickers. Absent means false on
+    /// older daemons, which report hidden providers as disabled instead.
+    hidden?: Bool
+    models: [ProviderModelReference]
+    /// Present only for a smart provider; older daemons omit it.
+    pool?: ProviderPool
+    /// Where a `codex`, `claude`, `grok`, or `antigravity` account's credential comes from and how
+    /// it can sign in, under Provider sign-in. Other accounts and older daemons omit it.
+    credential?: api.providers.ProviderCredential
+    /// Where the account is configured, under Provider accounts: `providers_toml` (the daemon-owned
+    /// `providers.toml`; only these can be removed with `DELETE /v0/providers/:providerId`),
+    /// `built_in` (a built-in account in any file, or a `[harnesses]` agent), `happy_toml` (left in
+    /// `happy.toml` because it could not be moved safely), or newer; treat an unknown value as an
+    /// account that cannot be removed. Older daemons omit it.
+    origin?: String @minLength(1)
+    /// The canonical provider key: `"claude"`, `"codex"`, `"grok"`, …
+    type: String
+  }
+
+  /// Daemon behavior toggles and tunables.
+  type DaemonSettings {
+    compactCompletedTurns: Bool
+    completionChime: Bool
+    inferenceMaxRetries: Int
+    showReasoning: Bool
+    showUsage: Bool
+    toolResultRetentionDays: Int
+  }
+
+  /// Terminal color assignments.
+  type ThemeConfig {
+    accent: String
+    brand: String
+    error: String
+    primary: String
+    secondary: String
+    success: String
+    warning: String
+  }
+
+  /// Workspace lifecycle configuration.
+  type WorkspaceConfig {
+    keepCopiesOnArchive: Bool
+    keepWorktreesOnArchive: Bool
+    protectedSync: [String]
+    setupCommands: [String]
+    /// Files copied into every new workspace.
+    sync: [String]
+  }
+
+  /// The daemon's effective configuration, with every secret removed.
+  type DaemonConfig {
+    /// Public endpoint shared by ordinary API and mobile clients.
+    api?: ApiConfig
+    /// Installation name and avatar. Absent on older compatible daemons.
+    node?: NodeConfig
+    defaults: ConfigDefaults
+    features: ConfigFeatures
+    mcpServers: Map<String, McpServerConfig>
+    /// Every model the daemon knows, keyed by model ID.
+    models: Map<String, ModelDefinition>
+    mobileConnector?: MobileConnectorConfig
+    network: NetworkConfig
+    p2p: P2pConfig
+    permissions: PermissionsConfig
+    presence: PresenceConfig
+    providers: Map<String, ProviderConfig>
+    /// The daemon's own settings, or on Happy Cloud settings by name.
+    settings: DaemonSettings | Map<String, Json>
+    theme: ThemeConfig
+    /// Machine-level voice settings. Absent when the daemon does not support voice.
+    voice?: VoiceConfig
+    workspace: WorkspaceConfig
+    /// Happy Cloud only: how long an agent may stay idle on a computer that sets no limit of its
+    /// own; 0 never detaches.
+    compute?: { idleDetachMinutes: Int }
+    /// Happy Cloud only: how long a task everyone left stays idle before it is archived; 0 archives
+    /// it as soon as its last member leaves.
+    tasks?: { autoArchiveMinutes: Int }
+    /// Happy Cloud only: the feature flags on for this server, by name.
+    featureFlags?: Json
+    /// Happy Cloud only: settings the operator set, by name.
+    operatorSettings?: Map<String, Json>
+    /// Happy Cloud only: where each setting comes from, and whether the caller may change it.
+    settingLayers?: Map<String, { source: String, scope: String, editable: Bool }>
+  }
+
+  /// `GET /v0/config`
+  type ConfigResponse {
+    config: DaemonConfig
+  }
+
+  /// `PATCH /v0/config` — a runtime settings change.
+  ///
+  /// The specification validates the body against "the mutable subset" without
+  /// enumerating it, so the request admits a partial of any group and leaves the
+  /// daemon to refuse what it will not change at runtime.
+  type ConfigPatch {
+    api?: ApiConfigPatch
+    defaults?: ConfigDefaultsChanges
+    features?: ConfigFeaturesChanges
+    network?: NetworkConfigChanges
+    mobileConnector?: MobileConnectorConfigPatch
+    node?: NodeConfigPatch
+    p2p?: P2pConfigChanges
+    permissions?: PermissionsConfigChanges
+    providers?: Map<String, {
+      /// An explicit durable override which takes precedence over provider scans.
+      enabled: Bool
+    }>
+    /// The daemon's own settings, or on Happy Cloud settings by name, such as
+    /// `onboarding.gates.inference` and `receipts.enabled`; null returns to the default.
+    settings?: DaemonSettingsChanges | Map<String, Json>
+    theme?: ThemeConfigChanges
+    voice?: VoiceConfigPatch
+    workspace?: WorkspaceConfigChanges
+    /// Happy Cloud only; null returns to a day.
+    compute?: { idleDetachMinutes?: Int? }
+    /// Happy Cloud only; null returns to a day.
+    tasks?: { autoArchiveMinutes?: Int? }
+  }
+
+  /// What local credential discovery found during this scan.
+  enum ProviderCredentialStatus { available, missing, error }
+
+  /// Why a provider has its current effective enabled state.
+  enum ProviderEnablement { explicit, scan, default }
+
+  /// One provider's result from the completed system credential scan.
+  type ProviderScanResult {
+    credentials: ProviderCredentialStatus
+    enabled: Bool
+    enablement: ProviderEnablement
+    providerId: String
+    /// Whether this or an earlier scan found the provider configured.
+    remembered: Bool
+  }
+
+  /// `POST /v0/providers/scan`
+  type ProviderScanResponse {
+    completedAt: api.common.Timestamp
+    providers: [ProviderScanResult]
+  }
+
+  /// The strength of a provider verification request.
+  enum ProviderVerificationLevel { credentials, authentication, inference }
+
+  /// `POST /v0/providers/:providerId/verify`
+  type ProviderVerificationRequest {
+    level: ProviderVerificationLevel
+  }
+
+  /// Why a provider verification failed. Clients treat an unrecognized kind as `"unknown"`.
+  enum ProviderVerificationFailureKind {
+    credentials_missing,
+    authentication,
+    network,
+    tls,
+    timeout,
+    model_unavailable,
+    quota,
+    provider_error,
+    no_model,
+    unknown,
+  }
+
+  /// A sanitized, actionable explanation of a failed verification; never carries credentials.
+  type ProviderVerificationFailure {
+    kind: ProviderVerificationFailureKind
+    message: String @maxLength(500) @minLength(1)
+  }
+
+  /// The outcome of a completed provider verification.
+  type ProviderVerificationResponse {
+    checkedAt: api.common.Timestamp
+    /// Present only when `status` is `"failed"`; older daemons omit it.
+    failure?: ProviderVerificationFailure
+    /// The model used for inference verification; `null` for credential and auth-only checks.
+    modelId: String?
+    /// The check that actually ran after any authentication fallback.
+    performedLevel: ProviderVerificationLevel
+    providerId: String
+    requestedLevel: ProviderVerificationLevel
+    status: "passed" | "failed"
+  }
+
+  /// `GET` and `PUT /v0/config/instructions`
+  type InstructionsResponse {
+    instructions: String
+  }
+
+  /// `GET` and `PUT /v0/config/security`
+  type SecurityPolicyResponse {
+    policy: String
+  }
+
+  /// `POST /v0/drain`
+  type DrainResponse {
+    /// Always `true` once the daemon has published its sticky draining mode.
+    draining: true
+    /// The daemon's process ID, so a later stop can confirm the same process exited.
+    pid: Int
+    /// The drain the daemon recorded; the first drain decides it. Absent on older daemons.
+    drain?: DaemonDrain
+  }
+
+  /// `POST /v0/shutdown`
+  type ShutdownResponse {
+    /// The daemon's process ID, so the caller can confirm the process exited.
+    pid: Int
+    shuttingDown: Bool
+  }
+
+  /// `POST /v0/debug/inspector`
+  type InspectorStartedResponse {
+    /// The devtools websocket URL a debugger attaches to.
+    inspectorUrl: String
+  }
+
+  /// `DELETE /v0/debug/inspector`
+  type InspectorStoppedResponse {
+    /// `false` when no inspector was running.
+    stopped: Bool
+  }
+
+  /// `GET /v0/onboarding`
+  type OnboardingState {
+    /// Set explicitly when the person finished or dismissed onboarding.
+    completed: Bool
+    steps: {
+      /// The profile has a name.
+      profile: { done: Bool }
+      /// At least one project exists.
+      project: { done: Bool }
+      /// At least one provider has working credentials.
+      providers: { done: Bool, signedIn: [String] }
+    }
+  }
+
+  /// `POST /v0/onboarding/complete`
+  type OnboardingCompletedResponse {
+    completed: Bool
+  }
+
+  /// A normalized relative path, never an arbitrary host-file address.
+  type SkillRelativePath = String @minLength(1) @maxLength(4096) @pattern("^(?![A-Za-z]:)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^/\\\\\\u0000]+(?:/[^/\\\\\\u0000]+)*$")
+
+  type GlobalSkill {
+    id: api.common.Cuid2
+    path: SkillRelativePath
+    name: String @minLength(1) @maxLength(4096)
+    description: String @maxLength(1024)
+    enabled: Bool
+    status: "ready" | "invalid" | "unreadable"
+    error: String?
+    version: api.common.ResourceVersion
+    updatedAt: api.common.Timestamp
+    /// The installed plugin this skill came from; absent on older daemons, treated as `null`.
+    plugin?: api.plugins.GlobalSkillPlugin?
+  }
+
+  type SkillPageCursor = String @minLength(1) @maxLength(512)
+
+  type GlobalSkillListResponse {
+    skills: [GlobalSkill] @maxLength(100)
+    nextPageCursor: SkillPageCursor?
+    /// Journal position captured before reading, distinct from the pagination cursor.
+    cursor: api.common.EventCursor
+  }
+
+  type GlobalSkillResponse {
+    skill: GlobalSkill
+  }
+
+  type GlobalSkillDocumentResponse {
+    skill: GlobalSkill
+    content: String? @maxLength(262144)
+    instructions: String? @maxLength(262144)
+  }
+
+  type UpdateGlobalSkillRequest {
+    enabled: Bool
+    mutationId?: api.common.MutationId
+  }
+
+  type GlobalSkillFile {
+    path: SkillRelativePath
+    size: Int @min(0)
+    modifiedAt: api.common.Timestamp
+  }
+
+  type GlobalSkillFileListResponse {
+    files: [GlobalSkillFile] @maxLength(100)
+    nextPageCursor: SkillPageCursor?
+    version: api.common.ResourceVersion
+  }
+
+  /// Compact invalidation; disabled and removed records may be named here too.
+  type SkillsUpdatedPayload {
+    skillIds: [api.common.Cuid2]? @maxLength(100)
+    paths: [SkillRelativePath]? @maxLength(100)
+    mutationId?: api.common.MutationId
+  }
+
+  /// Some fields of `ConfigDefaults`: only those that change are present.
+  type ConfigDefaultsChanges {
+    effort?: api.common.Effort
+    modelId?: String
+    permissionMode?: api.common.PermissionMode
+    providerId?: String
+  }
+
+  /// Some fields of `ConfigFeatures`: only those that change are present.
+  type ConfigFeaturesChanges {
+    crossWorkspace?: Bool
+    workflows?: Bool
+    workspaces?: Bool
+  }
+
+  /// Some fields of `NetworkConfig`: only those that change are present.
+  type NetworkConfigChanges {
+    allowedDomains?: [String]
+    allowedLoopbackPorts?: [Int]
+    allowedPorts?: [Int]
+    allowLocalBinding?: Bool
+    deniedDomains?: [String]
+  }
+
+  /// Some fields of `P2pConfig`: only those that change are present.
+  type P2pConfigChanges {
+    enableDirect?: Bool
+    enableIroh?: Bool
+    enableSsh?: Bool
+    exposeApi?: Bool
+    name?: String
+    role?: String
+  }
+
+  /// Some fields of `PermissionsConfig`: only those that change are present.
+  type PermissionsConfigChanges {
+    /// Project-relative paths that mutations must not touch unattended.
+    protectedPaths?: [String]
+  }
+
+  /// Some fields of `DaemonSettings`: only those that change are present.
+  type DaemonSettingsChanges {
+    compactCompletedTurns?: Bool
+    completionChime?: Bool
+    inferenceMaxRetries?: Int
+    showReasoning?: Bool
+    showUsage?: Bool
+    toolResultRetentionDays?: Int
+  }
+
+  /// Some fields of `ThemeConfig`: only those that change are present.
+  type ThemeConfigChanges {
+    accent?: String
+    brand?: String
+    error?: String
+    primary?: String
+    secondary?: String
+    success?: String
+    warning?: String
+  }
+
+  /// Some fields of `WorkspaceConfig`: only those that change are present.
+  type WorkspaceConfigChanges {
+    keepCopiesOnArchive?: Bool
+    keepWorktreesOnArchive?: Bool
+    protectedSync?: [String]
+    setupCommands?: [String]
+    /// Files copied into every new workspace.
+    sync?: [String]
+  }
+
+  type DeleteServerRequest {
+    confirm: String
+  }
+
+  /// A feature the account may turn off, such as Memory.
+  type FeatureAvailability {
+    id: String
+    available: Bool
+  }
+}

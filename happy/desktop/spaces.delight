@@ -1,0 +1,109 @@
+use "delight/store"
+
+import "../api/apps.delight"
+import "../api/common.delight"
+import "../api/events.delight"
+import "../api/spaces.delight"
+import "shared.delight"
+
+/// Spaces: small shared apps, from their catalog to the running page.
+///
+/// Replicates `spaceCatalogStore`, `spaceViewerStore`.
+store spaces {
+  scope: server
+
+  type Dialog =
+    | { kind: "share", spaceId: String, audience: "server" | "users", userIds: [String], query: String }
+    | { kind: "fork", spaceId: String, version: Int, title: String }
+    | { kind: "publish", spaceId: String }
+    | { kind: "discard", spaceId: String }
+    | { kind: "delete", spaceId: String }
+
+  state query: String = ""
+  state filter: "all" | "joined" | "available" = "all"
+  /// Spaces being joined or left.
+  state changing: [String] = []
+  state error: store.shared.Failure?
+  action queryUpdate(value: String) changes query
+  action filterUpdate(filter: "all" | "joined" | "available") changes filter
+  action errorDismiss changes error
+
+  lazy catalog(q?: String, joined?: Bool): [api.spaces.Space] from api.spaces.listSpaces(q, joined) {
+    key: id
+    page: cursor
+    refetch: api.events.SpacesChanged
+  }
+  mutation join(spaceId: String) via api.spaces.joinSpace(spaceId, body: {}) {
+    optimistic: [catalog(..), changing]
+    invalidates: space(spaceId)
+    changes: error
+  }
+  mutation leave(spaceId: String) via api.spaces.leaveSpace(spaceId, body: {}) {
+    optimistic: [catalog(..), changing]
+    invalidates: space(spaceId)
+    changes: error
+  }
+
+  lazy space(spaceId: String): api.spaces.Space from api.spaces.getSpace(spaceId) {
+    refetch: api.events.SpacesChanged
+  }
+  /// The page of the published version, or of the draft under preview.
+  lazy page(spaceId: String, number: Int): api.spaces.SpaceVersion from api.spaces.getSpaceVersion(spaceId, number)
+  lazy file(spaceId: String, number: Int, path: String): Bytes from api.spaces.getSpaceFile(spaceId, number, path) {
+    sync: manual
+    evict: 10m
+  }
+  state dialog: Dialog?
+  state action: ("share" | "fork" | "publish" | "discard" | "delete" | "membership")?
+  action dialogUpdate(dialog?: Dialog) changes dialog
+  mutation share(spaceId: String, sharing: { kind: "server" } | { kind: "users", userIds: [String] }, version: api.common.ResourceVersion) via api.spaces.shareSpace(spaceId, body: sharing, "If-Match": version) {
+    changes: [space(spaceId), dialog, action, error]
+  }
+  mutation fork(spaceId: String, input: api.spaces.ForkSpaceRequest) via api.spaces.forkSpace(spaceId, body: input) {
+    invalidates: catalog(..)
+    changes: [dialog, action, error]
+  }
+  /// Publishes the draft that was reviewed; a newer one is refused.
+  mutation publish(spaceId: String, draftVersion: Int, version: api.common.ResourceVersion) via api.spaces.publishSpace(spaceId, body: { draftVersion: draftVersion }, "If-Match": version) {
+    changes: [space(spaceId), dialog, action, error]
+  }
+  mutation discard(spaceId: String, draftVersion: Int, version: api.common.ResourceVersion) via api.spaces.discardSpaceDraft(spaceId, body: { draftVersion: draftVersion }, "If-Match": version) {
+    changes: [space(spaceId), dialog, action, error]
+  }
+  mutation delete(spaceId: String, version: api.common.ResourceVersion) via api.spaces.deleteSpace(spaceId, body: {}, "If-Match": version) {
+    invalidates: catalog(..)
+    changes: [dialog, action, error]
+  }
+
+  // The memory a page may use; the draft's grant is its own.
+  lazy memoryAccess(spaceId: String): api.apps.MemoryGrant? from api.apps.getSpaceMemoryAccess(spaceId)
+  lazy previewMemoryAccess(spaceId: String): api.apps.MemoryGrant? from api.apps.getPreviewMemoryAccess(spaceId)
+  state memoryPromptOpen: Bool = false
+  action memoryPromptUpdate(open: Bool) changes memoryPromptOpen
+  mutation memoryAccessAllow(spaceId: String, access: "read" | "write") via api.apps.grantSpaceMemoryAccess(spaceId, body: { access: access }) {
+    optimistic: memoryAccess(spaceId)
+    changes: [memoryPromptOpen, error]
+  }
+  mutation memoryAccessRevoke(spaceId: String) via api.apps.revokeSpaceMemoryAccess(spaceId) {
+    optimistic: memoryAccess(spaceId)
+    changes: error
+  }
+  mutation previewMemoryAccessAllow(spaceId: String, access: "read" | "write") via api.apps.grantPreviewMemoryAccess(spaceId, body: { access: access }) {
+    optimistic: previewMemoryAccess(spaceId)
+    changes: [memoryPromptOpen, error]
+  }
+  mutation previewMemoryAccessRevoke(spaceId: String) via api.apps.revokePreviewMemoryAccess(spaceId) {
+    optimistic: previewMemoryAccess(spaceId)
+    changes: error
+  }
+
+  screen Spaces(q?: String, joined?: Bool) { needs: catalog(q, joined) }
+  screen Space(spaceId: String, number: Int) {
+    needs: [space(spaceId), page(spaceId, number)]
+    prefetch: memoryAccess(spaceId)
+  }
+  screen SpacePreview(spaceId: String, number: Int) {
+    needs: [space(spaceId), page(spaceId, number)]
+    prefetch: previewMemoryAccess(spaceId)
+  }
+}

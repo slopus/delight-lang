@@ -1,0 +1,226 @@
+use "delight/store"
+
+import "../api/compute.delight"
+import "../api/events.delight"
+import "../api/providers.delight"
+import "../api/server.delight"
+import "../api/usage.delight"
+import "connection.delight"
+import "shared.delight"
+
+/// Model providers: the accounts and keys agents run on, how to sign in to them, and how much
+/// of each is used.
+///
+/// Replicates `happyAgentProvidersStore`, `happyAgentProviderSignInStore`,
+/// `happyAgentCloudProvidersStore`, `happyAgentProviderUsageStore`, `happyAgentCloudUsageStore`,
+/// `happyAgentDailyUsageStore`, `happyAgentMemberActivity`, `happyAgentInferenceDiscovery`.
+store providers {
+  scope: server
+  idempotencyKey: mutationId
+
+  /// Where a new credential goes: a container that exists, or a new one.
+  type Destination =
+    | { kind: "existing", connectionId: String }
+    | { kind: "new", name: String }
+
+  type AddFlow =
+    | { kind: "apiKey", vendor: String }
+    | { kind: "chatgpt" }
+    | { kind: "claude", setupToken: Bool }
+
+  type CredentialAdd {
+    flow: AddFlow
+    /// Set when it replaces or joins a credential the person opened.
+    anchor?: { connectionId: String, credentialId?: String }
+    to: "team" | "personal"
+    label: String
+    endpoint: String
+    destination: Destination
+    phase: "idle" | "busy" | "waiting" | "done"
+    /// The sign-in under way in the browser or by a device code.
+    signIn?: { method: "browser" | "device", url: String, userCode?: String, acceptsCode: Bool }
+    error?: { title: String, message: String }
+  }
+
+  // Happy Cloud: named containers of credentials, shared with the team or the person's own.
+  eager cloudProviders: api.providers.CloudProviders from api.providers.listCloudProviders {
+    blocking: false
+    refetch: [
+      api.events.ConfigUpdated,
+      api.events.MemberUpdated,
+      api.events.MemberRemoved,
+      api.events.PluginsChanged,
+    ]
+  }
+  /// The vendors' sign-ins; read every 3 s while one is waiting.
+  lazy signIns: [api.providers.ProviderCli] from api.providers.listProviderClis {
+    refresh: 3s
+    refetch: api.events.ProviderCliUpdated
+  }
+  state add: CredentialAdd?
+  /// The container on screen, and the one thing being changed in it.
+  state detail: {
+    connectionId: String,
+    action?: { kind: "name" | "label" | "secret" | "connection" | "remove", credentialId?: String },
+    phase: "idle" | "busy",
+    error?: { title: String, message: String },
+  }?
+  /// Which models of a plugin's provider the team offers.
+  state pluginEditor: { providerId: String, modelIds: [String], saving: Bool, error?: String }?
+  state credentialsSaving: [String] = []
+  state saveError: store.shared.Failure?
+  action addOpen(flow?: AddFlow, to?: "team" | "personal", connectionId?: String) changes add
+  action addUpdate(label?: String, endpoint?: String, destination?: Destination) changes add
+  action addClose changes add
+  action detailUpdate(connectionId?: String, action?: String, credentialId?: String) changes detail
+  action pluginEditorUpdate(providerId?: String, modelIds?: [String]) changes pluginEditor
+  mutation connectionCreate(name: String, scope: "team" | "personal") via api.providers.createCloudProvider(body: { name: name, scope: scope }) {
+    invalidates: cloudProviders
+    changes: add
+  }
+  mutation connectionRename(id: String, name: String) via api.providers.renameCloudProvider(id, body: { name: name }) {
+    optimistic: cloudProviders
+    changes: detail
+  }
+  mutation credentialAdd(id: String, input: api.providers.CloudCredentialRequest) via api.providers.addCloudCredential(id, body: input) {
+    invalidates: cloudProviders
+    changes: add
+  }
+  /// Renames it, turns it on or off, or replaces its key or endpoint.
+  mutation credentialUpdate(id: String, credentialId: String, changes: api.providers.CloudCredentialChanges) via api.providers.updateCloudCredential(id, credentialId, body: changes) {
+    optimistic: [cloudProviders, credentialsSaving]
+    changes: [detail, saveError]
+  }
+  mutation credentialRemove(id: String, credentialId: String) via api.providers.deleteCloudCredential(id, credentialId) {
+    optimistic: cloudProviders
+    changes: [detail, saveError]
+  }
+  mutation credentialOrderUpdate(id: String, credentialIds: [String]) via api.providers.orderCloudCredentials(id, body: { credentialIds: credentialIds }) {
+    optimistic: cloudProviders
+    changes: saveError
+  }
+  mutation credentialMove(id: String, credentialId: String, toProviderId: String, position?: Int) via api.providers.moveCloudCredential(id, credentialId, body: { toProviderId: toProviderId, position: position }) {
+    optimistic: cloudProviders
+    changes: saveError
+  }
+  mutation pluginModelsSave(id: String, modelIds: [String]) via api.providers.setPluginProviderModels(id, body: { modelIds: modelIds }) {
+    changes: [cloudProviders, pluginEditor]
+  }
+  mutation signInStart(id: String, input: api.providers.StartProviderCliSignInRequest) via api.providers.startProviderCliSignIn(id, body: input) {
+    changes: [signIns, add]
+  }
+  mutation signInCodeSubmit(id: String, code: String) via api.providers.submitProviderCliCode(id, body: { code: code }) {
+    changes: [signIns, add]
+  }
+  mutation signInCallbackSubmit(id: String, url: String) via api.providers.submitProviderCliCallback(id, body: { url: url }) {
+    changes: [signIns, add]
+  }
+  mutation signInCancel(id: String) via api.providers.cancelProviderCliOperation(id, body: {}) {
+    changes: [signIns, add]
+  }
+
+  // A local daemon: its providers are in its configuration.
+  mutation providerEnabledUpdate(patch: api.server.ConfigPatch) via api.server.patchConfig(body: patch) {
+    optimistic: store.connection.config
+    changes: saveError
+  }
+  lazy keys(providerId: String): [api.providers.ProviderCredentialView] from api.providers.listProviderCredentials(providerId) {
+    refresh: 4s
+  }
+  mutation keyAdd(providerId: String, input: api.providers.ProviderCredentialRequest) via api.providers.addProviderCredential(providerId, body: input) {
+    invalidates: keys(providerId)
+  }
+  mutation keyUpdate(providerId: String, credentialId: String, input: api.providers.ProviderCredentialRequest) via api.providers.updateProviderCredential(providerId, credentialId, body: input) {
+    optimistic: keys(providerId)
+  }
+  mutation keyRemove(providerId: String, credentialId: String) via api.providers.deleteProviderCredentialById(providerId, credentialId) {
+    optimistic: keys(providerId)
+  }
+  /// A provider the person defined: any endpoint that speaks a known protocol.
+  lazy customProvider(providerId: String): api.providers.OwnProvider from api.providers.getOwnProvider(providerId)
+  state customEditor: {
+    providerId?: String,
+    saving: Bool,
+    removing: Bool,
+    prefill?: { baseUrl: String },
+    models?: { status: "loading" | "loaded" | "failed", ids?: [String], message?: String },
+    error?: store.shared.Failure,
+  }?
+  /// Whether each custom provider answered a test, checked after it is saved.
+  state customChecks: Map<String, "checking" | "passed" | "failed"> = {}
+  action customEditorUpdate(open: Bool, providerId?: String, baseUrl?: String) changes customEditor
+  mutation customSave(providerId: String, input: api.providers.OwnProviderRequest) via api.providers.putOwnProvider(providerId, body: input) {
+    invalidates: customProvider(providerId)
+    changes: [customEditor, customChecks]
+  }
+  mutation customRemove(providerId: String) via api.providers.deleteProviderAccount(providerId, body: {}) {
+    changes: customEditor
+  }
+  mutation customModelsLoad(input: api.providers.EndpointModelsRequest) via api.providers.listEndpointModels(body: input) {
+    changes: customEditor
+  }
+  lazy accountSignIn(providerId: String): api.providers.ProviderSignInResponse from api.providers.getProviderSignIn(providerId) {
+    live: api.events.ProviderSignInUpdated
+    refetch: api.events.ConfigUpdated
+  }
+  state accountSignInDialog: String?
+  state tokenEditor: { providerId: String, saving: Bool, error?: store.shared.Failure }?
+  action accountSignInDialogUpdate(providerId?: String) changes accountSignInDialog
+  action tokenEditorUpdate(providerId?: String) changes tokenEditor
+  mutation accountSignInStart(providerId: String, method?: String) via api.providers.startProviderSignIn(providerId, body: { method: method }) {
+    changes: accountSignIn(providerId)
+  }
+  mutation accountSignInCodeSubmit(providerId: String, code: String) via api.providers.submitProviderSignInCode(providerId, body: { code: code }) {
+    changes: accountSignIn(providerId)
+  }
+  mutation accountSignInCancel(providerId: String) via api.providers.cancelProviderSignIn(providerId, body: {}) {
+    changes: accountSignIn(providerId)
+  }
+  mutation tokenSave(providerId: String, token: String) via api.providers.saveProviderToken(providerId, body: { token: token }) {
+    changes: [accountSignIn(providerId), tokenEditor]
+  }
+
+  // Usage.
+  lazy usage: api.usage.DaemonUsageResponse from api.usage.getUsage {
+    refetch: api.events.ProviderUsageUpdated
+  }
+  mutation usageRefresh(input: api.usage.ProviderUsageRefreshRequest) via api.usage.refreshProviderUsage(body: input) {
+    invalidates: usage
+  }
+  /// How much of one Happy Cloud account's limits is used.
+  lazy accountUsage(id: String): api.providers.AccountUsage from api.providers.getAccountUsage(id) {
+    refresh: 1m
+  }
+  mutation accountUsageRefresh(id: String, force?: Bool) via api.providers.refreshAccountUsage(id, body: { force: force }) {
+    changes: accountUsage(id)
+  }
+  lazy dailyUsage(days?: Int, tz?: String): api.usage.DailyUsageResponse from api.usage.getDailyUsage(days, tz) {
+    refresh: 1m
+  }
+  /// The team's activity, or only the person's own when they may see no more.
+  lazy memberActivity(days?: Int, tz?: String): [api.usage.MemberActivity] from api.usage.listMemberActivity(days, tz) {
+    refresh: 10s
+  }
+
+  // Sign-ins found on a computer, offered for import.
+  lazy discovery(computerId: String): api.compute.InferenceDiscovery from api.compute.getInferenceDiscovery(computerId) {
+    refresh: 5s
+    refetch: api.events.ComputersInferenceDiscoveryUpdated
+  }
+  state discoveryPicks: Map<String, { selected: Bool, scope: "team" | "personal" }> = {}
+  /// Set when the person chose to add accounts by hand.
+  state discoveryManual: Bool = false
+  action discoveryPickUpdate(itemId: String, selected?: Bool, scope?: "team" | "personal") changes discoveryPicks
+  action discoveryManualUpdate(value: Bool) changes discoveryManual
+  /// Searches the computer, or imports what was picked.
+  mutation discoveryStart(computerId: String, input: api.compute.InferenceDiscoveryRequest, onboarding?: Bool) via api.compute.discoverInference(computerId, onboarding, body: input) {
+    changes: discovery(computerId)
+  }
+
+  screen ProviderSettings { needs: [signIns, usage] }
+  screen ProviderDetail(providerId: String) { needs: [keys(providerId), accountSignIn(providerId)] }
+  screen CustomProvider(providerId: String) { needs: customProvider(providerId) }
+  screen CloudProviderDetail(id: String) { needs: accountUsage(id) }
+  screen UsageSettings(days?: Int, tz?: String) { needs: [usage, dailyUsage(days, tz), memberActivity(days, tz)] }
+  screen InferenceDiscovery(computerId: String) { needs: discovery(computerId) }
+}

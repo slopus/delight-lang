@@ -1,0 +1,104 @@
+use "delight/store"
+
+import "../api/activities.delight"
+import "../api/events.delight"
+import "../api/previews.delight"
+import "../api/widgets.delight"
+import "shared.delight"
+
+/// What agents show of their work as it happens: activities, widgets and previews of their
+/// computers.
+///
+/// Replicates `activityLiveStore`, `activityAgentStore`, `activityReferencesStore`,
+/// `widgetsStore`, `previewAgentStore`, `previewReadStore`, `previewScreenStore`.
+store activities {
+  scope: server
+  idempotencyKey: mutationId
+
+  type ScreenViewer {
+    phase: "joining" | "connecting" | "live" | "reconnecting" | "closed" | "failed"
+    error: store.shared.Failure?
+    /// Whether the person may use the mouse and keyboard, and turned that on.
+    controlAllowed: Bool
+    controlEnabled: Bool
+    audioMuted: Bool
+    statsShown: Bool
+    pointerCaptured: Bool
+    pointerLocked: Bool
+  }
+
+  /// `main` holds the person's own agents, `team` everyone's.
+  lazy ongoing(view: "main" | "team"): [api.activities.Activity] from api.activities.listActivities(view, state: "ongoing") {
+    key: id
+    live: [
+      api.events.ActivityCreated,
+      api.events.ActivityUpdated,
+      api.events.ActivityCompleted,
+      api.events.ActivityRemoved,
+    ]
+  }
+  lazy history(view: "main" | "team"): [api.activities.Activity] from api.activities.listActivities(view, state: "completed") {
+    key: id
+    page: cursor
+    live: [api.events.ActivityCompleted, api.events.ActivityRemoved]
+  }
+  /// One conversation's activities and its subtasks'.
+  lazy agentActivities(agentId: String): [api.activities.Activity] from api.activities.listAgentActivities(agentId, tree: true) {
+    key: id
+    page: cursor
+    live: [
+      api.events.ActivityCreated,
+      api.events.ActivityUpdated,
+      api.events.ActivityCompleted,
+      api.events.ActivityRemoved,
+    ]
+  }
+  /// An activity a message links.
+  lazy activity(id: String): api.activities.ViewedActivity from api.activities.getActivity(id) {
+    live: [api.events.ActivityUpdated, api.events.ActivityCompleted, api.events.ActivityRemoved]
+  }
+
+  lazy widget(id: String): api.widgets.Widget from api.widgets.getWidget(id) {
+    live: api.events.WidgetUpdated
+  }
+  lazy widgets: [api.widgets.Widget] from api.widgets.listWidgets {
+    key: id
+    live: api.events.WidgetUpdated
+  }
+  state widgetsDeleting: [String] = []
+  state widgetDeleteConfirm: String?
+  state widgetFailure: store.shared.Failure?
+  action widgetDeleteConfirmUpdate(id?: String) changes widgetDeleteConfirm
+  action widgetFailureDismiss changes widgetFailure
+  mutation widgetDelete(id: String) via api.widgets.deleteWidget(id, body: {}) {
+    optimistic: [widgets, widgetsDeleting]
+    changes: [widgetDeleteConfirm, widgetFailure]
+  }
+
+  /// Ports and screens an agent shows now.
+  lazy agentPreviews(agentId: String): [api.previews.Preview] from api.previews.listAgentPreviews(agentId, state: "open") {
+    key: id
+    live: api.events.PreviewsPreviewUpdated
+  }
+  lazy preview(id: String): api.previews.Preview from api.previews.getPreview(id) {
+    live: api.events.PreviewsPreviewUpdated
+  }
+  state screenViewers: Map<String, ScreenViewer> = {}
+  mutation screenJoin(id: String) via api.previews.startViewer(id, body: {}) {
+    changes: screenViewers
+  }
+  mutation screenRenew(id: String, viewerId: String) via api.previews.renewViewer(id, viewerId, body: {}) {
+    changes: screenViewers
+  }
+  action screenUpdate(id: String, controlEnabled?: Bool, audioMuted?: Bool, statsShown?: Bool, pointerLocked?: Bool) changes screenViewers
+
+  screen Activities(view: "main" | "team") {
+    needs: ongoing(view)
+    prefetch: history(view)
+  }
+  screen AgentActivity(agentId: String) { needs: [agentActivities(agentId), agentPreviews(agentId)] }
+  screen ActivityLink(id: String) { needs: activity(id) }
+  screen WidgetLink(id: String) { needs: widget(id) }
+  screen Widgets { needs: widgets }
+  screen Preview(id: String) { needs: preview(id) }
+}

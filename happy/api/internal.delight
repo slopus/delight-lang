@@ -1,0 +1,78 @@
+// What the cluster's own processes ask each other, on a listener that is not reachable from
+// outside.
+
+use "delight/api"
+
+import "common.delight"
+import "compute.delight"
+import "network.delight"
+import "surfaces.delight"
+
+api internal {
+  title: "Between API processes"
+  auth: internal
+  serves: [internal]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// The owner's end of a relayed connection: the serving pod's WebSocket, signed for it.
+  endpoint internal: GET "/internal/tunnels/{session}/{connection}" {
+    path session: String
+    path connection: String
+    returns Bytes
+  }
+
+  /// Makes the join token an agent's `add_computer` or `add_tunnel` call, or a sandbox being
+  /// provisioned, asked for. The bearer token is a short-lived JWT naming that call or sandbox.
+  endpoint mintJoinToken: POST "/internal/computers/join-tokens" {
+    returns 201 MintedJoinToken
+  }
+
+  /// A computer's monitor, for another API process that does not hold its connection.
+  endpoint relayComputerMonitor: GET "/internal/computers/{node}/monitor" {
+    path node: String
+    returns { sample: api.surfaces.SystemMonitorSnapshot? }
+    auth: signature
+  }
+
+  /// A file of a computer, relayed for a member another process let read it. Signed with
+  /// `x-hc-download-owner`, `x-hc-download-expiry` and `x-hc-download-signature`.
+  endpoint relayComputerDownload: POST "/internal/computers/{node}/download" {
+    path node: String
+    header "x-hc-download-owner": String
+    header "x-hc-download-expiry": Int
+    header "x-hc-download-signature": String
+    /// What to read, as the relaying process checked it.
+    body Json
+    returns Bytes
+    auth: signature
+  }
+
+  /// One connection through a Happy tunnel this process serves, as a WebSocket.
+  endpoint relayTunnelConnection: GET "/internal/happy-tunnels/{tunnel}/open" {
+    path tunnel: String
+    header "x-hc-happy-tunnel-owner": String
+    header "x-hc-happy-tunnel-host": String
+    header "x-hc-happy-tunnel-port": Int
+    header "x-hc-happy-tunnel-expiry": Int
+    header "x-hc-happy-tunnel-signature": String
+    returns 101 api.network.TunnelSocket
+    auth: signature
+  }
+
+  /// Prometheus metrics of one process.
+  endpoint getMetrics: GET "/metrics" {
+    returns Bytes
+    auth: none
+  }
+
+  type MintedJoinToken =
+    | api.compute.ComputerJoinToken
+    | { command: String, expiresAt: Int }
+    | { token: String, joinUrl: String, expiresAt: Int }
+}

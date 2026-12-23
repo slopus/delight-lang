@@ -1,0 +1,204 @@
+use "delight/store"
+
+import "../api/clusterSecrets.delight"
+import "../api/common.delight"
+import "../api/compute.delight"
+import "../api/events.delight"
+import "../api/repositories.delight"
+import "../api/sandboxes.delight"
+import "../api/tunnels.delight"
+import "shared.delight"
+
+/// The computers, sandboxes, tunnels and repositories agents work with.
+///
+/// Replicates `happyAgentComputeStore`, `happyAgentSandboxesStore`, `happyAgentTunnelsStore`,
+/// `happyAgentRepositoriesStore`, `happyAgentThisComputer`.
+store infrastructure {
+  scope: server
+  idempotencyKey: mutationId
+
+  type MachineDraft {
+    access: "shared" | "private"
+    limited: Bool
+    /// As typed, so a wrong number stays visible.
+    concurrency: String
+    name: String
+    description: String
+  }
+
+  /// This computer as one of the person's own, as the app's own runner says. The runner holds the
+  /// sign-in and gets each connect token itself.
+  state thisComputer: {
+    state: "none" | "starting" | "joining" | "connecting" | "connected" | "revoked" | "failed",
+    computerId?: String,
+    /// The account on this computer that agents' commands run as.
+    user?: String,
+    /// Setup was asked for and has not finished.
+    pending: Bool,
+    error?: String,
+  } = { state: "none", pending: false }
+  /// Sets this computer up, or again after the server removed it.
+  action thisComputerConnect changes thisComputer
+
+  // Computers.
+  lazy computers: [api.compute.NodeView] from api.compute.listComputers {
+    refresh: 4s
+    refetch: [api.events.RunnersUpdated, api.events.ComputeNodesUpdated]
+  }
+  /// Agents that asked to use a computer of the person's.
+  eager approvals: [api.compute.PendingComputerApproval] from api.compute.listComputerApprovals {
+    blocking: false
+    refetch: api.events.ComputeApprovalsUpdated
+  }
+  state approvalAnswers: Map<String, "approve" | "deny"> = {}
+  state agentRemovals: [String] = []
+  /// Adding a computer: choose how it is shared, then run the command shown.
+  state machineAdd: {
+    step: "choosing" | "creating" | "failed" | "shown",
+    draft: MachineDraft,
+    install?: api.compute.ComputerJoinToken,
+    error?: store.shared.Failure,
+  }?
+  state machineDetail: { machineId: String, step: "editing" | "saving" | "failed", draft: MachineDraft, error?: store.shared.Failure }?
+  state machineDeletion: { machineId: String, name: String, step: "confirming" | "deleting" | "failed", error?: store.shared.Failure }?
+  state computeNotice: String?
+  state computeError: store.shared.Failure?
+  action machineAddUpdate(open: Bool, draft?: MachineDraft) changes machineAdd
+  action machineDetailUpdate(machineId?: String, draft?: MachineDraft) changes machineDetail
+  action machineDeletionUpdate(machineId?: String) changes machineDeletion
+  mutation machineCreate(input: api.compute.CreateComputerJoinTokenRequest) via api.compute.createComputerJoinToken(body: input) {
+    changes: machineAdd
+  }
+  mutation machineSave(computerId: String, input: api.compute.UpdateComputerRequest) via api.compute.updateComputer(computerId, body: input) {
+    invalidates: computers
+    changes: machineDetail
+  }
+  mutation machineDelete(computerId: String) via api.compute.deleteComputer(computerId) {
+    invalidates: computers
+    changes: machineDeletion
+  }
+  mutation machineAgentRemove(computerId: String, agentId: String) via api.compute.releaseComputerAgent(computerId, agentId) {
+    optimistic: [computers, agentRemovals]
+    changes: [computeNotice, computeError]
+  }
+  mutation approvalAnswer(computerId: String, agentId: String, approve: Bool) via api.compute.decideComputerApproval(computerId, agentId, body: { approve: approve }) {
+    optimistic: [approvals, approvalAnswers]
+    changes: computeError
+  }
+
+  // Sandboxes: computers rented by the minute.
+  lazy sandboxes: { sandboxes: [api.sandboxes.Sandbox], idleMinutes: Int, available: Bool } from api.sandboxes.listSandboxes {
+    refetch: [api.events.SandboxUpdated, api.events.PluginsChanged]
+  }
+  lazy sandboxTiers: [api.sandboxes.SandboxTier] from api.sandboxes.listSandboxTiers {
+    key: id
+    refetch: api.events.PluginsChanged
+  }
+  /// The action under way on each.
+  state sandboxPending: Map<String, "suspend" | "resume" | "stop"> = {}
+  state sandboxFailure: { sandboxId: String, name: String, action: "suspend" | "resume" | "stop", error: store.shared.Failure }?
+  /// Stopping deletes its files, so it asks first.
+  state sandboxStop: { sandboxId: String, name: String, step: "confirming" | "stopping" | "failed", error?: store.shared.Failure }?
+  action sandboxStopUpdate(sandboxId?: String) changes sandboxStop
+  action sandboxFailureDismiss changes sandboxFailure
+  mutation sandboxChange(sandboxId: String, action: "suspend" | "resume" | "stop") via api.sandboxes.changeSandbox(sandboxId, action, body: {}) {
+    optimistic: sandboxPending
+    changes: [sandboxes, sandboxFailure, sandboxStop]
+  }
+  mutation sandboxIdleUpdate(idleMinutes: Int) via api.sandboxes.updateSandboxSettings(body: { idleMinutes: idleMinutes }) {
+    optimistic: sandboxes
+  }
+
+  // Happy tunnels. A route through one is an endpoint secret.
+  lazy tunnels: { tunnels: [api.tunnels.Tunnel], access: "manage" | "view" } from api.tunnels.listTunnels {
+    refetch: [api.events.TunnelsChanged, api.events.ClusterSecretsChanged]
+  }
+  state tunnelAdd: { step: "naming" | "creating" | "failed" | "shown", name: String, join?: api.tunnels.TunnelJoinToken, error?: store.shared.Failure }?
+  state tunnelEdit: { kind: "rename" | "remove", tunnelId: String, name: String, step: "editing" | "saving" | "failed", error?: store.shared.Failure }?
+  /// A route being added. Its credential leaves with the request and is held nowhere else.
+  state routeAdd: {
+    tunnelId: String,
+    step: "editing" | "creating" | "failed",
+    name: String,
+    host: String,
+    upstream: String,
+    credential: Bool,
+    headerName: String,
+    headerPrefix: String,
+    owner: "me" | "team",
+    error?: store.shared.Failure,
+  }?
+  state routeRemoval: { tunnelId: String, secretId: String, name: String, step: "confirming" | "removing" | "failed", error?: store.shared.Failure }?
+  action tunnelAddUpdate(open: Bool, name?: String) changes tunnelAdd
+  action tunnelEditUpdate(kind?: "rename" | "remove", tunnelId?: String, name?: String) changes tunnelEdit
+  action routeAddUpdate(tunnelId?: String, name?: String, host?: String, upstream?: String, credential?: Bool, headerName?: String, headerPrefix?: String, owner?: "me" | "team") changes routeAdd
+  action routeRemovalUpdate(tunnelId?: String, secretId?: String) changes routeRemoval
+  mutation tunnelCreate(name?: String) via api.tunnels.createTunnelJoinToken(body: { name: name }) {
+    changes: tunnelAdd
+  }
+  mutation tunnelRename(tunnelId: String, name: String) via api.tunnels.renameTunnel(tunnelId, body: { name: name }) {
+    optimistic: tunnels
+    changes: tunnelEdit
+  }
+  mutation tunnelRemove(tunnelId: String) via api.tunnels.deleteTunnel(tunnelId) {
+    invalidates: tunnels
+    changes: tunnelEdit
+  }
+  mutation routeCreate(input: api.clusterSecrets.CreateClusterSecretRequest) via api.clusterSecrets.createClusterSecret(body: input) {
+    invalidates: tunnels
+    changes: routeAdd
+  }
+  mutation routeRemove(secretId: String, version: api.common.ResourceVersion) via api.clusterSecrets.deleteClusterSecret(secretId, body: {}, "If-Match": version) {
+    invalidates: tunnels
+    changes: routeRemoval
+  }
+
+  // Repositories.
+  lazy repositories: [api.repositories.Repository] from api.repositories.listRepositories {
+    key: id
+    refresh: 4s
+    refetch: [api.events.RepositoryCreated, api.events.RepositoryUpdated, api.events.RepositoryDeleted]
+  }
+  lazy branches(repositoryId: String): { branches: [{ name: String, commit: String }], defaultBranch: String?, truncated: Bool } from api.repositories.listBranches(repositoryId)
+  /// Credentials that could open this URL.
+  lazy pinnableCredentials(url: String): [{ credentialId: String, secret: api.clusterSecrets.ClusterSecret }] from api.repositories.listPinnableCredentials(url)
+  state repositoryAdd: {
+    url: String,
+    name: String,
+    credentialId: String?,
+    checking: Bool,
+    check?: api.repositories.RepositoryCheck,
+    submitting: Bool,
+    error?: store.shared.Failure,
+  }?
+  state repositoryOpen: { repositoryId: String, checking: Bool, saving: Bool, error?: store.shared.Failure }?
+  action repositoryAddUpdate(open: Bool, url?: String, name?: String, credentialId?: String?) changes repositoryAdd
+  action repositoryOpenUpdate(repositoryId?: String) changes repositoryOpen
+  mutation repositoryUrlCheck(url: String, credentialId?: String) via api.repositories.checkRepositoryUrl(body: { url: url, credentialId: credentialId }) {
+    changes: repositoryAdd
+  }
+  mutation repositoryCreate(input: api.repositories.CreateRepositoryRequest) via api.repositories.createRepository(body: input) {
+    invalidates: repositories
+    changes: repositoryAdd
+  }
+  mutation repositoryUpdate(repositoryId: String, input: api.repositories.UpdateRepositoryRequest) via api.repositories.updateRepository(repositoryId, body: input) {
+    optimistic: repositories
+    changes: repositoryOpen
+  }
+  mutation repositoryCheck(repositoryId: String) via api.repositories.checkRepository(repositoryId) {
+    changes: [repositories, repositoryOpen]
+  }
+  mutation repositoryDelete(repositoryId: String) via api.repositories.deleteRepository(repositoryId) {
+    invalidates: repositories
+    changes: repositoryOpen
+  }
+
+  screen Computers { needs: computers }
+  screen Sandboxes { needs: [sandboxes, sandboxTiers] }
+  screen Tunnels { needs: tunnels }
+  screen Repositories { needs: repositories }
+  screen Repository(repositoryId: String, url: String) {
+    needs: branches(repositoryId)
+    prefetch: pinnableCredentials(url)
+  }
+}

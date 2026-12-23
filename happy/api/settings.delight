@@ -1,0 +1,171 @@
+// The person's own app settings and environment variables.
+
+use "delight/api"
+
+import "common.delight"
+
+api settings {
+  title: "Settings"
+  auth: bearer
+  serves: [local, cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// The caller's own settings, clears included, and the cursor to
+  /// follow `user_settings.updated` from. Older daemons answer `404`.
+  endpoint getUserSettings: GET "/v0/user-settings" {
+    returns UserSettingsResponse
+  }
+
+  /// One setting; a key holding nothing is unset, never `404`.
+  endpoint getUserSetting: GET "/v0/user-settings/{key}" {
+    path key: String
+    returns UserSettingResponse
+  }
+
+  /// Sets a value, or clears it with `value: null`. Last-write-wins
+  /// by `updatedAt`: the response is the authoritative entry, unchanged when the write was stale.
+  endpoint saveUserSetting: PUT "/v0/user-settings/{key}" {
+    path key: String
+    body SaveUserSettingRequest
+    returns UserSettingResponse
+  }
+
+  /// Report this device's time zone, languages, clock, week, and calendar.
+  /// Fields left out keep their stored value. Older daemons answer `404`.
+  endpoint reportEnvironment: PUT "/v0/environment" {
+    body ReportEnvironmentRequest
+    returns ReportEnvironmentResponse
+  }
+
+  /// An opaque ID a client generates once for its device and keeps, such as a UUID.
+  type UserDeviceId = String @pattern("^[A-Za-z0-9._:-]{1,64}$")
+
+  enum UserDeviceKind { phone, tablet, desktop, web }
+
+  type EnvironmentName = String @minLength(1) @maxLength(64) @pattern("^[^\\u0000-\\u001f\\u007f-\\u009f]+$")
+
+  enum UserHourCycle { h11, h12, h23, h24 }
+
+  enum UserCalendar {
+    buddhist,
+    chinese,
+    coptic,
+    dangi,
+    ethioaa,
+    ethiopic,
+    gregory,
+    hebrew,
+    indian,
+    islamic,
+    islamic_civil = "islamic-civil",
+    islamic_rgsa = "islamic-rgsa",
+    islamic_tbla = "islamic-tbla",
+    islamic_umalqura = "islamic-umalqura",
+    iso8601,
+    japanese,
+    persian,
+    roc,
+  }
+
+  /// `PUT /v0/environment` — one device's report. A field left out keeps its stored value; nothing
+  /// can be cleared. `utcOffsetMinutes` is advisory and never stored.
+  type ReportEnvironmentRequest {
+    mutationId?: api.common.MutationId
+    deviceId: UserDeviceId
+    deviceKind?: UserDeviceKind
+    /// An IANA time zone, stored in its canonical spelling.
+    timeZone?: EnvironmentName
+    /// The formatting locale, a BCP 47 tag.
+    locale?: EnvironmentName
+    /// Preferred languages, most preferred first, as BCP 47 tags.
+    languages?: [EnvironmentName] @minLength(1) @maxLength(16)
+    hourCycle?: UserHourCycle
+    /// 1 for Monday through 7 for Sunday.
+    firstDayOfWeek?: Int @min(1) @max(7)
+    calendar?: UserCalendar
+    utcOffsetMinutes?: Int @min(-720) @max(840)
+  }
+
+  /// One device's stored environment; a field the device never reported is omitted.
+  type UserDeviceEnvironment {
+    deviceId: UserDeviceId
+    deviceKind?: UserDeviceKind
+    /// An IANA time zone, stored in its canonical spelling.
+    timeZone?: EnvironmentName
+    /// The formatting locale, a BCP 47 tag.
+    locale?: EnvironmentName
+    /// Preferred languages, most preferred first, as BCP 47 tags.
+    languages?: [EnvironmentName] @minLength(1) @maxLength(16)
+    hourCycle?: UserHourCycle
+    /// 1 for Monday through 7 for Sunday.
+    firstDayOfWeek?: Int @min(1) @max(7)
+    calendar?: UserCalendar
+    /// When this device's environment or kind last changed.
+    updatedAt: Int @min(0)
+    /// When this device last reported, whether or not anything changed.
+    reportedAt: Int @min(0)
+  }
+
+  /// `PUT /v0/environment` — the device's environment as now stored.
+  type ReportEnvironmentResponse {
+    environment: UserDeviceEnvironment
+  }
+
+  /// Letters, digits, `.`, `_`, and `-`, starting with a letter or digit; never percent-encoded.
+  type UserSettingKey = String @maxLength(128) @minLength(1) @pattern("^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+  /// Any JSON value; `null` means the key holds no value.
+  type UserSettingValue = (String | Int | Bool | [UserSettingValue] | Map<String, UserSettingValue>)?
+
+  /// Epoch milliseconds a write may carry for last-write-wins.
+  type UserSettingTimestamp = Int @min(0)
+
+  /// A key the daemon holds an entry for: a value, or a retained clear with `value: null`.
+  type StoredUserSetting {
+    key: UserSettingKey
+    value: UserSettingValue
+    /// The last applied change's time, which last-write-wins compares.
+    updatedAt: UserSettingTimestamp
+    /// Minted when that change applied; greater than every earlier version of this person's.
+    version: api.common.ResourceVersion
+  }
+
+  /// A key the daemon holds nothing for: never written, or its clear was forgotten.
+  type UnsetUserSetting {
+    key: UserSettingKey
+    value: null
+    updatedAt: null
+    version: null
+  }
+
+  /// The setting object.
+  type UserSetting = StoredUserSetting | UnsetUserSetting
+
+  /// `GET /v0/user-settings` — every held key in ascending key order, clears included.
+  type UserSettingsResponse {
+    /// Captured before the settings were read; follow events after it.
+    cursor: api.common.EventCursor
+    settings: [StoredUserSetting]
+  }
+
+  /// `GET` and `PUT /v0/user-settings/:key` — the authoritative entry.
+  type UserSettingResponse {
+    setting: UserSetting
+  }
+
+  /// `PUT /v0/user-settings/:key`
+  type SaveUserSettingRequest {
+    mutationId?: api.common.MutationId
+    /// The JSON value to store, or `null` to clear the key.
+    value: UserSettingValue
+    /// When the person made this change. A write older than the stored entry is ignored; a time
+    /// ahead of the daemon's clock counts as its current time. Omitted, the write always applies.
+    updatedAt?: UserSettingTimestamp
+  }
+}

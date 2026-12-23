@@ -1,0 +1,76 @@
+use "delight/store"
+
+import "../api/bootstrap.delight"
+import "../api/common.delight"
+import "../api/events.delight"
+import "../api/server.delight"
+import "../api/settings.delight"
+
+/// One connected server: its event stream, health, configuration and what it offers. Every other
+/// `scope: server` store exists once per connection and follows this stream: an event is a hint
+/// to read again, and after a gap everything on screen is read again.
+///
+/// Replicates `happyAgentNodeStore`, `featureAvailabilityStore`, `surfaceSupportStore`,
+/// `happyAgentDeviceBridgeSupportStore`, `happyAgentDebugLogStore`.
+store connection {
+  scope: server
+
+  type Status = "connecting" | "online" | "reconnecting" | "offline" | "unauthorized"
+
+  /// One line of the connection's debug log.
+  type LogEntry {
+    id: Int
+    level: "info" | "warning" | "error"
+    source: "catalog" | "connection" | "health" | "mutation" | "sse" | "sync"
+    message: String
+    occurredAt: Timestamp
+  }
+
+  state status: Status = "connecting"
+  /// The last event applied. A reconnect resumes after it.
+  state cursor: api.common.EventCursor?
+  state debugLog: [LogEntry] = []
+  /// Entries dropped from the front of the bounded log.
+  state debugLogDiscarded: Int = 0
+
+  /// Everything the first screen needs in one answer, with the cursor the stream starts at.
+  eager bootstrap: api.bootstrap.DesktopBootstrapResponse from api.bootstrap.getDesktopBootstrap
+  /// The one stream of changes. It reconnects after 250 ms, backing off to 5 s.
+  eager events: api.events.EventStreamFrame from api.events.streamEvents(after: cursor) {
+    blocking: false
+  }
+  /// Also says which features this server is new enough for.
+  eager health: api.server.HealthResponse from api.server.getHealth {
+    blocking: false
+  }
+  /// Models, defaults, providers, voice and server settings.
+  eager config: api.server.ConfigResponse from api.server.getConfig {
+    refetch: api.events.ConfigUpdated
+  }
+  /// Optional parts of the product: pipelines and memory.
+  eager features: [api.server.FeatureAvailability] from api.server.listFeatures {
+    blocking: false
+    refresh: foreground
+    refetch: api.events.FeaturesUpdated
+  }
+
+  /// The server's name and picture.
+  derived node: { name: String, avatar?: api.server.NodeAvatar?, workspacesUnavailable: Bool } from config
+  /// Whether the server has system monitors, Surface chats, vaults and device bridges.
+  derived support: {
+    systemMonitors: Bool
+    hostSystemMonitor: Bool
+    chats: Bool
+    vaults: Bool
+    deviceBridges: Bool
+  }? from health
+  /// Events missed while disconnected, page by page; too large a gap reads everything again.
+  lazy missedEvents(after: api.common.EventCursor): api.events.EventPageResponse from api.events.getEvents(after) {
+    sync: manual
+    page: cursor
+  }
+
+  /// Tells the server this device's locale, time zone and calendar, at start and when they change.
+  mutation environmentReport(input: api.settings.ReportEnvironmentRequest) via api.settings.reportEnvironment(body: input)
+  action logAppend(level: String, source: String, message: String) changes [debugLog, debugLogDiscarded]
+}

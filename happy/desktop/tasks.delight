@@ -1,0 +1,329 @@
+use "delight/store"
+
+import "../api/agents.delight"
+import "../api/artifacts.delight"
+import "../api/bots.delight"
+import "../api/common.delight"
+import "../api/events.delight"
+import "../api/messaging.delight"
+import "../api/projects.delight"
+import "../api/repositories.delight"
+import "../api/spaces.delight"
+import "../api/tasks.delight"
+import "../api/workspaces.delight"
+import "preferences.delight"
+import "settings.delight"
+import "shared.delight"
+
+/// What the sidebar and every conversation list is made of: projects with their workspaces, bots
+/// and tasks, each with the agents in it. Changes show at once; one the server refuses is undone
+/// and its failure kept with the item until dismissed.
+///
+/// Replicates `happyAgentSessionListStore`, `happyAgentAgentTitlesStore`, `happyAgentAgentIdentities`,
+/// `happyAgentTaskCheckoutsStore`, `happyAgentTaskRepositoriesStore`,
+/// `happyAgentCheckoutsStore`, `happyAgentEntityAvatarsStore`, `happyAgentPictureCropStore`,
+/// `happyAgentPicturePickStore`.
+store tasks {
+  scope: server
+  idempotencyKey: mutationId
+
+  type Failure {
+    action: String
+    error: store.shared.Failure
+  }
+
+  /// What a person can put a picture on.
+  type PictureTarget =
+    | { kind: "task", taskId: String, name: String }
+    | { kind: "bot", botId: String }
+    | { kind: "space", spaceId: String, name: String }
+    | { kind: "channel", channelId: String, name: String }
+    | { kind: "artifact", artifactId: String, name: String }
+    | { kind: "team" }
+
+  /// One tab of a task's window beyond its chat, and the panes they sit in. Kept on this device.
+  type Pane {
+    tabs: [{ id: String, kind: String, target?: Json }]
+    active: String
+  }
+  type Layout =
+    | { kind: "single", main: Pane }
+    | { kind: "split", main: Pane, side: Pane, size: store.shared.PaneSize?, sideCollapsed: Bool }
+
+  // Lists.
+  eager projects: [api.projects.Project] from api.projects.listProjects {
+    key: id
+    live: [api.events.ProjectCreated, api.events.ProjectUpdated, api.events.ProjectRemoved]
+  }
+  /// Worktrees of projects, and the workspaces of tasks and bots.
+  eager workspaces: [api.workspaces.Workspace] from api.workspaces.listWorkspaces {
+    key: id
+    live: [api.events.WorkspaceCreated, api.events.WorkspaceUpdated, api.events.WorkspaceRemoved]
+  }
+  eager bots: [api.bots.Bot] from api.bots.listBots {
+    key: id
+    live: [api.events.BotCreated, api.events.BotUpdated, api.events.BotRemoved]
+    refetch: api.events.BotAccessChanged
+  }
+  /// The tasks the person joined, with their place and unread mark in each.
+  eager tasks: api.tasks.TaskListResponse from api.tasks.listTasks(scope: "joined") {
+    live: [
+      api.events.TaskCreated,
+      api.events.TaskUpdated,
+      api.events.TaskRemoved,
+      api.events.TaskDeleted,
+      api.events.TaskJoined,
+      api.events.TaskLeft,
+      api.events.TaskMembershipUpdated,
+      api.events.TaskReordered
+    ]
+  }
+  /// Every task the person may see, for browsing and joining.
+  lazy taskDirectory: api.tasks.TaskListResponse from api.tasks.listTasks(scope: "all") {
+    live: [api.events.TaskCreated, api.events.TaskUpdated, api.events.TaskRemoved, api.events.TaskDeleted]
+  }
+  /// One task, bot or workspace, read again when an event's version does not follow the one held.
+  lazy task(taskId: String): api.tasks.Task from api.tasks.getTask(taskId) { sync: manual }
+  lazy bot(botId: String): api.bots.Bot from api.bots.getBot(botId) { sync: manual }
+  lazy workspace(workspaceId: String): api.workspaces.Workspace from api.workspaces.getWorkspace(workspaceId) { sync: manual }
+  /// The archived ones among them.
+  derived tasksArchived: [api.tasks.Task] from taskDirectory
+
+  /// The server's own assistant ("Happy"), when it has one.
+  derived chiefOfStaff: api.bots.Bot? from bots
+  /// Each project with its worktrees and their sessions, in the person's order.
+  derived projectGroups: [{ project: api.projects.Project, workspaces: [api.workspaces.Workspace] }] from [projects, workspaces]
+  /// Whether any agent of the person's works now; it keeps the computer awake.
+  derived agentWorking: Bool from [projects, workspaces, bots, tasks]
+  /// Unread conversations, for the dock badge.
+  derived unreadCount: Int from [projects, workspaces, bots, tasks, store.settings.mutedBots, store.preferences.subtaskUnreadShown]
+
+  /// Creations on their way, shown in the lists before the server has them.
+  state creating: [{ id: String, kind: "task" | "bot" | "session" | "project" | "workspace", name: String }] = []
+  state tasksJoining: [String] = []
+  /// By the ID of the task, bot, project, workspace or session it happened to.
+  state failures: Map<String, Failure> = {}
+  action failureDismiss(id: String) changes failures
+
+  // Tasks.
+  mutation taskCreate(input: api.tasks.CreateTaskRequest) via api.tasks.createTask(body: input) {
+    optimistic: [tasks, creating]
+    changes: failures
+  }
+  mutation taskRename(taskId: String, name: String, version: api.common.ResourceVersion) via api.tasks.renameTask(taskId, body: { name: name }, "If-Match": version) {
+    optimistic: tasks
+    changes: failures
+  }
+  mutation taskPrivateUpdate(taskId: String, isPrivate: Bool, version: api.common.ResourceVersion) via api.tasks.updateTaskPrivacy(taskId, body: { private: isPrivate }, "If-Match": version) {
+    optimistic: tasks
+    changes: failures
+  }
+  /// Deletes the task by itself after an hour, a day, a week or 30 days; null never does.
+  mutation taskSelfDestructUpdate(taskId: String, afterMs: Int?, version: api.common.ResourceVersion) via api.tasks.updateTaskPrivacy(taskId, body: { selfDestructAfterMs: afterMs }, "If-Match": version) {
+    optimistic: tasks
+    changes: failures
+  }
+  mutation taskDelete(taskId: String) via api.tasks.deleteTask(taskId) {
+    optimistic: [tasks, taskDirectory]
+    changes: failures
+  }
+  mutation taskJoin(taskId: String) via api.tasks.joinTask(taskId, body: {}) {
+    optimistic: [tasks, tasksJoining]
+    changes: failures
+  }
+  mutation taskLeave(taskId: String) via api.tasks.leaveTask(taskId, body: {}) {
+    optimistic: tasks
+    changes: failures
+  }
+  mutation taskReadMark(taskId: String) via api.tasks.markTaskRead(taskId, body: {}) {
+    optimistic: tasks
+  }
+  mutation taskReorder(taskId: String, afterId: String?) via api.tasks.reorderTask(taskId, body: { afterId: afterId }) {
+    optimistic: tasks
+    changes: failures
+  }
+  mutation taskArchive(taskId: String, version: api.common.ResourceVersion) via api.tasks.archiveTask(taskId, body: {}, "If-Match": version) {
+    optimistic: [tasks, taskDirectory]
+    changes: failures
+  }
+  mutation taskUnarchive(taskId: String, version: api.common.ResourceVersion) via api.tasks.unarchiveTask(taskId, body: {}, "If-Match": version) {
+    optimistic: [tasks, taskDirectory]
+    changes: failures
+  }
+
+  /// What a task's window shows beside its chat, on this device alone.
+  state layouts: Map<String, Layout> = {} { persist: true }
+  action layoutUpdate(agentId: String, layout: Layout?) changes [layouts, failures]
+
+  // Bots.
+  mutation botCreate(input: api.bots.CreateBotRequest) via api.bots.createBot(body: input) {
+    optimistic: [bots, creating]
+    changes: failures
+  }
+  mutation botRename(botId: String, name: String, version: api.common.ResourceVersion) via api.bots.renameBot(botId, body: { name: name }, "If-Match": version) {
+    optimistic: bots
+    changes: failures
+  }
+  mutation botArchive(botId: String, version: api.common.ResourceVersion) via api.bots.archiveBot(botId, body: {}, "If-Match": version) {
+    optimistic: bots
+    changes: failures
+  }
+  mutation botReorder(botId: String, afterId: String?, version: api.common.ResourceVersion) via api.bots.reorderBot(botId, body: { afterId: afterId }, "If-Match": version) {
+    optimistic: bots
+    changes: failures
+  }
+  mutation botAvatarUpdate(botId: String, image: Bytes, version: api.common.ResourceVersion) via api.bots.setBotAvatar(botId, body: image, "If-Match": version) {
+    optimistic: bots
+    changes: failures
+  }
+  mutation botAvatarRemove(botId: String, version: api.common.ResourceVersion) via api.bots.deleteBotAvatar(botId, "If-Match": version) {
+    optimistic: bots
+    changes: failures
+  }
+
+  // Projects and their worktrees.
+  mutation projectAdd(path: String) via api.projects.registerProject(body: { path: path }) {
+    changes: [projects, creating, failures]
+  }
+  mutation projectClone(input: api.projects.CloneProjectRequest) via api.projects.cloneProject(body: input) {
+    optimistic: [projects, creating]
+    changes: failures
+  }
+  mutation projectRename(projectId: String, name: String, version: api.common.ResourceVersion) via api.projects.renameProject(projectId, body: { name: name }, "If-Match": version) {
+    optimistic: projects
+    changes: failures
+  }
+  mutation projectReorder(projectId: String, afterId: String?, version: api.common.ResourceVersion) via api.projects.reorderProject(projectId, body: { afterId: afterId }, "If-Match": version) {
+    optimistic: projects
+    changes: failures
+  }
+  mutation projectArchive(projectId: String, version: api.common.ResourceVersion) via api.projects.archiveProject(projectId, body: {}, "If-Match": version) {
+    optimistic: projects
+    changes: failures
+  }
+  /// Read again before its settings are edited.
+  lazy project(projectId: String): api.projects.Project from api.projects.getProject(projectId) {
+    refetch: api.events.ProjectUpdated
+  }
+  mutation projectSettingsUpdate(projectId: String, settings: api.projects.ReplaceProjectSettingsRequest, version: api.common.ResourceVersion) via api.projects.replaceProjectSettings(projectId, body: settings, "If-Match": version) {
+    invalidates: project(projectId)
+    changes: projects
+  }
+  mutation worktreeCreate(parentId: String, name: String) via api.workspaces.createWorkspace(body: { parentId: parentId, name: name }) {
+    optimistic: [workspaces, creating]
+    changes: failures
+  }
+  mutation worktreeRename(workspaceId: String, name: String, version: api.common.ResourceVersion) via api.workspaces.renameWorkspace(workspaceId, body: { name: name }, "If-Match": version) {
+    optimistic: workspaces
+    changes: failures
+  }
+  mutation worktreeReorder(workspaceId: String, afterId: String?, version: api.common.ResourceVersion) via api.workspaces.reorderWorkspace(workspaceId, body: { afterId: afterId }, "If-Match": version) {
+    optimistic: workspaces
+    changes: failures
+  }
+  mutation worktreeArchive(workspaceId: String, version: api.common.ResourceVersion) via api.workspaces.archiveWorkspace(workspaceId, body: {}, "If-Match": version) {
+    optimistic: workspaces
+    changes: failures
+  }
+
+  // Sessions and subtasks: agents inside a workspace or a task.
+  mutation sessionCreate(workspaceId: String, title?: String) via api.agents.createAgent(body: { workspaceId: workspaceId, title: title }) {
+    optimistic: [workspaces, creating]
+    changes: failures
+  }
+  mutation sessionArchive(agentId: String) via api.agents.archiveAgent(agentId, body: {}) {
+    optimistic: [workspaces, tasks]
+    changes: failures
+  }
+  mutation sessionRestore(agentId: String) via api.agents.unarchiveAgent(agentId, body: {}) {
+    optimistic: workspaces
+    changes: failures
+  }
+  mutation sessionReorder(agentId: String, afterId: String?) via api.agents.reorderAgent(agentId, body: { afterId: afterId }) {
+    optimistic: workspaces
+    changes: failures
+  }
+  mutation subtaskReorder(agentId: String, afterId: String?) via api.agents.reorderSubtask(agentId, body: { afterId: afterId }) {
+    optimistic: tasks
+    changes: failures
+  }
+  mutation sessionReadMark(agentId: String) via api.agents.markAgentRead(agentId, body: {}) {
+    optimistic: [workspaces, bots, tasks]
+  }
+
+  /// Agents named in text that are in no list: their title, or that they are private or gone.
+  lazy agentTitle(agentId: String): api.agents.Agent from api.agents.getAgent(agentId) {
+    refetch: api.events.AgentUpdated
+  }
+
+  // Repositories.
+  /// The repositories each task's agents work in, for the pictures on its row.
+  lazy taskRepositories: [{ taskId: String, agentId: String, repositories: [api.repositories.RepositoryUse] }] from api.tasks.listTaskRepositories {
+    refetch: [
+      api.events.CheckoutUpdated,
+      api.events.CheckoutDeleted,
+      api.events.RepositoryUpdated,
+      api.events.RepositoryDeleted,
+      api.events.TaskCreated,
+      api.events.TaskJoined
+    ]
+  }
+  /// The repositories of one task's agent and its subtasks.
+  lazy agentRepositories(agentId: String): [api.repositories.RepositoryUse] from api.repositories.listAgentRepositories(agentId) {
+    refetch: [api.events.CheckoutUpdated, api.events.CheckoutDeleted, api.events.RepositoryUpdated]
+  }
+  /// One agent's checkouts, with the files it changed.
+  lazy checkouts(agentId: String): [api.repositories.Checkout] from api.repositories.listAgentCheckouts(agentId) {
+    key: id
+    live: [api.events.CheckoutUpdated, api.events.CheckoutDeleted]
+  }
+
+  // Pictures. One is chosen, cropped and uploaded for whatever it belongs to.
+  state pictureOpening: Bool = false
+  state pictureCrop: { target: PictureTarget, crop: store.shared.PictureCrop }?
+  /// A picture picked for something not created yet.
+  state picturePicked: { imageUrl: String }?
+  state pictureFailure: { target: PictureTarget, error: store.shared.Failure }?
+  action pictureChoose(target: PictureTarget, file: Bytes) changes [pictureOpening, pictureCrop, pictureFailure]
+  action pictureCropConfirm changes [pictureCrop, picturePicked]
+  action pictureCropCancel changes [pictureOpening, pictureCrop]
+  action picturePickedClear changes picturePicked
+  action pictureFailureDismiss changes pictureFailure
+  mutation taskAvatarUpdate(taskId: String, image: Bytes, version: api.common.ResourceVersion) via api.tasks.setTaskAvatar(taskId, body: image, "If-Match": version) {
+    optimistic: tasks
+    changes: pictureFailure
+  }
+  mutation taskAvatarRemove(taskId: String, version: api.common.ResourceVersion) via api.tasks.deleteTaskAvatar(taskId, "If-Match": version) {
+    optimistic: tasks
+    changes: pictureFailure
+  }
+  mutation spaceAvatarUpdate(spaceId: String, image: Bytes) via api.spaces.putSpaceAvatar(spaceId, body: image) {
+    changes: pictureFailure
+  }
+  mutation spaceAvatarRemove(spaceId: String) via api.spaces.deleteSpaceAvatar(spaceId) {
+    changes: pictureFailure
+  }
+  mutation channelAvatarUpdate(channelId: String, image: Bytes) via api.messaging.putChannelAvatar(channelId, body: image) {
+    changes: pictureFailure
+  }
+  mutation channelAvatarRemove(channelId: String) via api.messaging.deleteChannelAvatar(channelId) {
+    changes: pictureFailure
+  }
+  /// `data` is the picture in base64.
+  mutation artifactImageUpdate(artifactId: String, data: String, version: api.common.ResourceVersion) via api.artifacts.setArtifactImage(artifactId, body: { data: data }, "If-Match": version) {
+    changes: pictureFailure
+  }
+  mutation artifactImageRemove(artifactId: String, version: api.common.ResourceVersion) via api.artifacts.removeArtifactImage(artifactId, body: {}, "If-Match": version) {
+    changes: pictureFailure
+  }
+
+  screen Sidebar { needs: taskRepositories }
+  screen TaskBrowse { needs: taskDirectory }
+  screen TasksArchived { needs: tasksArchived }
+  screen Task(agentId: String) {
+    needs: [checkouts(agentId), agentRepositories(agentId)]
+  }
+  screen ProjectSettings(projectId: String) { needs: project(projectId) }
+  /// A link to an agent, wherever it shows.
+  screen AgentLink(agentId: String) { needs: agentTitle(agentId) }
+}

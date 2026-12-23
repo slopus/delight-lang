@@ -1,0 +1,128 @@
+use "delight/store"
+
+import "../api/agents.delight"
+import "../api/common.delight"
+import "../api/events.delight"
+import "../api/server.delight"
+import "connection.delight"
+import "preferences.delight"
+import "providers.delight"
+import "shared.delight"
+
+/// Drafts and what they are sent with: text, attachments, quotes, the model and its options.
+/// `draftId` is a conversation, or what a new one is written for.
+///
+/// Replicates `modules/composer`, `happyAgentModelStore`, `happyAgentSessionDraftStore`,
+/// `happyAgentMenusStore`, `happyAgentNewTabStore`, `happyAgentAttachmentCompression`, `happyAgentMentionPlaces` and the defaults of `happyAgentSettingsStore`.
+store composer {
+  scope: server
+  idempotencyKey: mutationId
+
+  type Attachment =
+    | { kind: "inlineImage", id: String, name: String, size: Int, mediaType: String }
+    | { kind: "workspaceFile", id: String, name: String, size: Int, mediaType: String, sourcePath?: String, uploaded?: Int }
+    | { kind: "reviewComments", id: String, comments: [{ path: String, lineNumber: Int, text: String }] }
+    | { kind: "messageQuote", id: String, quote: store.shared.Quote }
+    | { kind: "messageForward", id: String, forwarding: store.shared.Forwarding }
+
+  type Draft {
+    text: String
+    attachments: [Attachment]
+    submission: "idle" | "pending" | "failed"
+    error?: store.shared.Failure
+    /// Whether people read it or the agent acts on it, in a task with several people.
+    audience?: "people" | "agents"
+    /// Agents mentioned in it.
+    agentUserIds: [String]
+    updatedAt?: Timestamp
+  }
+
+  type ModelPreference {
+    effort?: api.common.Effort?
+    serviceTier?: api.common.ServiceTier?
+  }
+
+  /// Kept on this device, so a restart loses nothing.
+  state drafts: Map<String, Draft> = {} { persist: true }
+  /// Large videos being made smaller before they are sent, by attachment.
+  state compressions: Map<String,
+    | { status: "running", progress: Float }
+    | { status: "ready", size: Int }
+    | { status: "failed", message: String }
+  > = {}
+  /// The `/command` or `@mention` being typed, and what it could complete to.
+  state commandQuery: String?
+  state mentionQuery: String?
+  state mentionCandidates: [{ id: String, label: String, detail?: String, insertion: String }] = []
+  /// A command typed after `!`, run in the workspace.
+  state shellCommand: String?
+
+  action textUpdate(draftId: String, text: String) changes [drafts, commandQuery, mentionQuery, mentionCandidates, shellCommand]
+  action attachmentAdd(draftId: String, attachment: Attachment) changes [drafts, compressions]
+  action attachmentRemove(draftId: String, attachmentId: String) changes [drafts, compressions]
+  action quoteAdd(draftId: String, quote: store.shared.Quote) changes drafts
+  action quoteCommentUpdate(draftId: String, quoteId: String, comment: String) changes drafts
+  action audienceUpdate(draftId: String, audience: "people" | "agents") changes drafts
+  action agentUserUpdate(draftId: String, userId: String, mentioned: Bool) changes drafts
+
+  /// The draft other devices see, saved 300 ms after the last key; the newest wins.
+  lazy savedDraft(agentId: String): api.agents.AgentDraftSnapshot from api.agents.getAgentDraft(agentId) {
+    live: api.events.AgentDraftUpdated
+  }
+  mutation draftSave(agentId: String, draft: api.agents.AgentDraft?, updatedAt: Timestamp) via api.agents.saveAgentDraft(agentId, body: { draft: draft, updatedAt: updatedAt }) {
+    changes: savedDraft(agentId)
+  }
+  mutation attachmentUpload(agentId: String, name: String, file: Bytes) via api.agents.uploadAttachment(agentId, name, body: file) {
+    changes: drafts
+  }
+  /// Large files go up in pieces; a dropped connection continues where it stopped.
+  mutation attachmentChunkUpload(agentId: String, attachmentId: String, name: String, range: String, chunk: Bytes) via api.agents.uploadAttachmentChunk(agentId, attachmentId, name, body: chunk, "Content-Range": range) {
+    changes: drafts
+  }
+  mutation attachmentDiscard(agentId: String, attachmentId: String) via api.agents.deleteAttachment(agentId, attachmentId)
+
+  // Models. The catalog is the server's; the choices are this device's.
+  derived catalog: Map<String, api.server.ModelDefinition> from [store.connection.config, store.providers.cloudProviders, store.preferences.disabledModels]
+  state defaultModelId: String? { persist: true }
+  state defaultEffort: api.common.Effort? { persist: true }
+  state defaultPermissionMode: api.common.PermissionMode = "auto" { persist: true }
+  /// Permission modes last used, offered first.
+  state permissionModes: [api.common.PermissionMode] = [] { persist: true }
+  /// Whether a new conversation starts with the last model used or the default one.
+  state newSessionStart: "lastStarted" | "default" = "lastStarted" { persist: true }
+  state lastPickedProviderId: String? { persist: true }
+  /// Effort and tier by provider and model.
+  state modelPreferences: Map<String, Map<String, ModelPreference>> = {} { persist: true }
+  /// What each new conversation being written will start with.
+  state newSelections: Map<String, store.shared.Selection> = {}
+  derived defaultSelection: store.shared.Selection from [catalog, defaultModelId, defaultEffort, defaultPermissionMode, newSessionStart, lastPickedProviderId, modelPreferences]
+
+  action modelUpdate(draftId: String, providerId: String, modelId: String) changes [newSelections, lastPickedProviderId]
+  action effortUpdate(draftId: String, effort?: api.common.Effort) changes [newSelections, modelPreferences]
+  action serviceTierUpdate(draftId: String, serviceTier?: api.common.ServiceTier) changes [newSelections, modelPreferences]
+  action permissionModeUpdate(draftId: String, permissionMode: api.common.PermissionMode) changes [newSelections, permissionModes]
+  action defaultsUpdate(modelId?: String, effort?: api.common.Effort, permissionMode?: api.common.PermissionMode, start?: "lastStarted" | "default") changes [
+    defaultModelId,
+    defaultEffort,
+    defaultPermissionMode,
+    newSessionStart,
+  ]
+
+  // A new tab writes a thread, a channel message or a direct message.
+  state newTabKind: "thread" | "channel" | "dm" = "thread" { persist: true }
+  state newTabQuery: { channel: String, dm: String } = { channel: "", dm: "" }
+  state newTabTarget:
+    (
+      | { kind: "existing", channelId: String }
+      | { kind: "newChannel", name: String }
+      | { kind: "people", userIds: [String] }
+    )?
+  state newTabSending: Bool = false
+  state newTabFailure: store.shared.Failure?
+  action newTabKindUpdate(kind: "thread" | "channel" | "dm") changes newTabKind
+  action newTabQueryUpdate(kind: "channel" | "dm", query: String) changes newTabQuery
+  action newTabTargetUpdate(target: Json?) changes newTabTarget
+  action newTabSend(text: String) changes [newTabSending, newTabFailure, newTabTarget]
+
+  screen Composer(agentId: String) { needs: savedDraft(agentId) }
+}

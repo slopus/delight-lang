@@ -1,11 +1,15 @@
-delight: 1
-uses:
-  - keyword: flags
-    module: acme/flags
+delight: 2
+files:
+  - file: app.delight
+    uses:
+      - keyword: flags
+        module: acme/flags
+    imports: []
 blocks:
   - keyword: flags
     module: acme/flags
     name: checkout
+    file: app.delight
     doc: null
     ast:
       - kind: flag

@@ -1,0 +1,68 @@
+use "delight/store"
+
+import "../api/common.delight"
+import "../api/messaging.delight"
+
+/// Types the desktop's stores share.
+store shared {
+  /// A failure worded for the person, kept until they dismiss it or the cause is gone.
+  type Failure {
+    message: String
+    code?: String
+  }
+
+  /// The model, effort, tier and permissions a conversation runs with.
+  type Selection {
+    providerId: String
+    modelId: String
+    effort?: api.common.Effort
+    serviceTier?: api.common.ServiceTier
+    permissionMode: api.common.PermissionMode
+  }
+
+  /// A conversation the features of messages apply to: an agent's or a channel's.
+  type Conversation =
+    | { kind: "agent", agentId: String }
+    | { kind: "channel", channelId: String }
+
+  /// A quote from a message or a file, attached to a draft.
+  type Quote {
+    id: String
+    text: String
+    comment?: String
+    codeBlock?: Bool
+    language?: String
+  }
+
+  /// A message carried into another conversation.
+  type Forwarding {
+    message: api.messaging.ChannelMessage
+    from: api.messaging.ForwardedFrom
+  }
+
+  /// Lines of a file.
+  type LineRange {
+    startLine: Int
+    endLine: Int
+  }
+
+  /// What a person has filled in on one input of a card, before it is sent.
+  type FormDraft =
+    | { kind: "text", text: String }
+    | { kind: "toggle", on: Bool }
+    | { kind: "select", selected: [String], otherPicked: Bool, otherText: String }
+
+  /// A picture being cropped before it is uploaded.
+  type PictureCrop {
+    imageUrl: String
+    width: Int
+    height: Int
+  }
+
+  /// How a split shares its room: whole-number parts, a side pane held at a width, or one as wide
+  /// as the sidebar.
+  type PaneSize =
+    | { kind: "ratio", main: Int, side: Int }
+    | { kind: "fixed", side: Int }
+    | { kind: "sidebar" }
+}

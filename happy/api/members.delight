@@ -1,0 +1,461 @@
+// Members, teams and what they may do, invitations, external users and the audit log.
+
+use "delight/api"
+
+import "common.delight"
+
+api members {
+  title: "Members and teams"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// What people, agents and the system did to the server, newest first. Needs `audit.read`.
+  endpoint listAudit: GET "/v0/audit" {
+    query action?: String
+    query actor?: String
+    query cursor?: String
+    query limit?: Int
+    returns AuditPage
+  }
+
+  /// The old roles, kept until clients read teams.
+  endpoint listRoles: GET "/v0/roles" {
+    returns { roles: [Role] }
+  }
+
+  /// Makes a role: a custom team by its old name.
+  endpoint createRole: POST "/v0/roles" {
+    body CreateRoleRequest
+    returns 201 { role: Role }
+  }
+
+  /// Changes what the body names.
+  endpoint updateRole: PATCH "/v0/roles/{roleId}" {
+    path roleId: String
+    body UpdateRoleRequest
+    returns { role: Role }
+  }
+
+  /// Deletes a role. Its members keep no permissions of it.
+  endpoint deleteRole: DELETE "/v0/roles/{roleId}" {
+    path roleId: String
+    body DeleteRoleRequest
+    returns { role: Role }
+  }
+
+  /// Whether the caller is an owner, the teams they are in (directly or through a team inside one),
+  /// what those hold together, and every permission there is, with whether `members` starts with it
+  /// and whether it is for owners alone. `role` is the old name of what they are, kept until
+  /// clients read teams.
+  endpoint getMyPermissions: GET "/v0/permissions" {
+    returns {
+      owner: Bool
+      teams: [String]
+      granted: [String]
+      role: String
+      permissions: [{ id: String, description: String, member: Bool, ownerOnly: Bool }]
+      private?: true
+      pending?: true
+    }
+  }
+
+  /// `owners`, `members`, `shared_bots`, `external_users`, then the custom teams by name.
+  endpoint listTeams: GET "/v0/teams" {
+    returns { teams: [Team] }
+  }
+
+  /// A new custom team.
+  endpoint createTeam: POST "/v0/teams" {
+    body CreateTeamRequest
+    returns 201 { team: Team }
+  }
+
+  /// The team page.
+  endpoint getTeam: GET "/v0/teams/{teamId}" {
+    path teamId: String
+    returns TeamPage
+  }
+
+  /// Changes what the body names.
+  endpoint updateTeam: PATCH "/v0/teams/{teamId}" {
+    path teamId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body UpdateTeamRequest
+    returns { team: Team }
+  }
+
+  /// Deletes a custom team and takes it out of everything that names it; its people lose what it
+  /// gave them. A derived team is refused.
+  endpoint deleteTeam: DELETE "/v0/teams/{teamId}" {
+    path teamId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    returns 204
+  }
+
+  /// Puts the person in the team.
+  endpoint addTeamPerson: PUT "/v0/teams/{teamId}/people/{accountId}" {
+    path teamId: String
+    path accountId: String
+    returns TeamPage
+  }
+
+  /// Takes the person out.
+  endpoint removeTeamPerson: DELETE "/v0/teams/{teamId}/people/{accountId}" {
+    path teamId: String
+    path accountId: String
+    returns TeamPage
+  }
+
+  /// Puts the team `childId` in the team; `team_cycle` when that would put a team inside itself.
+  endpoint addChildTeam: PUT "/v0/teams/{teamId}/teams/{childId}" {
+    path teamId: String
+    path childId: String
+    returns TeamPage
+    errors TeamCycle
+  }
+
+  /// Takes the team `childId` out.
+  endpoint removeChildTeam: DELETE "/v0/teams/{teamId}/teams/{childId}" {
+    path teamId: String
+    path childId: String
+    returns TeamPage
+  }
+
+  /// The image's bytes.
+  endpoint getTeamImage: GET "/v0/teams/{teamId}/image" {
+    path teamId: String
+    returns Bytes
+  }
+
+  /// Sets the team's image: a PNG, JPEG, WebP or GIF of at most 8 MB.
+  endpoint putTeamImage: PUT "/v0/teams/{teamId}/image" {
+    path teamId: String
+    body Bytes
+    returns { team: Team }
+  }
+
+  /// Removes the team's image.
+  endpoint deleteTeamImage: DELETE "/v0/teams/{teamId}/image" {
+    path teamId: String
+    returns { team: Team }
+  }
+
+  /// Everyone on the server with the custom teams they are directly in, their owner flag and their
+  /// old `role`. A member who has not reached the cluster yet shows what their invite will give
+  /// them.
+  endpoint listMembers: GET "/v0/members" {
+    returns {
+      members: [Member]
+      bots: [SharedBot]
+      automata: [AutomatonMember]
+      externalUsers: [ExternalUser]
+    }
+  }
+
+  /// Someone outside the server a plugin acts for.
+  endpoint getExternalUser: GET "/v0/external-users/{externalUserId}" {
+    path externalUserId: String
+    returns { externalUser: ExternalUser }
+  }
+
+  /// Deletes it; policies naming it then cover nobody, and its plugin makes it again only when they
+  /// write again.
+  endpoint deleteExternalUser: DELETE "/v0/external-users/{externalUserId}" {
+    path externalUserId: String
+    returns 204
+  }
+
+  /// The image its plugin gave; `404` without one.
+  endpoint getExternalUserAvatar: GET "/v0/external-users/{externalUserId}/avatar" {
+    path externalUserId: String
+    returns Bytes
+  }
+
+  /// The caller leaves the server. Its last owner cannot.
+  endpoint leaveServer: POST "/v0/members/leave" {
+    returns 204
+  }
+
+  /// Sets the custom teams the person is directly in, each team added or taken away bounded by what
+  /// the caller holds.
+  endpoint setMemberTeams: PUT "/v0/members/{accountId}/teams" {
+    path accountId: String
+    body SetMemberTeamsRequest
+    returns { member: Member }
+  }
+
+  /// Sets or clears the person's owner flag, which only an owner may, never from the last owner.
+  endpoint updateMember: PATCH "/v0/members/{accountId}" {
+    path accountId: String
+    body UpdateMemberRequest
+    returns { member: Member }
+  }
+
+  /// Removes the person from the server.
+  endpoint removeMember: DELETE "/v0/members/{accountId}" {
+    path accountId: String
+    returns 204
+  }
+
+  /// The invitations, spent and revoked ones included.
+  endpoint listInvites: GET "/v0/invites" {
+    returns { invites: [Invite] }
+  }
+
+  /// Makes an invitation link, or emails one. The link is shown this once.
+  endpoint createInvite: POST "/v0/invites" {
+    body CreateInviteRequest
+    returns 201 { invite: CreatedInvite }
+  }
+
+  /// Revokes the invitation.
+  endpoint revokeInvite: DELETE "/v0/invites/{inviteId}" {
+    path inviteId: String
+    returns 204
+  }
+
+  /// Emails a pending email invitation again under a fresh link.
+  endpoint resendInvite: POST "/v0/invites/{inviteId}/resend" {
+    path inviteId: String
+    returns { invite: CreatedInvite }
+  }
+
+  error TeamCycle 409 { code: "team_cycle", error: String }
+
+  type AuditPage {
+    entries: [AuditEntry]
+    next: String?
+  }
+
+  type AuditEntry {
+    id: String
+    at: api.common.Timestamp
+    actorKind: String
+    actor: String
+    action: String
+    target: String
+    details: Json
+  }
+
+  type Role {
+    id: String
+    name: String
+    builtIn: Bool
+    permissions: [String]
+    version: String?
+    updatedAt: api.common.Timestamp?
+  }
+
+  type CreateRoleRequest {
+    id: String
+    name: String
+    permissions: [String]
+    mutationId?: String
+  }
+
+  type UpdateRoleRequest {
+    name?: String
+    permissions?: [String]
+    mutationId?: String
+  }
+
+  type DeleteRoleRequest {
+    mutationId?: String
+  }
+
+  /// The team as clients see it.
+  type Team {
+    id: String
+    kind: "owners" | "members" | "shared_bots" | "external_users" | "custom"
+    name: String
+    description: String
+    color:
+      | "gray"
+      | "red"
+      | "orange"
+      | "amber"
+      | "green"
+      | "teal"
+      | "blue"
+      | "indigo"
+      | "purple"
+      | "pink"
+    image: { url: String, digest: String }?
+    permissions: [String]
+    people: [String]?
+    teams: [String]
+    memberCount: Int
+    version: String
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+  }
+
+  type CreateTeamRequest {
+    /// Made from the name when absent.
+    id?: String
+    name: String
+    description?: String
+    color?: String
+    permissions?: [String]
+    /// Accounts put in it.
+    people?: [String]
+    /// Teams put in it.
+    teams?: [String]
+    mutationId?: String
+  }
+
+  /// The team page: the team and everyone in it.
+  type TeamPage {
+    team: Team
+    members: [TeamPageMember]
+  }
+
+  type UpdateTeamRequest {
+    name?: String
+    description?: String
+    color?: String
+    permissions?: [String]
+    mutationId?: String
+  }
+
+  type Member {
+    accountId: String
+    /// Null until they first open the server.
+    userId: String?
+    name: String?
+    /// The custom teams they are directly in.
+    teams: [String]
+    owner: Bool
+    /// The old name of what they are.
+    role: String
+    joinedAt: String?
+  }
+
+  /// A shared bot in the members list, the `shared_bots` team's: who it is, and the permissions it
+  /// holds, its own.
+  type SharedBot {
+    botId: String
+    userId: String
+    name: String
+    username: String
+    avatar: { url: String, digest: String }?
+    createdBy: String
+    createdAt: api.common.Timestamp
+    permissions: [String]
+  }
+
+  /// An automaton in the members list, a user in `shared_bots` as a shared bot is.
+  type AutomatonMember {
+    automatonId: String
+    userId: String
+    agentId: String
+    name: String
+    username: String
+    avatar: { url: String, digest: String }?
+    createdBy: String?
+    createdAt: api.common.Timestamp
+    permissions: [String]
+  }
+
+  /// As clients see it (`GET /v0/members`, `GET /v0/external-users/:id`, events).
+  type ExternalUser {
+    id: String
+    userId: String
+    name: String
+    handle: String?
+    system: String
+    pluginId: String
+    installationId: String
+    profileUrl: String?
+    avatar: { url: String, digest: String }?
+    disabled: Bool
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+  }
+
+  type SetMemberTeamsRequest {
+    teams: [String]
+    mutationId?: String
+  }
+
+  type UpdateMemberRequest {
+    /// The old way to change someone: `owner` sets the owner flag, `member` clears it and their
+    /// teams, a team's ID makes it their only team. Until clients send `owner` and `PUT
+    /// /v0/members/{account_id}/teams`.
+    role?: String
+    owner?: Bool
+    mutationId?: String
+  }
+
+  type CreateInviteRequest {
+    /// The custom teams the person joins; none puts them in `members` only.
+    teams?: [String]
+    /// An owner invitation, which only an owner makes.
+    owner?: Bool
+    /// The old form, until clients send `teams` and `owner`: `owner`, `member`, or a team's ID
+    /// (`admin` naming `admins`, the team the migration made of it).
+    role?: String
+    email?: String
+    maxUses?: Int
+    expiresIn?: Int
+    mutationId?: String
+  }
+
+  /// Someone in the team, and which of their direct memberships puts them there. `shared_bots`
+  /// lists bots and automata, `external_users` its external users.
+  type TeamPageMember {
+    userId: String?
+    accountId?: String
+    botId?: String
+    automatonId?: String
+    /// An external user's own ID and the system it comes from.
+    id?: String
+    system?: String
+    name: String?
+    /// The teams, by ID, that put them in this one.
+    via?: [String]
+  }
+
+  type Invite {
+    id: String
+    createdBy: String
+    createdAt: String?
+    expiresAt: String?
+    uses: Int
+    maxUses: Int?
+    usedBy: [String]
+    roleName: String
+    roleId: String
+    status: String
+    type: "email" | "link"
+    email: String?
+    deliveryStatus: String?
+    lastSentAt: String?
+    acceptedAt: String?
+    acceptedBy: String?
+    revokedAt: String?
+    teams?: [String]
+    owner?: Bool
+    role?: String
+  }
+
+  /// An invitation just made. Its link is never shown again.
+  type CreatedInvite {
+    id: String
+    link: String
+    expiresAt: String?
+    teams: [String]
+    owner: Bool
+    role: String
+    deliveryStatus?: String
+  }
+}

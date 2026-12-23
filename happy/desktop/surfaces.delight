@@ -1,0 +1,255 @@
+use "delight/store"
+
+import "../api/artifacts.delight"
+import "../api/common.delight"
+import "../api/compute.delight"
+import "../api/events.delight"
+import "../api/surfaces.delight"
+import "shared.delight"
+
+/// Shared places of a team: vaults, system monitors and the chats beside them; and the todo
+/// lists, calendars and documents people and agents edit together. Those three are artifacts
+/// now, and older servers have them as Surfaces: the same state reads either one.
+///
+/// Replicates `surfaceCatalogStore`, `surfaceFilesStore`, `surfaceTodoListStore`,
+/// `surfaceCalendarStore`, `surfaceDocumentStore`, `surfaceSystemMonitorStore`,
+/// `happyAgentComputerMonitorStore`.
+store surfaces {
+  scope: server
+  idempotencyKey: mutationId
+
+  type CalendarDraft {
+    title: String
+    allDay: Bool
+    startDate: Date
+    startMinutes: Int
+    endDate: Date
+    endMinutes: Int
+    timeZone: String
+    location: String
+    notes: String
+    recurrence: api.surfaces.CalendarRecurrence?
+  }
+
+  /// Someone else editing the same document: where their cursor is.
+  type Presence {
+    clientId: Int
+    userId: String
+    cursor?: Json
+  }
+
+  // The catalog.
+  eager surfaces: [api.surfaces.Surface] from api.surfaces.listSurfaces {
+    blocking: false
+    key: id
+    live: [api.events.SurfaceCreated, api.events.SurfaceUpdated]
+  }
+  /// The ones the person joined, in their order.
+  derived joined: [api.surfaces.Surface] from surfaces
+  /// The team's vaults, for the Files page.
+  derived vaults: [api.surfaces.Surface] from surfaces
+  state membershipPending: [String] = []
+  state membershipFailure: { surfaceId: String, action: "join" | "leave", error: store.shared.Failure }?
+  state createDialog: ("system_monitor" | "vault")?
+  /// Creations the server refused, by the ID they were shown under.
+  state createsRefused: Map<String, { type: String, name: String, error: store.shared.Failure }> = {}
+  /// Chats on their way open, and the ones shown under their Surface.
+  state chatsOpening: Map<String, { phase: "opening" | "failed", error?: store.shared.Failure }> = {}
+  state chatsShown: [String] = [] { persist: true }
+  /// Surfaces shown across the whole window.
+  state expanded: [String] = [] { persist: true }
+  action createDialogUpdate(kind?: "system_monitor" | "vault") changes createDialog
+  action widthUpdate(surfaceId: String, width: "centered" | "expanded") changes expanded
+  action chatOpenCancel(surfaceId: String) changes [chatsOpening, chatsShown]
+  mutation surfaceCreate(input: api.surfaces.CreateSurfaceRequest) via api.surfaces.createSurface(body: input) {
+    optimistic: surfaces
+    changes: [createDialog, createsRefused]
+  }
+  mutation surfaceUpdate(surfaceId: String, input: api.surfaces.UpdateSurfaceRequest) via api.surfaces.updateSurface(surfaceId, body: input) {
+    optimistic: surfaces
+  }
+  mutation surfaceJoin(surfaceId: String) via api.surfaces.joinSurface(surfaceId, body: {}) {
+    optimistic: [surfaces, membershipPending]
+    changes: membershipFailure
+  }
+  mutation surfaceLeave(surfaceId: String) via api.surfaces.leaveSurface(surfaceId, body: {}) {
+    optimistic: [surfaces, membershipPending]
+    changes: membershipFailure
+  }
+  mutation surfaceReorder(surfaceId: String, afterId: String?) via api.surfaces.reorderSurface(surfaceId, body: { afterId: afterId }) {
+    optimistic: surfaces
+  }
+  /// Creates the Surface's chat the first time, then answers the same one.
+  mutation chatOpen(surfaceId: String) via api.surfaces.ensureSurfaceChat(surfaceId, body: {}) {
+    changes: [chatsOpening, chatsShown]
+  }
+
+  // Todo lists.
+  lazy todos(surfaceId: String): [api.surfaces.Todo] from api.surfaces.listTodos(surfaceId) {
+    key: id
+    live: [api.events.TodoCreated, api.events.TodoUpdated]
+  }
+  lazy artifactTodos(artifactId: String): [api.surfaces.Todo] from api.artifacts.listArtifactTodos(artifactId) {
+    key: id
+    live: [api.events.TodoCreated, api.events.TodoUpdated]
+  }
+  /// One todo, read again when an event's version does not follow the one held.
+  lazy todo(surfaceId: String, todoId: String): api.surfaces.Todo from api.surfaces.getTodo(surfaceId, todoId) { sync: manual }
+  /// By list.
+  state todoDrafts: Map<String, String> = {}
+  state todoEditing: { todoId: String, text: String }?
+  state todosCompletedShown: Bool = false
+  state todoFailure: store.shared.Failure?
+  action todoDraftUpdate(listId: String, text: String) changes todoDrafts
+  action todoEditUpdate(todoId?: String, text?: String) changes todoEditing
+  action todosCompletedShownUpdate(shown: Bool) changes todosCompletedShown
+  mutation todoCreate(surfaceId: String, id: String, text: String) via api.surfaces.createTodo(surfaceId, body: { id: id, text: text }) {
+    optimistic: [todos(surfaceId), todoDrafts]
+    changes: todoFailure
+  }
+  mutation todoUpdate(surfaceId: String, todoId: String, input: api.surfaces.UpdateTodoRequest, version: api.common.ResourceVersion) via api.surfaces.updateTodo(surfaceId, todoId, body: input, "If-Match": version) {
+    optimistic: [todos(surfaceId), todoEditing]
+    changes: todoFailure
+  }
+  mutation todoMove(surfaceId: String, todoId: String, afterId: String?, version: api.common.ResourceVersion) via api.surfaces.reorderTodo(surfaceId, todoId, body: { afterId: afterId }, "If-Match": version) {
+    optimistic: todos(surfaceId)
+    changes: todoFailure
+  }
+  mutation todoDelete(surfaceId: String, todoId: String, version: api.common.ResourceVersion) via api.surfaces.deleteTodo(surfaceId, todoId, body: {}, "If-Match": version) {
+    optimistic: todos(surfaceId)
+    changes: todoFailure
+  }
+  mutation artifactTodoCreate(artifactId: String, id: String, text: String) via api.artifacts.createArtifactTodo(artifactId, body: { id: id, text: text }) {
+    optimistic: [artifactTodos(artifactId), todoDrafts]
+    changes: todoFailure
+  }
+  mutation artifactTodoUpdate(artifactId: String, todoId: String, input: api.surfaces.UpdateTodoRequest, version: api.common.ResourceVersion) via api.artifacts.updateArtifactTodo(artifactId, todoId, body: input, "If-Match": version) {
+    optimistic: [artifactTodos(artifactId), todoEditing]
+    changes: todoFailure
+  }
+  mutation artifactTodoMove(artifactId: String, todoId: String, afterId: String?, version: api.common.ResourceVersion) via api.artifacts.reorderArtifactTodo(artifactId, todoId, body: { afterId: afterId }, "If-Match": version) {
+    optimistic: artifactTodos(artifactId)
+    changes: todoFailure
+  }
+  mutation artifactTodoDelete(artifactId: String, todoId: String, version: api.common.ResourceVersion) via api.artifacts.deleteArtifactTodo(artifactId, todoId, body: {}, "If-Match": version) {
+    optimistic: artifactTodos(artifactId)
+    changes: todoFailure
+  }
+
+  // Calendars, a month or a week at a time.
+  lazy calendar(surfaceId: String, from: String, to: String, timeZone: String): api.surfaces.CalendarRangeResponse from api.surfaces.listCalendarEvents(surfaceId, from, to, timeZone) {
+    refetch: [api.events.CalendarEventCreated, api.events.CalendarEventUpdated]
+  }
+  lazy artifactCalendar(artifactId: String, from: String, to: String, timeZone: String): api.surfaces.CalendarRangeResponse from api.artifacts.listArtifactCalendarEvents(artifactId, from, to, timeZone) {
+    refetch: [api.events.CalendarEventCreated, api.events.CalendarEventUpdated]
+  }
+  state calendarView: "month" | "week" = "month"
+  /// A day inside the period shown.
+  state calendarAnchor: Date?
+  state calendarEditor: {
+    /// A new event, or one occurrence of a held one.
+    eventId: String,
+    occurrence?: Int,
+    draft: CalendarDraft,
+    problem?: String,
+    series: Bool,
+  }?
+  state calendarFailure: store.shared.Failure?
+  action calendarViewUpdate(view: "month" | "week") changes calendarView
+  action calendarPeriodStep(step: 1 | -1) changes calendarAnchor
+  action calendarDayShow(date?: Date) changes [calendarAnchor, calendarView]
+  action calendarEditorOpen(eventId?: String, occurrence?: Int, timing?: api.surfaces.CalendarTiming) changes calendarEditor
+  action calendarEditorUpdate(draft: CalendarDraft) changes calendarEditor
+  action calendarEditorClose changes calendarEditor
+  mutation eventCreate(surfaceId: String, input: api.surfaces.CreateCalendarEventRequest) via api.surfaces.createCalendarEvent(surfaceId, body: input) {
+    optimistic: calendar(surfaceId, ..)
+    changes: [calendarEditor, calendarFailure]
+  }
+  mutation eventUpdate(surfaceId: String, eventId: String, input: api.surfaces.UpdateCalendarEventRequest, version: api.common.ResourceVersion) via api.surfaces.updateCalendarEvent(surfaceId, eventId, body: input, "If-Match": version) {
+    optimistic: calendar(surfaceId, ..)
+    changes: [calendarEditor, calendarFailure]
+  }
+  mutation eventDelete(surfaceId: String, eventId: String, version: api.common.ResourceVersion) via api.surfaces.deleteCalendarEvent(surfaceId, eventId, body: {}, "If-Match": version) {
+    optimistic: calendar(surfaceId, ..)
+    changes: [calendarEditor, calendarFailure]
+  }
+  mutation artifactEventCreate(artifactId: String, input: api.surfaces.CreateCalendarEventRequest) via api.artifacts.createArtifactCalendarEvent(artifactId, body: input) {
+    optimistic: artifactCalendar(artifactId, ..)
+    changes: [calendarEditor, calendarFailure]
+  }
+  mutation artifactEventUpdate(artifactId: String, eventId: String, input: api.surfaces.UpdateCalendarEventRequest, version: api.common.ResourceVersion) via api.artifacts.updateArtifactCalendarEvent(artifactId, eventId, body: input, "If-Match": version) {
+    optimistic: artifactCalendar(artifactId, ..)
+    changes: [calendarEditor, calendarFailure]
+  }
+  mutation artifactEventDelete(artifactId: String, eventId: String, version: api.common.ResourceVersion) via api.artifacts.deleteArtifactCalendarEvent(artifactId, eventId, body: {}, "If-Match": version) {
+    optimistic: artifactCalendar(artifactId, ..)
+    changes: [calendarEditor, calendarFailure]
+  }
+
+  // Documents. Edits merge (Yjs): the state is read whole once, then updates go both ways.
+  lazy document(surfaceId: String): api.surfaces.SurfaceDocumentStateResponse from api.surfaces.getSurfaceDocumentState(surfaceId) {
+    live: api.events.SurfaceDocumentUpdated
+  }
+  lazy artifactDocument(artifactId: String): api.surfaces.SurfaceDocumentStateResponse from api.artifacts.getArtifactDocumentState(artifactId) {
+    live: api.events.SurfaceDocumentUpdated
+  }
+  /// Plain text, for a server or app too old to edit together.
+  lazy documentText(surfaceId: String): api.surfaces.SurfaceDocument from api.surfaces.getSurfaceDocument(surfaceId) {
+    sync: manual
+  }
+  lazy artifactDocumentText(artifactId: String): api.surfaces.SurfaceDocument from api.artifacts.getArtifactDocument(artifactId) {
+    sync: manual
+  }
+  state documentSync: Map<String, "synced" | "saving" | "offline"> = {}
+  state documentPresence: Map<String, [Presence]> = {}
+  mutation documentSubscribe(surfaceId: String, streamId: String) via api.surfaces.subscribeSurfaceDocument(surfaceId, body: { streamId: streamId }) {
+    changes: documentPresence
+  }
+  mutation documentUnsubscribe(surfaceId: String, streamId: String) via api.surfaces.unsubscribeSurfaceDocument(surfaceId, body: { streamId: streamId })
+  mutation documentUpdateSend(surfaceId: String, mutationId: String, update: String) via api.surfaces.sendSurfaceDocumentUpdate(surfaceId, body: { mutationId: mutationId, update: update }) {
+    optimistic: document(surfaceId)
+    changes: documentSync
+  }
+  mutation documentPresenceSend(surfaceId: String, streamId: String, awarenessClientId: Int, update: String) via api.surfaces.sendSurfaceDocumentPresence(
+    surfaceId,
+    body: { streamId: streamId, awarenessClientId: awarenessClientId, update: update },
+  )
+  mutation artifactDocumentSubscribe(artifactId: String, streamId: String) via api.artifacts.subscribeArtifactDocument(artifactId, body: { streamId: streamId }) {
+    changes: documentPresence
+  }
+  mutation artifactDocumentUnsubscribe(artifactId: String, streamId: String) via api.artifacts.unsubscribeArtifactDocument(artifactId, body: { streamId: streamId })
+  mutation artifactDocumentUpdateSend(artifactId: String, mutationId: String, update: String) via api.artifacts.sendArtifactDocumentUpdate(artifactId, body: { mutationId: mutationId, update: update }) {
+    optimistic: artifactDocument(artifactId)
+    changes: documentSync
+  }
+  mutation artifactDocumentPresenceSend(artifactId: String, streamId: String, awarenessClientId: Int, update: String) via api.artifacts.sendArtifactDocumentPresence(
+    artifactId,
+    body: { streamId: streamId, awarenessClientId: awarenessClientId, update: update },
+  )
+
+  // System monitors, read while on screen as often as each sample says, at most once a second.
+  lazy monitor(surfaceId: String): api.surfaces.SystemMonitorSnapshot from api.surfaces.getSystemMonitor(surfaceId) {
+    refresh: 1s
+  }
+  lazy hostMonitor: api.surfaces.SystemMonitorSnapshot from api.surfaces.getHostSystemMonitor {
+    refresh: 1s
+  }
+  lazy computerMonitor(computerId: String): api.surfaces.SystemMonitorSnapshot from api.compute.getComputerMonitor(computerId) {
+    refresh: 1s
+    refetch: api.events.RunnersUpdated
+  }
+  state processFilter: String = ""
+  state processSort: { column: String, descending: Bool } = { column: "cpu", descending: true }
+  action processFilterUpdate(value: String) changes processFilter
+  action processSortUpdate(column: String) changes processSort
+
+  screen TodoList(surfaceId: String) { needs: todos(surfaceId) }
+  screen ArtifactTodoList(artifactId: String) { needs: artifactTodos(artifactId) }
+  screen Calendar(surfaceId: String, from: String, to: String, timeZone: String) { needs: calendar(surfaceId, from, to, timeZone) }
+  screen ArtifactCalendar(artifactId: String, from: String, to: String, timeZone: String) { needs: artifactCalendar(artifactId, from, to, timeZone) }
+  screen Document(surfaceId: String) { needs: document(surfaceId) }
+  screen ArtifactDocument(artifactId: String) { needs: artifactDocument(artifactId) }
+  screen SystemMonitor(surfaceId: String) { needs: monitor(surfaceId) }
+  screen HostSystemMonitor { needs: hostMonitor }
+  screen ComputerMonitor(computerId: String) { needs: computerMonitor(computerId) }
+}

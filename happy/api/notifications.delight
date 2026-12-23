@@ -1,0 +1,94 @@
+// Whether and where a member gets push notifications.
+
+use "delight/api"
+
+import "common.delight"
+
+api notifications {
+  title: "Notifications"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// Whether the caller wants notifications on this server, for every device of theirs; a phone
+  /// that reads `granted` asks the OS for push permission and registers.
+  endpoint getNotificationConsent: GET "/v0/notifications/consent" {
+    returns NotificationConsent
+  }
+
+  /// The caller's answer, from the onboarding chat's `notifications` card or Settings, on any
+  /// device. A change is told to their devices (`notifications.consent.updated`, theirs alone, with
+  /// the view) and to the onboarding gates (`onboarding.updated`): granted, the `notifications`
+  /// gate is done; declined, it is skipped where it is optional. The answer is the view.
+  endpoint setNotificationConsent: PUT "/v0/notifications/consent" {
+    body SetNotificationConsentRequest
+    returns NotificationConsent
+  }
+
+  /// Whether the caller is sent push notifications.
+  endpoint getPushSettings: GET "/v0/cloud/push/settings" {
+    returns { enabled: Bool }
+  }
+
+  /// Turns the caller's push notifications on or off.
+  endpoint updatePushSettings: PUT "/v0/cloud/push/settings" {
+    body UpdatePushSettingsRequest
+    returns { enabled: Bool }
+  }
+
+  /// Registers this phone for the caller's push notifications, or renews it.
+  endpoint registerPush: PUT "/v0/cloud/push/registrations/{registrationId}" {
+    path registrationId: String
+    body RegisterPushRequest
+    returns { registration: PushRegistration }
+  }
+
+  /// Stops push notifications to this phone.
+  endpoint unregisterPush: DELETE "/v0/cloud/push/registrations/{registrationId}" {
+    path registrationId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    returns 204
+  }
+
+  /// A member's notification consent as clients read it: `{consent: "granted" | "declined" |
+  /// "unasked", decidedAt: <ms> | null}`.
+  type NotificationConsent {
+    consent: "unasked" | "granted" | "declined"
+    decidedAt: api.common.Timestamp?
+  }
+
+  type SetNotificationConsentRequest {
+    consent: "granted" | "declined"
+  }
+
+  /// One member's push settings.
+  type UpdatePushSettingsRequest {
+    /// Whether they are sent push notifications.
+    enabled: Bool
+  }
+
+  type RegisterPushRequest {
+    /// The OS's push token.
+    token: String
+    platform: "ios" | "android"
+    appId: String
+    locale?: String
+    /// The capability Happy Calls rings the device with; absent or null for none.
+    callToken?: String?
+  }
+
+  type PushRegistration {
+    id: String
+    version: String
+    expiresAt: Int
+    /// Whether calls ring this device.
+    calls: Bool
+  }
+}

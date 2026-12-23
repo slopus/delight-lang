@@ -1,0 +1,142 @@
+// The one host for what outside services start: OAuth callbacks, and webhooks of payments, mail and
+// plugins.
+
+use "delight/api"
+
+api webhooks {
+  title: "The plugin server"
+  auth: none
+  serves: [plugins]
+
+  /// Where a provider sends a person back after a redirect setup, such as an OAuth sign-in. Its
+  /// `state` names the flow that started it; the browser goes back to the app, or sees a page that
+  /// says how it ended.
+  endpoint finishVendorSetup: GET "/{vendor}/{callback}" {
+    path vendor: String
+    path callback: String
+    query state?: String
+    query code?: String
+    query error?: String
+    returns 302
+    /// A page: how the setup ended.
+    returns Bytes
+  }
+
+  /// Stripe's events. A retry of one already applied answers `already_applied`.
+  endpoint receiveStripeEvent: POST "/payments/stripe/webhook" {
+    header "Stripe-Signature": String
+    body Json
+    returns { received: true, outcome: StripeOutcome }
+    errors InvalidSignature, PaymentsUnavailable
+    auth: signature
+    maxBody: "256 KiB"
+  }
+
+  /// The page Stripe sends people back to. With `app=mobile` it opens the app instead.
+  endpoint getPaymentsReturnPage: GET "/payments/return" {
+    query payments?: String
+    query result?: String
+    query app?: "mobile"
+    returns Bytes
+  }
+
+  /// Resend tells of a reply to an email an agent sent. The event holds metadata alone; the
+  /// message is fetched from Resend.
+  endpoint receiveMailEvent: POST "/mail/resend/webhook" {
+    header "svix-id": String
+    header "svix-timestamp": String
+    header "svix-signature": String
+    body Json
+    returns 200
+    auth: signature
+    maxBody: "256 KiB"
+  }
+
+  /// Events of Happy's GitHub App.
+  endpoint receiveGitHubEvent: POST "/github/webhook" {
+    header "X-Hub-Signature-256": String
+    header "X-GitHub-Event": String
+    body Json
+    returns 200
+    auth: signature
+    maxBody: "1 MiB"
+  }
+
+  /// Mail events of the Happy Mail plugin.
+  endpoint receiveHappyMailEvent: POST "/happy-mail/events" {
+    header "svix-id": String
+    header "svix-timestamp": String
+    header "svix-signature": String
+    body Json
+    returns 200
+    auth: signature
+    maxBody: "1 MiB"
+  }
+
+  /// Updates of a team's Telegram bot.
+  endpoint receiveTelegramUpdate: POST "/telegram/webhook" {
+    /// Which bot it is for.
+    query bot: String
+    /// Which setup of the bot's webhook this address belongs to.
+    query hook: String
+    header "X-Telegram-Bot-Api-Secret-Token": String
+    body Json
+    returns 200
+    auth: signature
+  }
+
+  /// A text message to a team's phone number: a signed form post from Twilio.
+  endpoint receiveSms: POST "/phone/sms" {
+    header "X-Twilio-Signature": String
+    body Map<String, String>
+    /// TwiML.
+    returns Bytes
+    auth: signature
+    maxBody: "64 KiB"
+  }
+
+  /// What became of a message sent.
+  endpoint receiveSmsStatus: POST "/phone/status" {
+    header "X-Twilio-Signature": String
+    body Map<String, String>
+    returns Bytes
+    auth: signature
+    maxBody: "64 KiB"
+  }
+
+  /// A call to a team's phone number.
+  endpoint receiveVoiceCall: POST "/phone/voice" {
+    header "X-Twilio-Signature": String
+    body Map<String, String>
+    returns Bytes
+    auth: signature
+    maxBody: "64 KiB"
+  }
+
+  /// How a call goes.
+  endpoint receiveCallStatus: POST "/phone/call_status" {
+    header "X-Twilio-Signature": String
+    body Map<String, String>
+    returns Bytes
+    auth: signature
+    maxBody: "64 KiB"
+  }
+
+  /// What the plugin server's own pages draw with.
+  endpoint getPageFont: GET "/fonts/Figtree.woff2" {
+    returns Bytes
+  }
+
+  endpoint getPageSky: GET "/sky/{image}" {
+    path image: String
+    returns Bytes
+  }
+
+  error InvalidSignature 400 { code: "invalid_signature", error: String }
+  error PaymentsUnavailable 503 { code: "payments_unavailable", error: String }
+
+  enum StripeOutcome {
+    applied, already_applied, pending, ignored, not_ours, other_mode, other_customer,
+    unknown_top_up, currency_mismatch
+  }
+}

@@ -1,0 +1,61 @@
+// What members shared with each other.
+
+use "delight/api"
+
+import "common.delight"
+
+api shares {
+  title: "Shares"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// What people shared with the caller that they still see, newest first, at most 200.
+  endpoint listShares: GET "/v0/shares" {
+    returns { shares: [IncomingShare] }
+  }
+
+  /// Shares `item` with 1 to 64 members, with an optional message. `granted` names who could not
+  /// see it before.
+  endpoint share: POST "/v0/shares" {
+    body ShareRequest
+    returns { shared: [{ userId: String, sharedAt: api.common.Timestamp }], granted: [String] }
+  }
+
+  /// Marks `item` seen in the caller's incoming shares. A change is announced to them as
+  /// `sidebar.updated`, echoing `mutationId`.
+  endpoint markShareSeen: POST "/v0/shares/seen" {
+    body MarkShareSeenRequest
+    returns { item: String, changed: Bool }
+  }
+
+  type ShareRequest {
+    item: String
+    userIds: [String]
+    message?: String
+    mutationId?: String
+  }
+
+  type MarkShareSeenRequest {
+    item: String
+    mutationId?: String
+  }
+
+  type IncomingShare {
+    /// As the sidebar names it: `space:<id>`, `automaton:<id>` or `artifact:<id>`.
+    item: String
+    title: String
+    agentId?: String
+    byUserId: String
+    at: api.common.Timestamp
+    message: String?
+    new: Bool
+    canShare?: Bool
+  }
+}

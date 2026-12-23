@@ -1,0 +1,107 @@
+// TCP into the networks agents work in, by CONNECT or over a WebSocket.
+
+use "delight/api"
+
+import "common.delight"
+import "workspaces.delight"
+
+api network {
+  title: "Network tunnels"
+  auth: bearer
+  serves: [local]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// The network that agent's
+  /// connections leave from, and its `kind` when the daemon reports one. Protocol 28 or newer; an
+  /// older daemon answers `404`.
+  endpoint getWorkspaceAgentNetwork: GET "/v0/workspaces/{workspaceId}/agents/{agentId}/proxy" {
+    path workspaceId: String
+    path agentId: String
+    returns api.workspaces.WorkspaceAgentNetworkResponse
+    serves: [local, cloud]
+  }
+
+  /// The network that agent's connections leave from. The
+  /// cluster's replacement for `getWorkspaceAgentNetwork`.
+  endpoint getAgentNetwork: GET "/v0/agents/{agentId}/proxy" {
+    path agentId: String
+    returns api.workspaces.WorkspaceAgentNetworkResponse
+    serves: [local, cloud]
+  }
+
+  /// Tunnels TCP through an agent's network, found by the agent alone.
+  endpoint openAgentProxy: CONNECT "/v0/agents/{agentId}/proxy" {
+    path agentId: String
+    returns Bytes
+    serves: [cloud]
+  }
+
+  /// The WebSocket twin of `openAgentProxy`, for networks that block CONNECT.
+  endpoint openAgentProxySocket: GET "/v0/agents/{agentId}/proxy/websocket" {
+    path agentId: String
+    returns 101 TunnelSocket
+    serves: [cloud]
+  }
+
+  /// Tunnels TCP through a network by its ID.
+  endpoint openNetworkProxy: CONNECT "/v0/networks/{network}/proxy" {
+    path network: String
+    returns Bytes
+    serves: [cloud]
+  }
+
+  /// The WebSocket twin of `openNetworkProxy`.
+  endpoint openNetworkProxySocket: GET "/v0/networks/{network}/proxy/websocket" {
+    path network: String
+    returns 101 TunnelSocket
+    serves: [cloud]
+  }
+
+  /// Tunnels TCP through a workspace's network.
+  endpoint openWorkspaceProxy: CONNECT "/v0/workspaces/{workspaceId}/proxy" {
+    path workspaceId: String
+    returns Bytes
+  }
+
+  /// The WebSocket twin of `openWorkspaceProxy`.
+  endpoint openWorkspaceProxySocket: GET "/v0/workspaces/{workspaceId}/proxy/websocket" {
+    path workspaceId: String
+    returns 101 TunnelSocket
+  }
+
+  /// Tunnels TCP through the network of an agent in a workspace.
+  endpoint openWorkspaceAgentProxy: CONNECT "/v0/workspaces/{workspaceId}/agents/{agentId}/proxy" {
+    path workspaceId: String
+    path agentId: String
+    returns Bytes
+  }
+
+  /// The WebSocket twin of `openWorkspaceAgentProxy`.
+  endpoint openWorkspaceAgentProxySocket: GET "/v0/workspaces/{workspaceId}/agents/{agentId}/proxy/websocket" {
+    path workspaceId: String
+    path agentId: String
+    returns 101 TunnelSocket
+  }
+
+  /// Tunnels TCP to where a live artifact's address points.
+  endpoint openArtifactProxy: CONNECT "/v0/artifacts/{artifactId}/proxy" {
+    path artifactId: String
+    returns Bytes
+  }
+
+  /// The WebSocket twin of `openArtifactProxy`.
+  endpoint openArtifactProxySocket: GET "/v0/artifacts/{artifactId}/proxy/websocket" {
+    path artifactId: String
+    returns 101 TunnelSocket
+  }
+
+  /// One TCP stream over a WebSocket: binary messages of at most 1 MiB each, an empty one
+  /// half-closing that side.
+  type TunnelSocket = Bytes
+}

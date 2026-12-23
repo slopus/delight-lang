@@ -1,0 +1,172 @@
+// Identifiers, times and errors every block shares.
+
+use "delight/api"
+
+api common {
+  title: "Common types"
+
+  /// The request is malformed: a field is missing, unknown or out of range.
+  error InvalidRequest 400 { code: "invalid_request", error: String }
+  /// No sign-in, or one that no longer holds.
+  error Unauthorized 401 { code: "unauthorized", error: String }
+  /// Signed in, but not allowed; a deny policy's reason is in `error`.
+  error Forbidden 403 { code: "forbidden", error: String }
+  /// Nothing by that ID that the caller may see.
+  error NotFound 404 { code: "not_found", error: String }
+  /// The resource changed since the version the caller saw, or its state refuses the request. A
+  /// stale version carries `currentVersion` and the resource as it stands.
+  error Conflict 409 { code: "conflict", error: String, currentVersion?: ResourceVersion }
+  /// The body is larger than the route takes.
+  error TooLarge 413 { code: "too_large", error: String }
+  /// This server or build does not do that.
+  error Unsupported 501 { code: "unsupported", error: String }
+  /// It cannot answer now; try again.
+  error Unavailable 503 { code: "unavailable", error: String }
+  /// A fault of the server's.
+  error Internal 500 { code: "internal", error: String }
+  /// Too many requests; `Retry-After` says how many seconds to wait.
+  error RateLimited 429 { code: "rate_limited", error: String }
+
+  /// A picture a person or agent put on a task, a Happy Space, or a channel. Its bytes are served
+  /// by
+  /// the entity's own `/avatar` route; the ThumbHash stands in until they arrive.
+  type EntityAvatar {
+    kind: "image"
+    source: "user" | "generated"
+    thumbhash: String
+  }
+
+  /// A CUID2 identifier: opaque, URL-safe, and never ordered by the client.
+  type Cuid2 = String
+
+  /// An installation's identity from health, used by instance links: a 24-character CUID2.
+  type InstanceId = String @pattern("^[a-z][a-z0-9]{23}$")
+
+  /// A UUIDv7 position in the event journal; greater means newer.
+  type EventCursor = String
+
+  /// A UUIDv7 resource version, minted at the moment the resource changed.
+  type ResourceVersion = String
+
+  /// Unix epoch milliseconds.
+  type Timestamp = Int
+
+  /// A derived unread count; the daemon stops counting at 100, which clients show as "99+".
+  type UnreadCount = Int @min(0) @max(100)
+
+  /// The opaque echo a client attaches to a mutation to recognize its own change.
+  type MutationId = String
+
+  /// An effort level, named by the config catalog (`"medium"`, `"xhigh"`, …).
+  ///
+  /// The catalog is data the daemon serves rather than a fixed set, so the values
+  /// a model allows are read from its definition in `GET /v0/config`.
+  type Effort = String
+
+  /// A service tier, named by the config catalog.
+  type ServiceTier = String
+
+  /// How much a run is allowed to do without asking, as the wire carries it.
+  ///
+  /// The modes are `"auto"` and `"full_access"`. Read only and Workspace write were removed: a
+  /// daemon
+  /// never returns them and runs them as Auto when an older client sends them. Stored messages,
+  /// drafts, and older daemons may still name them, so this schema keeps reading them; pass a value
+  /// through normalizePermissionMode before showing or sending it.
+  enum PermissionMode { read_only, workspace_write, auto, full_access }
+
+  /// Installation-local identity observed from the credential actually used, never a token.
+  type MessageAccount {
+    id: String @minLength(1) @maxLength(256)
+    label?: String @minLength(1) @maxLength(256)
+  }
+
+  /// The model selection and permission mode a message runs with.
+  type MessageMode {
+    /// Requested route in composer/user modes; actual concrete route in execution snapshots.
+    providerId: String
+    /// Output-only canonical family captured at execution, not today's provider catalog.
+    providerType?: String @minLength(1) @maxLength(128)
+    /// Only in configuration/error execution snapshots; absent from requested/user modes.
+    account?: MessageAccount?
+    modelId: String
+    effort: Effort
+    /// `null` means the provider's default tier.
+    serviceTier: ServiceTier?
+    permissionMode: PermissionMode
+  }
+
+  /// A folder on this machine.
+  type HostCompute {
+    path: String
+    type: "host"
+  }
+
+  /// A configured runner's ID; the same rule as remote connection IDs.
+  type RunnerId = String @pattern("^[a-z][a-z0-9_-]{0,63}$")
+
+  /// A container the daemon runs work in.
+  type DockerCompute {
+    image: String
+    /// The workspace folder, mounted at the same place in the container. Absent on older daemons.
+    path?: String
+    /// The runner holding the folder; absent when it is on the daemon's machine.
+    runnerId?: RunnerId
+    type: "docker"
+  }
+
+  /// A folder on a runner, with `path` in the runner's own filesystem.
+  type RunnerCompute {
+    /// `null` for the home project until its runner has first connected.
+    path: String?
+    runnerId: RunnerId
+    type: "runner"
+  }
+
+  /// Where files live and where work on them executes.
+  type Compute = HostCompute | DockerCompute | RunnerCompute
+
+  /// A compute chosen before anything runs, so it carries no addressing yet.
+  type ComputeSelection =
+    | { type: "host" }
+    | {
+      image: String
+      /// Equal to the project's runner when present.
+      runnerId?: RunnerId
+      type: "docker"
+    }
+    | { runnerId: RunnerId, type: "runner" }
+
+  /// How far a project or workspace got through its setup.
+  type InitializationState {
+    /// How many setup runs have been attempted.
+    attempt: Int
+    /// A human-readable message when setup failed.
+    error: String?
+    status: "initializing" | "ready" | "failed"
+  }
+
+  /// Where a repository stands, as reported on projects, workspaces, and git state.
+  type GitSummary {
+    ahead: Int
+    behind: Int
+    /// The current branch; absent or `null` on a detached HEAD.
+    branch?: String?
+    detached: Bool
+    head: String
+    upstream: String?
+  }
+
+  /// A public key, as JOSE writes it.
+  type JsonWebKey {
+    kty: String
+    crv?: String
+    x?: String
+    y?: String
+    n?: String
+    e?: String
+    kid: String
+    alg: String
+    use: "sig"
+  }
+}

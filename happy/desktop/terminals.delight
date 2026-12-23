@@ -1,0 +1,69 @@
+use "delight/store"
+
+import "../api/events.delight"
+import "../api/network.delight"
+import "../api/workspaces.delight"
+import "shared.delight"
+
+/// Terminals, browser networks and this device's hardware and ports, shared with a workspace.
+///
+/// Replicates `happyAgentTerminalStore`, `happyAgentDeviceBridgesStore`.
+store terminals {
+  scope: server
+  idempotencyKey: mutationId
+
+  type Terminal {
+    status: "connecting" | "connected" | "disconnected" | "exited" | "error"
+    title: String
+    cols: Int
+    rows: Int
+    colorScheme: "dark" | "light"
+    exitCode: Int?
+    error?: store.shared.Failure
+  }
+
+  /// By panel tab. A terminal that disconnects attaches again to the same one.
+  state terminals: Map<String, Terminal> = {}
+  mutation terminalOpen(workspaceId: String, input: api.workspaces.OpenTerminalRequest) via api.workspaces.openTerminal(workspaceId, body: input) {
+    changes: terminals
+  }
+  mutation terminalResize(workspaceId: String, terminalId: String, cols: Int, rows: Int) via api.workspaces.resizeTerminal(workspaceId, terminalId, body: { cols: cols, rows: rows }) {
+    optimistic: terminals
+  }
+  mutation terminalStop(workspaceId: String, terminalId: String) via api.workspaces.stopTerminal(workspaceId, terminalId) {
+    changes: terminals
+  }
+  /// The screen as it is, then what the program writes; what the person types goes the other way.
+  lazy terminalStream(workspaceId: String, terminalId: String): Bytes from api.workspaces.attachTerminal(workspaceId, terminalId)
+
+  /// The network a browser tab opens pages on: the agent's computer or container.
+  lazy network(agentId: String): api.workspaces.WorkspaceAgentNetworkResponse from api.network.getAgentNetwork(agentId)
+
+  lazy bridges(workspaceId: String): api.workspaces.WorkspaceBridgeListResponse from api.workspaces.listWorkspaceBridges(workspaceId) {
+    refetch: api.events.BridgesCapabilitiesUpdated
+    live: [api.events.BridgeCreated, api.events.BridgeUpdated]
+  }
+  /// USB devices plugged in here, as the host lists them.
+  state usbDevices: [{ busId: String, name: String, vendorId: String, productId: String }] = []
+  state bridgeHost: { status: "connecting" | "ready" | "appOutdated" | "error", message?: String } = { status: "connecting" }
+  state usbAttaching: [String] = []
+  state usbError: { busId: String, message: String }?
+  state portForms: {
+    workspaceToLocal: { pending: Bool, error?: String },
+    localToWorkspace: { pending: Bool, error?: String },
+  } = { workspaceToLocal: { pending: false }, localToWorkspace: { pending: false } }
+  mutation usbAttach(workspaceId: String, busId: String, name?: String) via api.workspaces.openUsbBridge(workspaceId, busId, name) {
+    changes: [bridges(workspaceId), usbAttaching, usbError]
+  }
+  /// Makes a port of the workspace reachable on this device.
+  mutation portOpen(workspaceId: String, port: Int, name?: String) via api.workspaces.openPortBridge(workspaceId, port, name) {
+    changes: [bridges(workspaceId), portForms]
+  }
+  mutation bridgeClose(workspaceId: String, bridgeId: String) via api.workspaces.closeWorkspaceBridge(workspaceId, bridgeId, body: {}) {
+    optimistic: bridges(workspaceId)
+  }
+
+  screen Terminal(workspaceId: String, terminalId: String) { needs: terminalStream(workspaceId, terminalId) }
+  screen Browser(agentId: String) { needs: network(agentId) }
+  screen Devices(workspaceId: String) { needs: bridges(workspaceId) }
+}

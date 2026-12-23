@@ -1,0 +1,199 @@
+use "delight/store"
+
+import "../api/clusterSecrets.delight"
+import "../api/common.delight"
+import "../api/events.delight"
+import "../api/plugins.delight"
+import "../api/policies.delight"
+import "../api/secrets.delight"
+import "../api/server.delight"
+import "connection.delight"
+import "shared.delight"
+
+/// The server's own settings pages: configuration, voice, instructions, policies, plugins,
+/// skills and secrets. A page polls only while it is on screen, for what no event announces.
+///
+/// Replicates `happyAgentVoiceSettingsStore`, `happyAgentOnboardingSettingsStore`,
+/// `happyAgentInstructionsStore`, `happyAgentSecurityPolicyStore`, `happyAgentPoliciesStore`,
+/// `happyAgentPluginsStore`, `happyAgentDaemonPluginsStore`, `happyAgentGlobalSkillsStore`,
+/// `happyAgentSkillsStore`, `happyAgentSecretsStore`, `happyAgentClusterSecretsStore`.
+store administration {
+  scope: server
+  idempotencyKey: mutationId
+
+  /// A long text being edited over the saved one.
+  type DocumentDraft {
+    text: String
+    saving: Bool
+    error?: store.shared.Failure
+  }
+
+  // Configuration: the server's name, onboarding gates, task auto-archive and read receipts, and
+  // the model, effort, speed and prompt of the voice.
+  /// The configuration again, read every 4 s while a page of it is open.
+  lazy config: api.server.ConfigResponse from api.server.getConfig {
+    refresh: 4s
+    refetch: [api.events.ConfigUpdated, api.events.OnboardingUpdated]
+  }
+  /// Setting names on their way to the server.
+  state configSaving: [String] = []
+  state configSaveError: store.shared.Failure?
+  mutation configUpdate(patch: api.server.ConfigPatch) via api.server.patchConfig(body: patch) {
+    optimistic: [config, configSaving]
+    changes: [store.connection.config, configSaveError]
+  }
+  /// The voice's prompt being edited; the revision counts saves, so a call knows to restart.
+  state voicePrompt: { draft?: String, revision: Int } = { revision: 0 }
+  action voicePromptUpdate(draft?: String) changes voicePrompt
+
+  // Instructions and security policy every agent follows.
+  lazy instructions: api.server.InstructionsResponse from api.server.getInstructions {
+    refresh: 4s
+  }
+  lazy securityPolicy: api.server.SecurityPolicyResponse from api.server.getSecurityPolicy {
+    refresh: 4s
+  }
+  state instructionsDraft: DocumentDraft?
+  state securityPolicyDraft: DocumentDraft?
+  action instructionsDraftUpdate(text?: String) changes instructionsDraft
+  action securityPolicyDraftUpdate(text?: String) changes securityPolicyDraft
+  mutation instructionsSave(instructions: String) via api.server.putInstructions(body: { instructions: instructions }) {
+    changes: [instructions, instructionsDraft]
+  }
+  mutation securityPolicySave(policy: String) via api.server.putSecurityPolicy(body: { policy: policy }) {
+    changes: [securityPolicy, securityPolicyDraft]
+  }
+
+  // Policies.
+  lazy policies: { policies: [api.policies.Policy], canChange: Bool } from api.policies.listPolicies {
+    refresh: 10s
+    refetch: api.events.PoliciesChanged
+  }
+  /// What a rule of this kind can say.
+  lazy policySchema(kind: api.policies.PolicyKind): api.policies.PolicyKindSchema from api.policies.getPolicySchema(kind)
+  mutation policyCreate(input: api.policies.CreatePolicyRequest) via api.policies.createPolicy(body: input) {
+    invalidates: policies
+  }
+  mutation policyUpdate(policyId: String, input: api.policies.UpdatePolicyRequest) via api.policies.updatePolicy(policyId, body: input) {
+    invalidates: policies
+  }
+  mutation policyEnabledUpdate(policyId: String, enabled: Bool, version: String) via api.policies.setPolicyEnabled(policyId, body: { enabled: enabled, version: version }) {
+    optimistic: policies
+  }
+  mutation policyDelete(policyId: String, version: api.common.ResourceVersion) via api.policies.deletePolicy(policyId, "If-Match": version) {
+    optimistic: policies
+  }
+
+  // Plugins of a Happy Cloud server.
+  lazy plugins: api.plugins.AvailablePluginListResponse from api.plugins.listAvailablePlugins {
+    refresh: 30s
+    refetch: api.events.PluginsChanged
+  }
+  lazy installations: { installations: [api.plugins.ListedInstallation], canManage: Bool } from api.plugins.listCloudInstallations {
+    refresh: 30s
+    refetch: api.events.PluginsChanged
+  }
+  lazy defaultTools(installationId: String): api.plugins.DefaultTools from api.plugins.getDefaultTools(installationId) {
+    refetch: api.events.PluginsChanged
+  }
+  mutation pluginInstall(input: api.plugins.InstallCloudPluginRequest) via api.plugins.installCloudPlugin(body: input) {
+    invalidates: installations
+  }
+  mutation installationRemove(installationId: String) via api.plugins.uninstallCloudPlugin(installationId) {
+    optimistic: installations
+  }
+  mutation installationConfigure(installationId: String, method: String, values: Map<String, String>) via api.plugins.configurePlugin(installationId, body: { method: method, values: values }) {
+    invalidates: installations
+  }
+  /// Answers with the vendor's page to open; the installation changes when the person finishes.
+  mutation installationConnect(installationId: String, method: String) via api.plugins.connectPlugin(installationId, body: { method: method })
+  mutation installationDisconnect(installationId: String) via api.plugins.disconnectPlugin(installationId, body: {}) {
+    invalidates: installations
+  }
+  mutation installationEnabledUpdate(installationId: String, enabled: Bool) via api.plugins.setInstallationEnabled(installationId, body: { enabled: enabled }) {
+    optimistic: installations
+  }
+  mutation installationLabelUpdate(installationId: String, label?: String) via api.plugins.setInstallationLabel(installationId, body: { label: label }) {
+    optimistic: installations
+  }
+  /// Which tools agents have without asking: all, some, or whole groups.
+  mutation defaultToolsUpdate(installationId: String, tools: { allTools: true } | { tools: [String] } | { groups: [String] }) via api.plugins.setDefaultTools(installationId, body: tools) {
+    optimistic: defaultTools(installationId)
+  }
+
+  // Plugins of a local daemon.
+  lazy daemonPlugins: api.plugins.PluginInstallationListResponse from api.plugins.listPlugins {
+    refetch: api.events.PluginsUpdated
+  }
+  mutation daemonPluginInstall(pluginId: String, pluginVersion: String) via api.plugins.installPlugin(body: { pluginId: pluginId, version: pluginVersion }) {
+    changes: daemonPlugins
+  }
+  mutation daemonPluginUninstall(installationId: String) via api.plugins.uninstallPlugin(installationId, body: {}) {
+    changes: daemonPlugins
+  }
+
+  // Skills, read only.
+  lazy skills: [api.server.GlobalSkill] from api.server.listGlobalSkills {
+    page: cursor
+    refetch: api.events.SkillsUpdated
+  }
+  lazy skillFiles(skillId: String): [api.server.GlobalSkillFile] from api.server.listGlobalSkillFiles(skillId) {
+    page: cursor
+    refetch: api.events.SkillsUpdated
+  }
+  lazy skillFile(skillId: String, path: String): Bytes from api.server.readGlobalSkillFile(skillId, path)
+
+  // Secrets of a local daemon. Values go up and never come back.
+  lazy secrets: [api.secrets.Secret] from api.secrets.listSecrets {
+    key: id
+    page: cursor
+    refetch: [api.events.SecretCreated, api.events.SecretUpdated, api.events.SecretRemoved]
+  }
+  /// Read again before a card changes it, for its newest version.
+  lazy secret(secretId: String): api.secrets.Secret from api.secrets.getSecret(secretId) {
+    sync: manual
+  }
+  mutation secretCreate(input: api.secrets.CreateSecretRequest) via api.secrets.createSecret(body: input) {
+    changes: secrets
+  }
+
+  // Secrets of a Happy Cloud server.
+  lazy clusterSecrets: [api.clusterSecrets.ClusterSecret] from api.clusterSecrets.listClusterSecrets {
+    key: id
+    page: cursor
+    refresh: 4s
+    refetch: [
+      api.events.ClusterSecretCreated,
+      api.events.ClusterSecretUpdated,
+      api.events.ClusterSecretRemoved,
+      api.events.ClusterSecretAttached,
+      api.events.ClusterSecretDetached,
+      api.events.ClusterSecretsChanged,
+    ]
+  }
+  mutation clusterSecretCreate(input: api.clusterSecrets.CreateClusterSecretRequest) via api.clusterSecrets.createClusterSecret(body: input) {
+    changes: clusterSecrets
+  }
+  mutation clusterSecretUpdate(secretId: String, input: api.clusterSecrets.UpdateClusterSecretRequest, version: api.common.ResourceVersion) via api.clusterSecrets.updateClusterSecret(secretId, body: input, "If-Match": version) {
+    changes: clusterSecrets
+  }
+  mutation clusterSecretDelete(secretId: String, version: api.common.ResourceVersion) via api.clusterSecrets.deleteClusterSecret(secretId, body: {}, "If-Match": version) {
+    optimistic: clusterSecrets
+  }
+  /// The current code of a two-factor secret, shown until it expires.
+  lazy secretCode(secretId: String): { code: String, expiresAt: Int, period: Int, serverTime: Int } from api.clusterSecrets.getSecretCode(secretId) {
+    sync: manual
+  }
+
+  screen ServerSettings { needs: config }
+  screen InstructionsSettings { needs: [instructions, securityPolicy] }
+  screen Policies { needs: policies }
+  screen PolicyEditor(kind: api.policies.PolicyKind) { needs: [policies, policySchema(kind)] }
+  screen Plugins { needs: [plugins, installations] }
+  screen Plugin(installationId: String) { needs: [installations, defaultTools(installationId)] }
+  screen DaemonPlugins { needs: [plugins, daemonPlugins] }
+  screen Skills { needs: skills }
+  screen Skill(skillId: String, path: String) { needs: [skillFiles(skillId), skillFile(skillId, path)] }
+  screen Secrets { needs: secrets }
+  screen ClusterSecrets { needs: clusterSecrets }
+}

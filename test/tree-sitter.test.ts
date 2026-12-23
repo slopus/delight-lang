@@ -1,0 +1,157 @@
+// The generated tree-sitter grammars see the same tree as the Ohm grammars,
+// colour every name, and are up to date in tree-sitter/.
+
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+
+import type { Node } from 'ohm-js';
+
+import { type Definition, loadDefinition } from '../src/definition.ts';
+import { DefinitionError } from '../src/diagnostics.ts';
+import { COLOURS } from '../src/highlight.ts';
+import { highlightsSource, languageName, writeTreeSitter } from '../src/tree-sitter.ts';
+
+const root = join(import.meta.dirname, '..');
+const read = (path: string) => readFileSync(join(root, path), 'utf8');
+const definitions = [loadDefinition(join(root, 'dsl/api')), loadDefinition(join(root, 'dsl/store'))];
+const flags = loadDefinition(join(root, 'examples/flags/flags'));
+
+mkdirSync(join(root, '.context'), { recursive: true });
+const temp = mkdtempSync(join(root, '.context/tree-sitter-'));
+after(() => rmSync(temp, { recursive: true }));
+
+/** tree-sitter's own program, to check what we generate; the toolkit does not need it. */
+const CLI = createRequire(import.meta.url).resolve('tree-sitter-cli/cli.js');
+
+function run(folder: string, ...args: string[]): string {
+  const env = { ...process.env, TREE_SITTER_DIR: temp, XDG_CACHE_HOME: join(temp, 'cache'), NO_COLOR: '1' };
+  const r = spawnSync(process.execPath, [CLI, ...args], { cwd: folder, env, encoding: 'utf8', maxBuffer: 1 << 28 });
+  assert.equal(r.status, 0, `tree-sitter ${args.join(' ')}\n${r.stdout.slice(0, 4000)}\n${r.stderr}`);
+  return r.stdout;
+}
+
+/** The bodies of the blocks of a file, by keyword. */
+function blocks(path: string): { keyword: string; body: string }[] {
+  return [...read(path).matchAll(/^(\w+) \w+ \{\n([\s\S]*?)^\}/gm)].map((m) => ({ keyword: m[1]!, body: m[2]! }));
+}
+
+/** Every node of the Ohm parse that tree-sitter shows too, as `name line:byte`. */
+function ohmNodes(d: Definition, src: string): string[] {
+  const match = d.grammar.match(src, d.start);
+  assert.ok(match.succeeded());
+  const starts = [0, ...[...src.matchAll(/\n/g)].map((m) => m.index + 1)];
+  const out: string[] = [];
+  const visit = (node: Node) => {
+    const name = node.ctorName.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
+    if (d.syntax.rules.has(name)) {
+      const at = node.source.startIdx;
+      const row = starts.findLastIndex((s) => s <= at);
+      out.push(`${name} ${row}:${Buffer.byteLength(src.slice(starts[row], at))}`);
+    }
+    // Ohm goes into tokens; tree-sitter only into those made of names.
+    if (/^[a-z]/.test(node.ctorName) && d.syntax.rules.get(name)?.t === 'token') return;
+    node.children.forEach(visit);
+  };
+  const semantics = d.grammar.createSemantics().addOperation<void>('nodes', {
+    _nonterminal(this: Node) {
+      visit(this);
+    },
+    _iter() {},
+    _terminal() {},
+  });
+  semantics(match)['nodes']();
+  return out.slice(1).sort();
+}
+
+const samples = (process.env['ALL_HAPPY']
+  ? (['api', 'desktop'] as const).flatMap((dir) => readdirSync(join(root, 'happy', dir)).map((f) => `happy/${dir}/${f}`))
+  : ['happy/api/common.delight', 'happy/api/network.delight', 'happy/api/tasks.delight', 'happy/desktop/feed.delight', 'happy/desktop/workspace.delight']
+).concat('examples/todos/app.delight', 'examples/flags/app.delight');
+
+before(() => {
+  writeTreeSitter(temp, [...definitions, flags]);
+  // A theme that has every colour a definition may use.
+  const theme = Object.fromEntries(COLOURS.map((c) => [c, '#808080']));
+  writeFileSync(join(temp, 'config.json'), JSON.stringify({ 'parser-directories': [], theme }));
+});
+
+test('the generated grammars see what the Ohm grammars see', () => {
+  let count = 0;
+  for (const path of samples) {
+    assert.doesNotMatch(run(join(temp, 'delight'), 'parse', '-p', '.', join(root, path)), /ERROR|MISSING/, path);
+    for (const { keyword, body } of blocks(path)) {
+      const d = [...definitions, flags].find((x) => x.module.endsWith(`/${keyword}`))!;
+      const file = join(temp, 'block.txt');
+      writeFileSync(file, body);
+      const tree = run(join(temp, languageName(d.module)), 'parse', '-p', '.', file);
+      const actual = [...tree.matchAll(/\((\w+) \[(\d+), (\d+)\]/g)].map((m) => `${m[1]} ${m[2]}:${m[3]}`);
+      const nodes = actual.slice(1).filter((n) => !n.startsWith('comment '));
+      assert.deepEqual(nodes.sort(), ohmNodes(d, body), `${path}: ${keyword}`);
+      count += nodes.length;
+    }
+  }
+  assert.ok(count > 5000);
+});
+
+test('everything in a file is coloured', () => {
+  for (const path of samples) {
+    const html = run(temp, 'highlight', '--html', '--layout', 'fragment', join(root, path));
+    const rest = html.replace(/<span class=['"][^'"]+['"]>[^<]*<\/span>/g, '').replace(/<[^>]*>/g, '');
+    assert.equal(rest.trim(), '', path);
+  }
+});
+
+test('code keeps its colours while it is typed', () => {
+  const file = join(temp, 'typing.delight');
+  writeFileSync(file, 'use "delight/store"\nstore app {\n  state a: Int = 1\n  lazy b: String from api.x.y { key: \n  state c: String = "op\n');
+  const html = run(temp, 'highlight', '--html', '--layout', 'fragment', file);
+  for (const word of ['store', 'state', 'lazy', 'from']) assert.match(html, new RegExp(`<span class='keyword'>${word}</span>`));
+});
+
+test("tree-sitter's own program makes the same of grammar.js", () => {
+  for (const name of ['delight', 'delight_api', 'delight_store', 'acme_flags']) {
+    const folder = join(temp, name);
+    run(folder, 'generate', '-o', join(temp, 'theirs', name));
+    for (const file of ['grammar.json', 'parser.c', 'tree_sitter/parser.h', 'tree_sitter/array.h', 'tree_sitter/alloc.h']) {
+      const [ours, theirs] = [join(folder, 'src', file), join(temp, 'theirs', name, file)].map((f) => readFileSync(f, 'utf8'));
+      if (file === 'grammar.json') assert.deepEqual(JSON.parse(ours!), JSON.parse(theirs!), name);
+      else assert.equal(ours, theirs, `${name}: ${file}`);
+    }
+  }
+});
+
+test('tree-sitter/ is up to date', () => {
+  const dir = join(temp, 'committed');
+  writeTreeSitter(dir, definitions);
+  const files = readdirSync(dir, { recursive: true, encoding: 'utf8', withFileTypes: true })
+    .filter((f) => f.isFile())
+    .map((f) => join(f.parentPath, f.name).slice(dir.length + 1));
+  assert.ok(files.length > 10);
+  for (const file of files) {
+    assert.equal(read(`tree-sitter/${file}`), readFileSync(join(dir, file), 'utf8'), `${file}: run npm run generate`);
+  }
+});
+
+test('a definition must colour its names, and only with what it has', () => {
+  const dir = join(temp, 'definition');
+  mkdirSync(dir);
+  const load = (highlight: string) => {
+    writeFileSync(join(dir, 'x.ohm'), 'X <: Base { X = Item*  Item = kw<"item"> ident "=" Value }');
+    writeFileSync(join(dir, 'dsl.yaml'), `module: x\ngrammar: x.ohm\nstart: X\n${highlight}`);
+    return loadDefinition(dir);
+  };
+  const fails = (highlight: string, message: RegExp) =>
+    assert.throws(() => load(highlight), (e) => e instanceof DefinitionError && message.test(e.message), highlight);
+  fails('', /`highlight` is missing/);
+  fails('highlight: {}', /gives no colour to `\$1` of `Item`/);
+  fails('highlight: { Item: { $1: red } }', /unknown colour `red`/);
+  fails('highlight: { Item: { $1: variable, $2: type } }', /`\$2` of `Item`, which is no name or keyword/);
+  fails('highlight: { Item: { $1: variable }, Nope: type }', /`Nope`, which the grammar has no rule for/);
+  fails('highlight: { Item: { $1: [variable, type] } }', /end the list with a colour for the rest/);
+  const { syntax } = load('highlight: { Item: { $1: [{ in: [a], as: constant }, variable] } }');
+  assert.match(highlightsSource(syntax), /\(item child_1: \(name\) @variable\)\n {2}\(#not-any-of\? @variable "a"\)/);
+});

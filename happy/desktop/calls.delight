@@ -1,0 +1,119 @@
+use "delight/store"
+
+import "../api/calls.delight"
+import "../api/events.delight"
+import "../api/live.delight"
+import "../api/messaging.delight"
+import "connection.delight"
+import "shared.delight"
+
+/// Voice calls between people, their recordings, and talking with Happy.
+///
+/// Replicates `callsStore`, `callsHistoryStore`, `gptLiveStore`.
+store calls {
+  scope: server
+  idempotencyKey: mutationId
+
+  type Microphone =
+    | { status: "opening" }
+    | { status: "on" }
+    | { status: "unavailable", error: store.shared.Failure }
+
+  type VoiceCall =
+    | { kind: "idle" }
+    | { kind: "connecting", connectionId: String, restarting: Bool, muted: Bool }
+    | { kind: "active", connectionId: String, muted: Bool, since: Timestamp }
+    | { kind: "ended", connectionId: String, problem: String, message: String, restarting: Bool }
+
+  /// The one call this device is in. The host carries the sound.
+  state active: {
+    channelId: String,
+    callId?: String,
+    phase: "starting" | "connecting" | "live" | "reconnecting",
+    call?: api.calls.Call,
+    selfParticipantId?: String,
+    muted: Bool,
+    microphone: Microphone,
+    since?: Timestamp,
+    /// Who else is heard, and who speaks now.
+    peers: Map<String, { connected: Bool, speaking: Bool }>,
+    selfSpeaking: Bool,
+  }?
+  /// Calls ringing for the person, from events.
+  state incoming: [api.calls.Call] = []
+  state failure: store.shared.Failure?
+  action microphoneMutedUpdate(muted: Bool) changes active
+  action microphoneRetry changes active
+  action failureDismiss changes failure
+
+  lazy call(callId: String): api.calls.Call from api.calls.getCall(callId) {
+    refetch: [api.events.CallsCallUpdated, api.events.CallsRecordingUpdated]
+  }
+  mutation callStart(channelId: String) via api.messaging.startCall(channelId, body: {}) {
+    changes: [active, failure]
+  }
+  mutation callJoin(callId: String) via api.calls.joinCall(callId, body: {}) {
+    changes: [active, incoming, failure]
+  }
+  mutation callLeave(callId: String) via api.calls.leaveCall(callId, body: {}) {
+    optimistic: active
+  }
+  mutation callDecline(callId: String) via api.calls.declineCall(callId, body: {}) {
+    optimistic: incoming
+  }
+  /// Every 15 s while in the call; without it the server lets the person go.
+  mutation callHeartbeat(callId: String) via api.calls.sendCallHeartbeat(callId)
+  /// A fresh media credential before the old one expires.
+  mutation callSessionRefresh(callId: String) via api.calls.refreshCallSession(callId) {
+    changes: active
+  }
+
+  lazy history(channelId: String): [api.calls.Call] from api.messaging.listChannelCalls(channelId) {
+    key: id
+    page: cursor
+    live: [api.events.CallsCallUpdated, api.events.CallsRecordingUpdated]
+  }
+  lazy recording(callId: String): api.calls.CallRecording from api.calls.getCallRecording(callId) {
+    refetch: api.events.CallsRecordingUpdated
+  }
+  lazy recordingTrack(callId: String, participantId: String, track: String): Bytes from api.calls.getRecordedTrack(callId, participantId, track) {
+    sync: manual
+    evict: 10m
+  }
+  state playback: { callId: String, status: "loading" | "playing" | "paused", positionMs: Int }?
+  state playbackFailure: { callId: String, error: store.shared.Failure }?
+  action recordingPlay(callId: String) changes [playback, playbackFailure]
+  action recordingPause changes playback
+  action recordingSeek(callId: String, positionMs: Int) changes playback
+  action playbackFailureDismiss changes playbackFailure
+
+  // Talking with Happy.
+  state voiceEnabled: Bool = false { persist: true }
+  /// The account that pays for voice, by server.
+  state voiceAccountIds: Map<String, String> = {} { persist: true }
+  state voiceCall: VoiceCall = { kind: "idle" }
+  state voiceTranscript: [{ id: String, speaker: "person" | "happy", text: String }] = []
+  state voiceActionStatus: String?
+  /// What the voice talks about, held 30 s after the person looks elsewhere.
+  state voiceFocus: { agentId: String, until: Timestamp }?
+  derived voiceAvailable: Bool from [store.connection.config, voiceEnabled]
+  action voiceEnabledUpdate(enabled: Bool) changes voiceEnabled
+  action voiceAccountSelect(connectionId: String, accountId: String) changes voiceAccountIds
+  action voiceMutedUpdate(muted: Bool) changes voiceCall
+  mutation voiceStart(input: api.live.CreateLiveSessionRequest) via api.live.createLiveSession(body: input) {
+    changes: [voiceCall, voiceTranscript]
+  }
+  mutation voiceEnd(id: String) via api.live.closeLiveSession(id, body: {}) {
+    optimistic: voiceCall
+  }
+  lazy voiceSession(id: String): api.live.LiveSession from api.live.getLiveSession(id) {
+    live: [api.events.LiveSessionCreated, api.events.LiveSessionUpdated]
+  }
+  /// Carries what the voice asks the app to do, and the answers.
+  lazy voiceControl(id: String, windowId: String): api.live.LiveControlServerMessage from api.live.controlLiveSession(id, windowId)
+
+  screen Call(callId: String) { needs: call(callId) }
+  screen CallHistory(channelId: String) { needs: history(channelId) }
+  screen CallRecording(callId: String) { needs: recording(callId) }
+  screen Voice(id: String, windowId: String) { needs: [voiceSession(id), voiceControl(id, windowId)] }
+}

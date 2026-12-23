@@ -1,0 +1,153 @@
+// Pairing a phone directly with the daemon, and the phones paired.
+
+use "delight/api"
+
+import "common.delight"
+
+api mobileConnector {
+  title: "Mobile connector"
+  auth: bearer
+  serves: [local]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// The caller's connector socket, pairing, and paired phones.
+  /// Daemons older than protocol 27 answer `404`.
+  endpoint getMobileConnector: GET "/v0/mobile-connector" {
+    returns MobileConnectorResponse
+  }
+
+  /// Replaces any earlier pairing and returns once its QR
+  /// code is ready, or with a `failed` pairing when the socket could not open.
+  endpoint startMobilePairing: POST "/v0/mobile-connector/pairing" {
+    returns MobileConnectorResponse
+  }
+
+  /// The person at the desktop says the emoji match.
+  endpoint confirmMobilePairing: POST "/v0/mobile-connector/pairing/confirm" {
+    body { pairingId: String }
+    returns MobileConnectorResponse
+  }
+
+  /// Ends an active pairing or dismisses a finished
+  /// one; any other ID changes nothing.
+  endpoint cancelMobilePairing: POST "/v0/mobile-connector/pairing/cancel" {
+    body { pairingId: String }
+    returns MobileConnectorResponse
+  }
+
+  /// Removes a phone and closes its connections.
+  endpoint removeMobileDevice: DELETE "/v0/mobile-connector/devices/{deviceId}" {
+    path deviceId: String
+    returns MobileConnectorResponse
+  }
+
+  /// A phone that scanned the code starts the key exchange. Served on the connector's own socket,
+  /// authenticated by the code's one-time pairing token.
+  endpoint startHandshake: POST "/v0/mobile-connector/handshake" {
+    body { commitment: String, device: MobileDeviceDescription }
+    returns { handshakeId: String, publicKey: String, nonce: String, expiresAt: api.common.Timestamp }
+    auth: pairingToken
+  }
+
+  /// The status, answered when it changes or when `wait` seconds pass.
+  endpoint getHandshake: GET "/v0/mobile-connector/handshake" {
+    query wait?: Int @max(25)
+    returns HandshakeStatus
+    auth: handshake
+  }
+
+  /// The phone's key, which must match its commitment.
+  endpoint revealHandshake: POST "/v0/mobile-connector/handshake/reveal" {
+    body { publicKey: String, nonce: String }
+    returns HandshakeStatus
+    auth: handshake
+  }
+
+  /// The person on the phone says the emoji match: the phone is paired.
+  endpoint confirmHandshake: POST "/v0/mobile-connector/handshake/confirm" {
+    body { mac: String }
+    returns HandshakeStatus
+    auth: handshake
+  }
+
+  /// They say the emoji do not match: nothing is paired.
+  endpoint rejectHandshake: POST "/v0/mobile-connector/handshake/reject" {
+    returns HandshakeStatus
+    auth: handshake
+  }
+
+  /// The connector's socket: off by configuration, closed while unused, or opening, open, failed.
+  enum MobileConnectorStatus { disabled, closed, starting, open, failed }
+
+  enum MobilePairingStatus { waiting, verifying, completed, rejected, expired, cancelled, failed }
+
+  enum MobileDevicePlatform { ios, android, other }
+
+  /// How a phone described itself. The phone chose these values: display them, trust nothing.
+  type MobileDeviceDescription {
+    name: String @minLength(1) @maxLength(128)
+    platform: MobileDevicePlatform
+  }
+
+  /// One of the caller's paired phones.
+  type MobileDevice {
+    id: api.common.Cuid2
+    name: String @minLength(1) @maxLength(128)
+    platform: MobileDevicePlatform
+    /// When pairing completed.
+    createdAt: api.common.Timestamp
+    /// Starts at `createdAt`; moves forward at most once a minute as the phone uses its token.
+    lastSeenAt: api.common.Timestamp
+  }
+
+  /// The caller's current or most recent pairing. A finished one stays until the next start or
+  /// cancel.
+  type MobilePairing {
+    id: api.common.Cuid2
+    status: MobilePairingStatus
+    /// The `happy://direct?…` text to show as a QR code while it can still be used. It holds a
+    /// one-time secret and the socket's secret address: show it on screen, never log or store it.
+    qr: String? @minLength(1)
+    /// Five minutes after the pairing started; both confirmations must come before it.
+    expiresAt: api.common.Timestamp
+    device: MobileDeviceDescription?
+    /// The four emoji to compare, from `verifying` on; show them exactly as given.
+    emoji: [String]? @minLength(4) @maxLength(4)
+    desktopConfirmed: Bool
+    mobileConfirmed: Bool
+    /// An English message for a `failed` pairing.
+    error: String? @minLength(1)
+  }
+
+  /// The mobile connector object: one caller's complete view, versioned by a UUIDv7.
+  type MobileConnector {
+    status: MobileConnectorStatus
+    pairing: MobilePairing?
+    /// Oldest first.
+    devices: [MobileDevice]
+    /// An English message while `status` is `failed`.
+    error: String? @minLength(1)
+    /// Keep the snapshot with the greater version.
+    version: api.common.ResourceVersion
+    updatedAt: api.common.Timestamp
+  }
+
+  /// Every mobile connector route answers with the caller's complete snapshot.
+  type MobileConnectorResponse {
+    mobileConnector: MobileConnector
+  }
+
+  type HandshakeStatus {
+    status: "verifying" | "completed" | "rejected" | "expired"
+    /// Set once completed.
+    deviceId?: api.common.Cuid2
+    /// Proves the daemon derived the same keys.
+    mac?: String
+  }
+}

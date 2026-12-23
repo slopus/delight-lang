@@ -1,0 +1,131 @@
+// The suggestions on the apps' home screen, and starting a task from one.
+
+use "delight/api"
+
+import "common.delight"
+import "tasks.delight"
+
+api homeCards {
+  title: "Home cards"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// The server's cards as every member sees them.
+  endpoint listHomeCards: GET "/v0/home-cards" {
+    returns { cards: [HomeCard] }
+  }
+
+  /// The cards whole, with the prompts agents are given, for whoever may edit them
+  /// (`config.manage`).
+  endpoint getHomeCardsForEditing: GET "/v0/home-cards/edit" {
+    returns { cards: [EditableHomeCard] }
+  }
+
+  /// Replaces the cards, in order; `[]` clears them. A card keeps an image a card has now by its
+  /// digest.
+  endpoint putHomeCards: PUT "/v0/home-cards/edit" {
+    body PutHomeCardsRequest
+    returns { cards: [HomeCard] }
+  }
+
+  /// A card's image, while a card shows it, as the server's picture is served.
+  endpoint getHomeCardImage: GET "/v0/home-cards/images/{digest}" {
+    path digest: String
+    returns Bytes
+  }
+
+  /// Makes a new task for the caller, named after the card, whose first input is the card's context
+  /// and prompt, hidden from the transcript. A retry with the same `id` answers the task it made
+  /// and delivers nothing again.
+  endpoint startHomeCard: POST "/v0/home-cards/{cardId}/start" {
+    path cardId: String
+    body StartHomeCardRequest
+    returns 201 { task: api.tasks.Task, membership: api.tasks.TaskMembership, agentId: String }
+  }
+
+  /// What every member sees: no context, no prompt.
+  type HomeCard {
+    id: String
+    title: String
+    text: String
+    emoji: String?
+    image: {
+      url: String
+      digest: String
+      mime: String
+      width: Int
+      height: Int
+      thumbhash: String
+    }?
+    action: { label: String }
+  }
+
+  /// A card as stored and as its editors read it.
+  type EditableHomeCard {
+    id: String
+    title: String
+    text: String
+    emoji: String?
+    image: HomeCardImage?
+    /// Internal: told to the agent, never to clients that only list the cards.
+    context: String?
+    action: HomeCardAction
+  }
+
+  /// A card's stored image: measured upright.
+  type HomeCardImage {
+    digest: String
+    mime: String
+    width: Int
+    height: Int
+    /// Base64 ThumbHash of its RGBA pixels.
+    thumbhash: String
+  }
+
+  type HomeCardAction {
+    label: String
+    /// The predefined input the agent is given, never shown as the person's message.
+    prompt: String
+  }
+
+  type PutHomeCardsRequest {
+    cards: [HomeCardInput]
+    mutationId?: String
+  }
+
+  /// A card as an editor sends it: its image a file to read or one a card already has.
+  type HomeCardInput {
+    id: String
+    title: String
+    text: String
+    emoji?: String
+    image?: HomeCardImageInput
+    context?: String
+    action: HomeCardAction
+  }
+
+  /// Exactly one of `path` (a file in the agent's filesystem) or `digest` (an image a card has now,
+  /// as `get_home_cards` returns it). The other fields of a returned image are ignored, so a card
+  /// read can be sent back as it is.
+  type HomeCardImageInput {
+    path?: String
+    digest?: String
+  }
+
+  type StartHomeCardRequest {
+    mode?: api.common.MessageMode
+    /// The device starting it, as named in `PUT /v0/environment`.
+    deviceId?: String
+    /// The task's ID, for a retry to find the task the first attempt made.
+    id?: String
+    agentId?: String
+    mutationId?: String
+  }
+}

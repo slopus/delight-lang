@@ -1,0 +1,231 @@
+// The member's own profile, other members' profiles and their signed-in devices.
+
+use "delight/api"
+
+import "common.delight"
+import "tasks.delight"
+import "usage.delight"
+
+api users {
+  title: "People"
+  auth: bearer
+  serves: [local, cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// Resolve up to 100 local user IDs to public display information: team
+  /// members and guests in team mode, guests in standalone mode.
+  endpoint getUsers: GET "/v0/users" {
+    query ids?: String
+    returns UsersResponse
+  }
+
+  /// Always succeeds; an untouched profile is all `null`.
+  endpoint getProfile: GET "/v0/profile" {
+    returns ProfileResponse
+  }
+
+  /// A partial update; a field set to `null` is cleared.
+  endpoint updateProfile: PATCH "/v0/profile" {
+    /// The version the change applies to.
+    header "If-Match": String
+    body ProfileUpdateRequest
+    returns ProfileResponse
+  }
+
+  /// A user's photo bytes; `null` when unchanged.
+  endpoint getUserPhoto: GET "/v0/users/{userId}/photo" {
+    path userId: String
+    header "If-None-Match"?: String
+    returns Bytes
+    returns 304
+  }
+
+  /// The photo bytes; `null` when unchanged.
+  endpoint getProfilePhoto: GET "/v0/profile/photo" {
+    header "If-None-Match"?: String
+    returns Bytes
+    returns 304
+  }
+
+  /// The daemon computes the ThumbHash.
+  endpoint setProfilePhoto: PUT "/v0/profile/photo" {
+    /// The version the change applies to.
+    header "If-Match": String
+    body Bytes
+    returns ProfileResponse
+  }
+
+  endpoint deleteProfilePhoto: DELETE "/v0/profile/photo" {
+    /// The version the change applies to.
+    header "If-Match": String
+    returns ProfileResponse
+  }
+
+  /// The bytes of the photo the caller's sign-in offers, also before their profile is saved. `404`
+  /// when none is offered.
+  endpoint getSuggestedPhoto: GET "/v0/profile/suggested-photo" {
+    returns Bytes
+    serves: [cloud]
+  }
+
+  /// One member as their profile screen shows them. Their tasks are the ones they own, newest
+  /// activity first; usage is null to a caller whose teams lack `usage.view_server` unless the
+  /// profile is their own. An external user answers the same way: the tasks plugins made for them,
+  /// no team role and no connection.
+  endpoint getUserProfile: GET "/v0/users/{userId}/profile" {
+    path userId: String
+    query limit?: Int @min(1) @max(50)
+    returns UserProfile
+    serves: [cloud]
+  }
+
+  /// The devices signed in as the caller, most recently used first.
+  endpoint listDevices: GET "/v0/me/devices" {
+    returns { devices: [Device] }
+    serves: [cloud]
+  }
+
+  /// Signs the caller's device out of this server, or with `?everywhere=true` out of their account
+  /// and every server. The device holding the request's own session is refused unless
+  /// `?includingCurrent=true`.
+  endpoint signOutDevice: DELETE "/v0/me/devices/{id}" {
+    path id: String
+    query everywhere?: Bool
+    query includingCurrent?: Bool
+    returns SignedOutDevice
+    serves: [cloud]
+  }
+
+  /// The photo's ThumbHash placeholder; the bytes come from `GET /v0/profile/photo`.
+  type ProfilePhoto {
+    thumbhash: String
+  }
+
+  /// The current person's profile; display fields start out `null`.
+  type Profile {
+    email: String?
+    name: String?
+    photo: ProfilePhoto?
+    /// Team mode: what the member does. Standalone and older daemons omit it.
+    role?: String?
+    /// Team mode: what the member follows. Standalone and older daemons omit it.
+    follows?: String?
+    /// Local authenticated team user ID, or null outside onboarded team mode. Absent on older
+    /// daemons.
+    userId?: UserId?
+    updatedAt: api.common.Timestamp
+    version: api.common.ResourceVersion
+  }
+
+  /// `GET`, `PATCH /v0/profile`, and the photo routes all answer with this.
+  type ProfileResponse {
+    profile: Profile
+  }
+
+  /// `PATCH /v0/profile` — any subset; a field set to `null` is cleared.
+  type ProfileUpdateRequest {
+    email?: String?
+    /// Echoed verbatim in the events this mutation produces.
+    mutationId?: api.common.MutationId
+    name?: String?
+    /// Team mode only; a standalone daemon refuses it.
+    role?: String? @minLength(1) @maxLength(64)
+    /// Team mode only; a standalone daemon refuses it.
+    follows?: String? @minLength(1) @maxLength(500)
+  }
+
+  /// An installation-local Happy user identity, never a WorkOS identity.
+  type UserId = String @minLength(2) @maxLength(32) @pattern("^[a-z][a-z0-9]*$")
+
+  /// A Happy Cloud external user: a person of another system, such as Telegram, that a plugin
+  /// mirrors
+  /// as a user of their own. Never a team member.
+  type ExternalUserId = String @minLength(5) @maxLength(68) @pattern("^ext_[a-z0-9]{1,64}$")
+
+  /// `"member"` for an organization member who signs in; `"guest"` for a person who reaches an
+  /// exported bot from an outside chat service and has no credentials.
+  enum UserKind { member, guest }
+
+  /// Public display information for one installation-local team member or exported-bot guest.
+  type User {
+    id: UserId
+    name: String @minLength(1)
+    photo: ProfilePhoto?
+    updatedAt: api.common.Timestamp
+    version: api.common.ResourceVersion
+    /// Older daemons omit it; treat a missing kind as `"member"`.
+    kind?: UserKind
+    /// `false` for a guest, who cannot sign in. Older daemons omit it; treat it as `true`.
+    canLogIn?: Bool
+    /// What the member does, such as "designer"; `null` when unset. Older daemons omit it.
+    role?: String? @minLength(1) @maxLength(64)
+    /// What the member follows, such as "all voice features"; `null` when unset.
+    follows?: String? @minLength(1) @maxLength(500)
+  }
+
+  /// `GET /v0/users` — known users in first-requested order, without duplicates.
+  type UsersResponse {
+    users: [User] @maxLength(100)
+  }
+
+  /// One device of `families`, most recently used first (never empty).
+  type Device {
+    id: String
+    current: Bool
+    name: String?
+    kind: String?
+    platform: String?
+    model: String?
+    osVersion: String?
+    appVersion: String?
+    servers: [{ id: String, name: String }]
+    account: Bool
+    createdAt: String?
+    lastUsedAt: String?
+  }
+
+  /// What a sign-out ended.
+  type SignedOutDevice {
+    device: Device?
+    /// The servers it was signed out of.
+    servers: [{ id: String, name: String }]
+    /// Whether its account sign-in ended too.
+    account: Bool
+    everywhere: Bool
+  }
+
+  type UserProfile {
+    user: {
+      id: String
+      name: String
+      photo: { thumbhash: String }?
+      version: String
+      updatedAt: api.common.Timestamp
+      kind: "member" | "external_user"
+      canLogIn: Bool
+      role: String?
+      follows: String?
+      teamRole: String?
+    }
+    stats: {
+      tasks: { total: Int, active: Int }
+      lastActivityAt: api.common.Timestamp?
+      activeDays: Int
+      /// By provider, then model.
+      usage: Map<String, Map<String, api.usage.ModelUsage>>?
+    }
+    recentTasks: [api.tasks.Task]
+    /// Their own AI connections. The person themself reads each status, anyone else only whether
+    /// it is connected.
+    connections: { ai: { claude: ConnectionStatus, chatgpt: ConnectionStatus, apiKey: ConnectionStatus } }
+  }
+
+  /// `invalid`: the vendor rejected it, or its sign-in can no longer be renewed.
+  type ConnectionStatus = { status: "none" | "disabled" | "invalid" | "connected" } | Bool
+}

@@ -1,0 +1,358 @@
+// Versioned graphs of work that run to completion with nobody in the loop. The desktop reads it
+// when the server offers the feature; the routes are the contract's, and not in the cluster's code
+// yet.
+
+use "delight/api"
+
+import "common.delight"
+
+api pipelines {
+  title: "Pipelines"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// The server's pipelines, by name. `head` is a summary.
+  endpoint listPipelines: GET "/v0/pipelines" {
+    returns { pipelines: [Pipeline] }
+  }
+
+  endpoint createPipeline: POST "/v0/pipelines" {
+    body { name: String, description?: String?, definition: PipelineDefinition, message?: String }
+    returns 201 { pipeline: Pipeline }
+    errors PipelineNameTaken, InvalidPipeline
+  }
+
+  /// One pipeline, `head` with its definition.
+  endpoint getPipeline: GET "/v0/pipelines/{pipelineId}" {
+    path pipelineId: String
+    returns { pipeline: Pipeline }
+  }
+
+  /// Publishes nothing. A disabled pipeline refuses triggers.
+  endpoint updatePipeline: PATCH "/v0/pipelines/{pipelineId}" {
+    path pipelineId: String
+    body { name?: String, description?: String?, enabled?: Bool }
+    returns { pipeline: Pipeline }
+    errors PipelineNameTaken
+  }
+
+  /// Archives it and aborts its active runs.
+  endpoint deletePipeline: DELETE "/v0/pipelines/{pipelineId}" {
+    path pipelineId: String
+    returns { pipeline: Pipeline }
+  }
+
+  /// Its versions, newest first, without their definitions.
+  endpoint listPipelineVersions: GET "/v0/pipelines/{pipelineId}/versions" {
+    path pipelineId: String
+    returns { versions: [PipelineVersion] }
+  }
+
+  /// One version with its definition. It never changes.
+  endpoint getPipelineVersion: GET "/v0/pipelines/{pipelineId}/versions/{number}" {
+    path pipelineId: String
+    path number: Int
+    returns { version: PipelineVersion }
+  }
+
+  /// Publishes a definition as the new head.
+  endpoint publishPipelineVersion: POST "/v0/pipelines/{pipelineId}/versions" {
+    path pipelineId: String
+    /// The head it was made from.
+    body { parent: Int, definition: PipelineDefinition, message?: String }
+    returns 201 { pipeline: Pipeline, version: PipelineVersion }
+    errors StaleParent, UnchangedPipeline, InvalidPipeline
+  }
+
+  /// Its runs, newest first, 50 a page. Also for an archived pipeline.
+  endpoint listPipelineRuns: GET "/v0/pipelines/{pipelineId}/runs" {
+    path pipelineId: String
+    query cursor?: String
+    returns { runs: [PipelineRunEntry], nextCursor: String? }
+  }
+
+  /// Every run of the server, child runs and those of archived pipelines included, newest first.
+  endpoint listRuns: GET "/v0/pipeline-runs" {
+    query cursor?: String
+    query limit?: Int @min(1) @max(200) = 50
+    /// `active` lists only queued and running ones.
+    query state?: "active"
+    returns { runs: [ListedPipelineRun], nextCursor: String? }
+  }
+
+  endpoint getRun: GET "/v0/pipeline-runs/{runId}" {
+    path runId: String
+    returns { run: PipelineRun }
+  }
+
+  /// A node's log after an entry's number, oldest first, with the earlier entries that changed.
+  endpoint getNodeLog: GET "/v0/pipeline-runs/{runId}/nodes/{nodeId}/log" {
+    path runId: String
+    path nodeId: String
+    query after?: Int = 0
+    query limit?: Int @min(1) @max(1000) = 200
+    returns {
+      entries: [PipelineLogEntry]
+      nextAfter: Int
+      /// How many of the oldest entries the server let go.
+      dropped: Int
+      changed: [PipelineLogEntry]
+    }
+  }
+
+  /// Aborts the run, its open nodes and the child runs nothing else waits for. An ended run is
+  /// answered as it is.
+  endpoint abortRun: POST "/v0/pipeline-runs/{runId}/abort" {
+    path runId: String
+    returns { run: PipelineRun }
+  }
+
+  /// The person uninstalled the Pipelines feature.
+  error FeatureNotInstalled 403 { code: "feature_not_installed", error: String }
+  error PipelineNameTaken 409 { code: "name_taken", error: String }
+  /// Someone published since: `head` is the current version's number.
+  error StaleParent 409 { code: "stale_parent", error: String, head: Int }
+  error UnchangedPipeline 409 { code: "unchanged", error: String }
+  /// Every problem at once, `path` a JSON pointer into the definition.
+  error InvalidPipeline 422 {
+    code: "invalid_definition"
+    error: String
+    errors: [{ path: String, code: String, message: String }] @maxLength(100)
+  }
+
+  /// A versioned graph of work the cluster runs to completion, with nobody in the loop.
+  type Pipeline {
+    id: String
+    name: String
+    description: String?
+    enabled: Bool
+    head: PipelineVersion
+    lastRun: { id: String, state: PipelineRunState, createdAt: api.common.Timestamp, endedAt: api.common.Timestamp? }?
+    createdBy: PipelineAuthor
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+  }
+
+  type PipelineVersion {
+    number: Int
+    /// SHA-256 of the definition's canonical JSON. Lists' `head` has only this, the number, the
+    /// message and the time.
+    digest: String
+    parent?: Int?
+    message: String
+    author?: PipelineAuthor
+    createdAt: api.common.Timestamp
+    definition?: PipelineDefinition
+  }
+
+  type PipelineAuthor =
+    | { kind: "user", userId: String }
+    | { kind: "agent", agentId: String, userId: String? }
+
+  /// One immutable version's graph and the rules it runs by.
+  type PipelineDefinition {
+    input: PipelineSchema
+    concurrency?: {
+      /// A template over the input, such as `{{input.branch}}`; one group without it.
+      group?: String
+      mode?: "independent" | "supersede" | "queue"
+      batch?: Bool
+    }
+    /// Agents or bots that may run it.
+    triggers: { agents: [String] }
+    /// The ceiling every node's permissions sit under.
+    permissions?: PipelinePermissions
+    root: String
+    nodes: [PipelineNode]
+    edges: [PipelineEdge]
+  }
+
+  /// A strict subset of JSON Schema: `type`, `properties`, `required`, `items`, `enum`,
+  /// `description`. Objects take no unknown property.
+  type PipelineSchema {
+    type: String | [String]
+    properties?: Map<String, PipelineSchema>
+    required?: [String]
+    items?: PipelineSchema
+    enum?: [String | Float | Bool | null]
+    description?: String
+  }
+
+  /// The fields of a definition are strict on the server; the pipelines design document has them
+  /// all. These are the ones clients draw.
+  type PipelineNode {
+    id: String
+    kind: PipelineNodeKind
+    input?: PipelineSchema
+    output?: PipelineSchema
+    permissions?: PipelinePermissions
+    compute?: {
+      acquire?: [{ name: String, pool?: String, computer?: String }]
+      use?: [String]
+      pass?: [String]
+    }
+    timeoutSeconds?: Int
+    /// How several incoming edges combine.
+    join?: "all" | "any"
+    /// A code node's Monty Python.
+    source?: String
+    /// An agent node's.
+    model?: String
+    effort?: String
+    instructions?: String
+    /// A pipeline node's child.
+    pipeline?: String
+  }
+
+  enum PipelineNodeKind { code, agent, pipeline }
+
+  type PipelineEdge {
+    from: String
+    to: String
+    on?: "success" | "failure"
+  }
+
+  type PipelinePermissions {
+    tools?: [String]
+    vaults?: [PipelineGrant]
+    secrets?: [String]
+    repositories?: [PipelineGrant]
+    agents?: [String]
+    pipelines?: [String]
+    egress?: { hosts: [String] }
+    compute?: { pools?: [String], computers?: [String], maxLeases?: Int }
+  }
+
+  type PipelineGrant { id: String, access: "read" | "write" }
+
+  enum PipelineRunState { queued, running, succeeded, failed, aborted, superseded }
+
+  enum PipelineNodeState { pending, running, succeeded, failed, skipped, aborted }
+
+  type PipelineRunTrigger =
+    | { kind: "agent", agentId: String? }
+    | { kind: "pipeline", runId: String, nodeId: String }
+
+  type PipelineRunEntry {
+    id: String
+    version: Int
+    state: PipelineRunState
+    trigger: PipelineRunTrigger
+    /// The run whose pipeline node made it.
+    parentRunId: String?
+    createdAt: api.common.Timestamp
+    startedAt: api.common.Timestamp?
+    endedAt: api.common.Timestamp?
+  }
+
+  type ListedPipelineRun {
+    id: String
+    version: Int
+    state: PipelineRunState
+    trigger: PipelineRunTrigger
+    parentRunId: String?
+    createdAt: api.common.Timestamp
+    startedAt: api.common.Timestamp?
+    endedAt: api.common.Timestamp?
+    pipelineId: String
+    pipelineName: String
+    /// The run still reads; the pipeline's page does not.
+    pipelineArchived: Bool
+  }
+
+  type PipelineRun {
+    id: String
+    version: Int
+    state: PipelineRunState
+    trigger: PipelineRunTrigger
+    parentRunId: String?
+    createdAt: api.common.Timestamp
+    startedAt: api.common.Timestamp?
+    endedAt: api.common.Timestamp?
+    pipelineId: String
+    rootRunId: String
+    /// What `concurrency.group` rendered.
+    group: String?
+    input: Json
+    /// By node, the outputs of the leaves the run reached; null until it ends.
+    result: { outputs: Map<String, Json> }?
+    nodes: [PipelineNodeRun]
+    leases: [{ name: String, computerId: String, holders: [String], releasedAt: api.common.Timestamp? }]
+    childRunIds: [String]
+  }
+
+  type PipelineNodeRun {
+    nodeId: String
+    kind: PipelineNodeKind
+    state: PipelineNodeState
+    status: PipelineStatusLine?
+    /// The last 50, oldest first.
+    statuses: [PipelineStatusLine]
+    input: Json
+    output: Json
+    failure: { code: String, message: String }?
+    agentId: String?
+    childRunId: String?
+    startedAt: api.common.Timestamp?
+    endedAt: api.common.Timestamp?
+    /// By provider, then model.
+    usage?: Map<String, Map<String, PipelineModelUsage>>?
+  }
+
+  type PipelineStatusLine {
+    text: String
+    /// From 0 to 1.
+    progress: Float?
+    at: api.common.Timestamp
+  }
+
+  type PipelineModelUsage {
+    input: Int
+    output: Int
+    cacheRead: Int
+    cacheWrite: Int
+    reasoning: Int
+    /// US dollars, when the provider reports a cost.
+    costUsd?: Float
+  }
+
+  /// One thing a node did. A command or tool call is written as it starts and changed in place,
+  /// under the same `seq`, as it ends.
+  type PipelineLogEntry =
+    | { seq: Int, at: api.common.Timestamp, kind: "output", stream: "stdout" | "stderr", text: String }
+    | {
+      seq: Int
+      at: api.common.Timestamp
+      kind: "command"
+      id: String
+      command: String
+      cwd: String?
+      lease: String?
+      state: "running" | "exited" | "aborted"
+      exitCode: Int?
+      durationMs: Int?
+      /// The last 64 KiB, so far while it runs.
+      output: String
+      outputTruncated: Bool
+    }
+    | {
+      seq: Int
+      at: api.common.Timestamp
+      kind: "tool"
+      id: String
+      name: String
+      summary: String
+      state: "running" | "ok" | "error"
+      durationMs: Int?
+      error: String?
+    }
+    | { seq: Int, at: api.common.Timestamp, kind: "message", text: String }
+    | { seq: Int, at: api.common.Timestamp, kind: "status", text: String, progress: Float? }
+}

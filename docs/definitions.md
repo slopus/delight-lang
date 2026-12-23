@@ -4,7 +4,7 @@ A definition is a folder:
 
 ```
 flags/
-  dsl.yaml     the module's name, its grammar, its AST mapping and its checks
+  dsl.yaml     the module's name, its grammar, its AST mapping, its checks and its colours
   flags.ohm    an Ohm grammar extending Base
   README.md    the spec: what each declaration means and the AST it lowers to
 ```
@@ -20,6 +20,8 @@ grammar: flags.ohm          # one grammar, extending Base
 start: Flags                # the rule a block body must match
 ast: { ... }                # how rules become AST
 checks: [ ... ]             # what to report beyond syntax
+highlight: { ... }          # which colour its names get; required, see highlighting.md
+format: { ... }             # spaces around its own symbols, see formatting.md
 ```
 
 ## Grammar
@@ -42,8 +44,11 @@ Flags <: Base {
   followed by more name characters), `string`, `number`, `duration` (`30s`,
   `5m`, `1h`, `7d`, `250ms`), `boolean`, `nullLiteral`, `literal` (any of
   those), `Value` (literals, `[lists]`, `{objects}` and names), `Items<x>`
-  (a comma list that may end with a comma), `Type` (`T`, `T?`, `[T]`,
-  `T<A, B>`, `a.b.T`) and `Attribute` (`@name(args)`). Comments are `//`;
+  (a comma list that may end with a comma), `Opt<x>` (an item in braces with
+  an optional comma after it), `Type` (`T`, `T?`, `[T]`, `T<A, B>`, `a.b.T`,
+  `A | B`, `{ a: A, b?: B }`, a literal such as `"open"`, or `null`),
+  `Attribute` (`@name(args)`), and `TypeDecl` and `EnumDecl`, for a DSL whose
+  blocks may declare types. Comments are `//`;
   `///` doc comments are comments too, read back with `$doc`.
 - Put the options a declaration accepts into the grammar
   (`kw<"stale"> ":" duration`) rather than accepting any `key: value`: then a
@@ -70,8 +75,12 @@ alternatives, to a **template**. Without a mapping:
 
 Base's own mappings (`dsl/base/base.yaml`) turn strings, numbers, durations
 (milliseconds) and booleans into JSON values, lists and objects into arrays
-and objects, types into `{kind: named | list | optional, ...}` and attributes
-into `{kind: attribute, name, args}`. A definition may override any of them.
+and objects, types into `{kind: named | list | nullable | union | object | literal, ...}`,
+attributes into `{kind: attribute, name, args}`, and type and enum
+declarations into `{kind: type, ...}` and `{kind: enum, ...}`. A definition may
+override any of them. Base also has checks, which run before a definition's
+own: names of types, enums, fields and members are unique, type names resolve
+and get the right number of arguments, and attributes are known ones.
 
 ### Templates
 
@@ -86,6 +95,8 @@ into `{kind: attribute, name, args}`. A definition may override any of them.
 | `{ key: t, ... }` | an object of templates |
 | `{ $string: t }` | `t` (a quoted string) unescaped |
 | `{ $number: t }`, `{ $bool: t }` | `t` as a number, a boolean |
+| `{ $concat: [t1, t2] }` | the lists `t1` and `t2` as one list |
+| `{ $has: t }` | whether `t` is not `null`, such as whether an optional `"?"` was written |
 | `{ $duration: t }` | `t` (`30s`) in milliseconds |
 | `{ $object: t }` | `t`, a list of `{key, value}` objects, as one object; a repeated key is reported as `duplicate-key` |
 | `{ $get: t, field: f }` | field `f` of the object `t`, or `null` |
@@ -135,6 +146,8 @@ whose `k` is `v`), or `obj.@keys` (an object's keys).
   export: true           # top-level symbols are visible to other blocks (default)
 ```
 
+A name is a string or a number, such as a status that may be declared once.
+
 Default code `duplicate`. The later one in the source is reported. A top-level
 symbol `n` of block `b` with keyword `k` is visible elsewhere as `k.b.n`
 (`k.n` for a block without a name).
@@ -146,7 +159,7 @@ symbol `n` of block `b` with keyword `k` is visible elsewhere as `k.b.n`
   on: named
   to: [type, typeParam]    # kinds of symbol it may resolve to
   builtins: { String: 0, Map: 2 }   # names that always resolve, with their argument count
-  arguments: { ref: "args[*]", decl: "params[*]", compare: count }
+  arguments: { ref: "args[*]", decl: "params[*]", compare: count }   # see below
   target:                  # extra diagnostics depending on what it resolved to
     - when: { field: kind, equals: eager }
       severity: warning
@@ -155,10 +168,29 @@ symbol `n` of block `b` with keyword `k` is visible elsewhere as `k.b.n`
 ```
 
 An undotted name resolves through the scopes of enclosing nodes (from
-`unique ... within`), then the block. A dotted name resolves against every
-block's exports. Codes: `unresolved`, `wrong-kind`, `arguments` (with
-`compare: names`, the default, the sets of names must match; with `count`,
-their number).
+`unique ... within`), then the block; a declaration of an expected kind wins
+over one of another kind. A dotted name resolves against the exports of every
+block of the file and of the files it imports, directly or through another.
+Codes: `unresolved`, `wrong-kind`, `arguments`.
+
+`arguments` compares what the reference gives with what it resolved to:
+
+| Key | Meaning |
+|---|---|
+| `ref` | the path of the arguments given, on the reference |
+| `decl` | the path of those that must be given, on the declaration |
+| `compare` | `names` (default): the names must match; `count`: their number |
+| `optional` | the path of those that may be given but need not be |
+| `fields` | fields of the declaration that are arguments themselves when set, such as `body`; one whose type is nullable may be left out |
+| `partial` | a boolean field of the reference that, when true, lets it leave arguments out |
+
+```yaml
+arguments:
+  ref: args.@keys
+  decl: "params[optional=false].name"
+  optional: "params[optional=true].name"
+  fields: [body]
+```
 
 ### `same`: two sets of names that must match
 
@@ -176,9 +208,9 @@ Default code `mismatch`.
 ### `assert`: a condition every node must meet
 
 ```yaml
-- assert: { field: default, exists: true }
+- assert: { field: default, missing: false }
   on: state
-  unless: { field: type.kind, equals: optional }
+  unless: { field: type.kind, equals: nullable }
   at: name               # where to report; the node when absent
   code: state-default
   message: "state `{name}` needs a default"
@@ -195,13 +227,14 @@ Default code `assert`.
   severity: warning
 ```
 
-Default code `unused`. Runs after every block is linked.
+Default code `unused`. Runs after every block of every file is linked.
 
 ### Conditions
 
 | Condition | Holds when |
 |---|---|
 | `{ field: p, exists: true }` | `p` has a value that is not `null` or `[]` (`false`: it has none) |
+| `{ field: p, missing: true }` | `p` is absent or `null`; unlike with `exists`, `[]` is a value (`false`: it has one) |
 | `{ field: p, equals: v }` | `p` has values and each equals `v` |
 | `{ field: p, in: [...] }` | ... each is one of these |
 | `{ field: p, matches: "re" }` | ... each matches this regular expression |
@@ -211,9 +244,19 @@ Default code `unused`. Runs after every block is linked.
 
 Without `field`, a condition tests the node itself.
 
+## Colours
+
+`highlight` says which colour each name gets, and is required:
+[highlighting.md](highlighting.md).
+
+`format` gives the DSL's own symbols their spaces when files are laid out:
+[formatting.md](formatting.md).
+
 ## Errors in a definition
 
+`delight verify <folder>` reports what is wrong with one.
+
 A definition that cannot be loaded (unreadable files, an invalid grammar, a
-start rule or mapped rule the grammar lacks) is reported at the `use` line as
+start rule or mapped rule the grammar lacks, a name without a colour) is reported at the `use` line as
 `unknown-module`, with the reason. A mapping that refers to a child a rule
 does not have is reported at the block as `definition`.

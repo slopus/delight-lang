@@ -1,0 +1,198 @@
+use "delight/store"
+
+import "../api/account.delight"
+import "../api/compute.delight"
+import "../api/events.delight"
+import "../api/notifications.delight"
+import "../api/onboarding.delight"
+import "../api/server.delight"
+import "app.delight"
+
+/// Setting up: the chat with Happy, the steps ("gates") a server or member goes through, and
+/// signing this computer in.
+///
+/// Replicates `happyAgentOnboardingStore`, `happyAgentOnboardingComputer`,
+/// `happyCloudOnboardingChatStore`, `happyCloudInviteStore`, `happyCloudDeviceSignIn`,
+/// `happyAgentPhonePairing`.
+store onboarding {
+  scope: app
+
+  type Invite = api.account.InvitePreview
+
+  /// An answer shown before the server has it, sent again until it does.
+  type PendingAnswer {
+    key: String
+    replyTo: String
+    text: String
+    hidden?: Bool
+  }
+
+  // The steps.
+  lazy progress: api.server.OnboardingState from api.onboarding.getOnboarding {
+    refresh: 4s
+    refetch: [
+      api.events.OnboardingUpdated,
+      api.events.BotUpdated,
+      api.events.ComputeNodesUpdated,
+      api.events.ConfigUpdated,
+      api.events.InviteCreated,
+      api.events.MemberUpdated,
+      api.events.MemberRemoved,
+      api.events.PluginsChanged,
+      api.events.ProfileUpdated,
+      api.events.ProjectCreated,
+      api.events.ProjectUpdated,
+    ]
+  }
+  /// Whether onboarding is drawn over the app.
+  state shown: Bool = false
+  state gatePending: String?
+  state error: String?
+  /// Invitations sent from the teammates step.
+  state invites: {
+    email: String,
+    creating?: "email" | "link",
+    sent: [{ id: String, email: String, delivery: "sent" | "failed" }],
+    link?: String,
+    error?: String,
+  } = { email: "", sent: [] }
+  /// Connecting GitHub, or a tool for the person's job.
+  state pluginDialog: { kind: "github" | "job", job?: String, pluginId?: String, methodId?: String, values: Map<String, String>, waiting: Bool, error?: String }?
+  state chiefIntro: { name?: String, starting: Bool, error?: String }?
+  /// The computer agents will use: this one, or another with a command to run there.
+  state computer: { remote: Bool, access: "shared" | "private", command?: { unix: String, windows: String, expiresAt: Timestamp }, error?: String } = {
+    remote: false,
+    access: "private",
+  }
+  action shownUpdate(shown: Bool) changes shown
+  action invitesUpdate(email: String) changes invites
+  action pluginDialogUpdate(kind?: "github" | "job", pluginId?: String, methodId?: String, values?: Map<String, String>) changes pluginDialog
+  action computerRemoteUpdate(remote: Bool) changes computer
+  mutation gateSkip(gate: String) via api.onboarding.skipOnboardingGate(gate) {
+    changes: [progress, gatePending, error]
+  }
+  mutation complete via api.onboarding.completeOnboarding {
+    optimistic: [progress, shown]
+  }
+  mutation notificationsAllow via api.notifications.setNotificationConsent(body: { consent: "granted" }) {
+    changes: [progress, gatePending]
+  }
+  /// Starts Happy, whose first message ends onboarding.
+  mutation chiefStart via api.onboarding.startChiefOfStaff {
+    changes: [progress, chiefIntro]
+  }
+  mutation computerCommandCreate(access: "shared" | "private") via api.compute.createComputerJoinToken(body: { access: access }) {
+    changes: computer
+  }
+
+  // The chat with Happy, held open until something new arrives. A server that is not reachable
+  // yet is asked through the account service.
+  lazy chat(after?: String): api.onboarding.OnboardingChat from api.onboarding.readOnboardingChat(after, wait: 20)
+  lazy serverChat(id: String, after?: String): api.onboarding.OnboardingChat from api.account.readServerOnboardingChat(id, after, wait: 20)
+  lazy chatMedia(digest: String): Bytes from api.onboarding.getOnboardingMedia(digest) {
+    sync: manual
+  }
+  lazy serverChatMedia(id: String, digest: String): Bytes from api.account.getServerOnboardingMedia(id, digest) {
+    sync: manual
+  }
+  state chatText: String = ""
+  /// Options ticked where several may be chosen.
+  state chatPicked: [String] = []
+  /// Survives a restart by server, so no answer is asked twice.
+  state chatPending: Map<String, PendingAnswer> = {} { persist: true }
+  state chatTrouble: ("network" | "server")?
+  /// A step the person does elsewhere, such as signing in, or a form over the chat.
+  state chatStep: { kind: "handoff" | "form", step: String, replyTo: String }?
+  action chatTextUpdate(value: String) changes chatText
+  action chatOptionToggle(optionId: String) changes chatPicked
+  action chatStepUpdate(kind?: "handoff" | "form", step?: String, replyTo?: String) changes chatStep
+  mutation chatAnswer(message: api.onboarding.OnboardingChatMessage) via api.onboarding.sendOnboardingMessage(body: message) {
+    optimistic: [chatPending, chatText, chatPicked]
+    changes: [chat(..), chatTrouble]
+  }
+  mutation serverChatAnswer(id: String, message: api.onboarding.OnboardingChatMessage) via api.account.sendServerOnboardingMessage(id, body: message) {
+    optimistic: [chatPending, chatText, chatPicked]
+    changes: [serverChat(id, ..), chatTrouble]
+  }
+  mutation chatComplete via api.onboarding.completeOnboardingChat {
+    changes: chat(..)
+  }
+  mutation serverChatComplete(id: String) via api.account.completeServerOnboardingChat(id) {
+    changes: serverChat(id, ..)
+  }
+
+  // An invitation link.
+  state invite: {
+    kind:
+      | "loading"
+      | "offered"
+      | "signingIn"
+      | "joining"
+      | "mismatch"
+      | "closed"
+      | "failed"
+      | "unavailable"
+      | "leaving",
+    invite?: Invite,
+    signedIn?: Bool,
+    /// The address the invitation was for, partly hidden, when another one is signed in.
+    emailHint?: String,
+    /// Why it no longer works: invalid, expired, revoked, exhausted or accepted.
+    code?: String,
+    message?: String,
+  }?
+  action inviteClose changes invite
+  action inviteSignInCancel changes invite
+  mutation inviteOpen(token: api.account.InviteToken) via api.account.previewInvite(body: token) {
+    changes: invite
+  }
+  mutation inviteJoin(token: api.account.InviteToken) via api.account.acceptInvite(body: token) {
+    changes: [invite, store.app.connectionsDirect]
+  }
+
+  // Signing this computer in with a phone that is signed in: the phone scans a code, both show
+  // the same emoji, and the desktop redeems the answer once.
+  state deviceSignIn:
+    | { kind: "idle" }
+    | { kind: "starting" }
+    | { kind: "waiting", link: String, emoji: [String], expiresAt: Timestamp }
+    | { kind: "claimed", emoji: [String], expiresAt: Timestamp }
+    | { kind: "answered", accountLabel: String, serverName: String, expiresAt: Timestamp }
+    | { kind: "redeeming", accountLabel: String, serverName: String }
+    | { kind: "signedIn", connectionId: String }
+    | { kind: "expired" }
+    | { kind: "cancelled" }
+    | { kind: "failed", message: String } = { kind: "idle" }
+  action deviceSignInCancel changes deviceSignIn
+  mutation deviceSignInStart(input: api.account.RegisterDesktopSignInRequest) via api.account.registerDesktopSignIn(body: input) {
+    changes: deviceSignIn
+  }
+  mutation deviceSignInRedeem(input: api.account.RedeemDesktopSignInRequest) via api.account.redeemDesktopSignIn(body: input) {
+    changes: [deviceSignIn, store.app.serverSessions]
+  }
+  /// The other way round: this desktop signs a phone in.
+  state phonePairing: {
+    kind: "code" | "claimed" | "approved" | "redeemed" | "expired" | "cancelled" | "unsupported" | "failed",
+    link?: String,
+    claimId?: String,
+    emoji?: [String],
+    expiresAt?: Timestamp,
+    message?: String,
+  }?
+  mutation phonePairingStart(input: api.account.StartPhonePairingRequest) via api.account.startPhonePairing(body: input) {
+    changes: phonePairing
+  }
+  mutation phonePairingRead(input: api.account.GetPhonePairingRequest) via api.account.getPhonePairing(body: input) {
+    changes: phonePairing
+  }
+  mutation phonePairingApprove(input: api.account.ApprovePhonePairingRequest) via api.account.approvePhonePairing(body: input) {
+    changes: phonePairing
+  }
+  mutation phonePairingCancel(input: api.account.CancelPhonePairingRequest) via api.account.cancelPhonePairing(body: input) {
+    changes: phonePairing
+  }
+
+  screen Onboarding { needs: progress }
+  screen OnboardingChat(after?: String) { needs: chat(after) }
+  screen ServerOnboardingChat(id: String, after?: String) { needs: serverChat(id, after) }
+}

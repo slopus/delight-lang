@@ -1,0 +1,839 @@
+// A project's folder or worktree: its files, git state, terminals, services and bridges to it.
+
+use "delight/api"
+
+import "agents.delight"
+import "common.delight"
+import "surfaces.delight"
+
+api workspaces {
+  title: "Workspaces"
+  auth: bearer
+  serves: [local]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// A flat array; clients build the tree from `parentId`.
+  endpoint listWorkspaces: GET "/v0/workspaces" {
+    query projectId?: api.common.Cuid2
+    query includeArchived?: Bool
+    returns WorkspaceListResponse
+  }
+
+  /// The checkout builds in the background.
+  endpoint createWorkspace: POST "/v0/workspaces" {
+    body CreateWorkspaceRequest
+    returns WorkspaceResponse
+  }
+
+  /// A project ID answers with its root workspace.
+  endpoint getWorkspace: GET "/v0/workspaces/{workspaceId}" {
+    path workspaceId: String
+    returns WorkspaceResponse
+  }
+
+  /// The Git branch moves in the background.
+  endpoint renameWorkspace: PATCH "/v0/workspaces/{workspaceId}" {
+    path workspaceId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body RenameWorkspaceRequest
+    returns WorkspaceResponse
+  }
+
+  /// Archives it and everything beneath.
+  endpoint archiveWorkspace: POST "/v0/workspaces/{workspaceId}/archive" {
+    path workspaceId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body { mutationId?: String }
+    returns WorkspaceResponse
+  }
+
+  /// Moves it among its siblings.
+  endpoint reorderWorkspace: POST "/v0/workspaces/{workspaceId}/reorder" {
+    path workspaceId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body ReorderWorkspaceRequest
+    returns WorkspaceResponse
+  }
+
+  endpoint listTerminals: GET "/v0/workspaces/{workspaceId}/terminals" {
+    path workspaceId: String
+    returns TerminalListResponse
+  }
+
+  /// A workspace holds at most 32.
+  endpoint openTerminal: POST "/v0/workspaces/{workspaceId}/terminals" {
+    path workspaceId: String
+    body OpenTerminalRequest
+    returns TerminalResponse
+  }
+
+  endpoint resizeTerminal: PATCH "/v0/workspaces/{workspaceId}/terminals/{terminalId}" {
+    path workspaceId: String
+    path terminalId: String
+    body ResizeTerminalRequest
+    returns TerminalResponse
+  }
+
+  /// Stops it and its process.
+  endpoint stopTerminal: DELETE "/v0/workspaces/{workspaceId}/terminals/{terminalId}" {
+    path workspaceId: String
+    path terminalId: String
+    returns TerminalResponse
+  }
+
+  /// . Unavailable is not an empty list.
+  endpoint listWorkspaceServices: GET "/v0/workspaces/{workspaceId}/services" {
+    path workspaceId: String
+    query includeStopped?: Bool
+    query pageCursor?: WorkspaceServicePageCursor
+    query limit?: Int @min(1) @max(100)
+    returns WorkspaceServiceListResponse
+  }
+
+  /// .
+  endpoint getWorkspaceService: GET "/v0/workspaces/{workspaceId}/services/{serviceId}" {
+    path workspaceId: String
+    path serviceId: String
+    returns WorkspaceServiceResponse
+  }
+
+  /// Empty chars reads; non-empty chars writes then reads. Never automatically replay input.
+  endpoint inputWorkspaceService: POST "/v0/workspaces/{workspaceId}/services/{serviceId}/input" {
+    path workspaceId: String
+    path serviceId: String
+    body WorkspaceServiceInputRequest
+    returns WorkspaceServiceInputResponse
+  }
+
+  /// Stops the runtime, not its record. A stopping response is not proof of termination.
+  endpoint stopWorkspaceService: DELETE "/v0/workspaces/{workspaceId}/services/{serviceId}" {
+    path workspaceId: String
+    path serviceId: String
+    body StopWorkspaceServiceRequest
+    returns WorkspaceServiceResponse
+  }
+
+  /// Issues a short-lived credential for existing permission; does not create a sharing grant.
+  endpoint issueWorkspaceServiceAccessToken: POST "/v0/workspaces/{workspaceId}/services/{serviceId}/access-token" {
+    path workspaceId: String
+    path serviceId: String
+    body {}
+    returns WorkspaceServiceAccessTokenResponse
+  }
+
+  /// What the workspace can bridge, and its open
+  /// bridges. `404` means the daemon has no bridges, not that the list is empty.
+  endpoint listWorkspaceBridges: GET "/v0/workspaces/{workspaceId}/bridges" {
+    path workspaceId: String
+    returns WorkspaceBridgeListResponse
+  }
+
+  /// Closes an open bridge.
+  endpoint closeWorkspaceBridge: DELETE "/v0/workspaces/{workspaceId}/bridges/{bridgeId}" {
+    path workspaceId: String
+    path bridgeId: String
+    body CloseWorkspaceBridgeRequest
+    returns WorkspaceBridgeResponse
+  }
+
+  /// Ranked fuzzy workspace-file search.
+  endpoint searchFiles: GET "/v0/workspaces/{workspaceId}/files" {
+    path workspaceId: String
+    query query: String
+    query limit?: Int
+    returns FileSearchResponse
+  }
+
+  /// One directory level, paginated.
+  endpoint getFileTree: GET "/v0/workspaces/{workspaceId}/file-tree" {
+    path workspaceId: String
+    query path?: String
+    query cursor?: String
+    query limit?: Int
+    returns FileTreeResponse
+  }
+
+  /// Base64 content and its sha256.
+  endpoint readFile: GET "/v0/workspaces/{workspaceId}/file" {
+    path workspaceId: String
+    query path: String
+    returns FileContentResponse
+  }
+
+  /// `expectedHash` is the compare-and-swap.
+  endpoint writeFile: PUT "/v0/workspaces/{workspaceId}/file" {
+    path workspaceId: String
+    body WriteFileRequest
+    returns WriteFileResponse
+  }
+
+  /// One file as of a revision.
+  endpoint readFileRevision: GET "/v0/workspaces/{workspaceId}/file-revision" {
+    path workspaceId: String
+    query path: String
+    query revision: String
+    returns FileRevisionResponse
+  }
+
+  /// Scans if nothing fresh is cached.
+  endpoint getWorkspaceGit: GET "/v0/workspaces/{workspaceId}/git" {
+    path workspaceId: String
+    returns GitStateResponse
+  }
+
+  /// Subscribes workspaces to the live git watcher.
+  ///
+  /// Registrations are held per subscription set: a client re-posts its
+  /// current interest, and workspaces it stops naming age out of the watcher.
+  endpoint watchGit: POST "/v0/git/watch" {
+    body WatchGitRequest
+    returns WatchGitResponse
+  }
+
+  /// A WebSocket with the terminal's binary protocol: screen, scrollback, input and resizes.
+  /// Many clients may attach to one terminal at once.
+  endpoint attachTerminal: GET "/v0/workspaces/{workspaceId}/terminals/{terminalId}/attach" {
+    path workspaceId: String
+    path terminalId: String
+    returns 101 Bytes
+  }
+
+  /// A WebSocket that attaches one USB device of the client's to the workspace's machine, with
+  /// USB/IP: the daemon is the USB/IP client.
+  endpoint openUsbBridge: GET "/v0/workspaces/{workspaceId}/bridges/usb" {
+    path workspaceId: String
+    query busId: String @pattern("^[0-9A-Za-z._:-]{1,31}$")
+    /// The bridge's ID, minted when left out.
+    query id?: api.common.Cuid2
+    query name?: String @minLength(1) @maxLength(128)
+    returns 101 Bytes
+    errors BridgeUnavailable, BridgeLimit, Draining
+  }
+
+  /// A WebSocket that opens a loopback listener on the workspace's machine and announces each
+  /// connection it accepts; `acceptBridgeConnection` carries one.
+  endpoint openPortBridge: GET "/v0/workspaces/{workspaceId}/bridges/port" {
+    path workspaceId: String
+    /// `0` lets the daemon choose.
+    query port: Int @min(0) @max(65535)
+    query id?: api.common.Cuid2
+    query name?: String @minLength(1) @maxLength(128)
+    returns 101 WorkspacePortBridgeServerMessage | WorkspacePortBridgeClientMessage
+    errors PortUnavailable, BridgeUnavailable, BridgeLimit, Draining
+  }
+
+  /// A WebSocket that carries one connection a port bridge accepted, once, for its owner.
+  endpoint acceptBridgeConnection: GET "/v0/workspaces/{workspaceId}/bridges/{bridgeId}/connections/{connectionId}" {
+    path workspaceId: String
+    path bridgeId: String
+    path connectionId: String
+    returns 101 Bytes
+  }
+
+  error BridgeUnavailable 409 { code: "bridge_unavailable", error: String, reason?: String }
+  error BridgeLimit 409 { code: "bridge_limit", error: String }
+  error PortUnavailable 409 { code: "port_unavailable", error: String }
+  /// The daemon is stopping; it takes nothing new.
+  error Draining 503 { code: "draining", error: String }
+
+  /// Why a capability is unavailable, or why a bridge closed. Clients branch on `code`.
+  type WorkspaceBridgeReason {
+    code: String
+    message: String
+  }
+
+  enum WorkspaceBridgeUnavailableCode {
+    unsupported_platform,
+    vhci_not_loaded,
+    vhci_missing,
+    permission_denied,
+    bluetooth_driver_missing,
+    container_compute,
+    runner_compute,
+  }
+
+  enum WorkspaceBridgeCloseReasonCode {
+    client_closed,
+    closed_by_request,
+    workspace_archived,
+    daemon_shutdown,
+    device_detached,
+    failed,
+  }
+
+  /// Available with `reason: null`, or unavailable with a reason.
+  type WorkspaceBridgeCapability {
+    available: Bool
+    reason: WorkspaceBridgeReason?
+  }
+
+  /// Bluetooth additionally names how it is carried; `"usb"` is the only value today.
+  type WorkspaceBluetoothCapability {
+    available: Bool
+    transport: String
+    reason: WorkspaceBridgeReason?
+  }
+
+  type WorkspaceBridgeCapabilities {
+    usb: WorkspaceBridgeCapability
+    bluetooth: WorkspaceBluetoothCapability
+    localToWorkspace: WorkspaceBridgeCapability
+    workspaceToLocal: WorkspaceBridgeCapability
+  }
+
+  enum WorkspaceBridgeKind { usb, port }
+
+  enum WorkspaceBridgeStatus { open, closed }
+
+  /// A device's bus ID as the client's USB/IP exporter names it.
+  type WorkspaceUsbBusId = String @pattern("^[0-9A-Za-z._:-]{1,31}$")
+
+  enum WorkspaceUsbSpeed { low, full, high, wireless, super, super_plus }
+
+  type UsbIdentifier = String @pattern("^[0-9a-f]{4}$")
+
+  type UsbClass = Int @min(0) @max(255)
+
+  /// The device as its exporter described it, and the virtual port it occupies.
+  type WorkspaceUsbBridgeDevice {
+    busId: WorkspaceUsbBusId
+    vendorId: UsbIdentifier
+    productId: UsbIdentifier
+    deviceClass: UsbClass
+    deviceSubclass: UsbClass
+    deviceProtocol: UsbClass
+    speed: WorkspaceUsbSpeed
+    port: Int @min(0)
+  }
+
+  /// Where programs on the workspace's machine connect.
+  type WorkspacePortBridgeListener {
+    host: String @minLength(1)
+    port: Int @min(1) @max(65535)
+  }
+
+  type WorkspaceBridgeName = String @minLength(1) @maxLength(128)
+
+  type WorkspaceBridge {
+    id: api.common.Cuid2
+    workspaceId: api.common.Cuid2
+    kind: WorkspaceBridgeKind
+    name: WorkspaceBridgeName
+    status: WorkspaceBridgeStatus
+    usb: WorkspaceUsbBridgeDevice?
+    port: WorkspacePortBridgeListener?
+    closeReason: WorkspaceBridgeReason?
+    version: api.common.ResourceVersion
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+    closedAt: api.common.Timestamp?
+  }
+
+  /// `GET /v0/workspaces/:workspaceId/bridges`
+  type WorkspaceBridgeListResponse {
+    capabilities: WorkspaceBridgeCapabilities
+    bridges: [WorkspaceBridge]
+    cursor: api.common.EventCursor
+  }
+
+  type WorkspaceBridgeResponse {
+    bridge: WorkspaceBridge
+  }
+
+  /// `DELETE /v0/workspaces/:workspaceId/bridges/:bridgeId`
+  type CloseWorkspaceBridgeRequest {
+    mutationId?: api.common.MutationId
+  }
+
+  /// What the daemon sends on a port bridge's control WebSocket, as JSON text messages.
+  type WorkspacePortBridgeServerMessage =
+    | { type: "ready", bridge: WorkspaceBridge }
+    | { type: "connection", connectionId: api.common.Cuid2 }
+
+  /// What the client may send on a port bridge's control WebSocket.
+  type WorkspacePortBridgeClientMessage {
+    type: "reject"
+    connectionId: api.common.Cuid2
+  }
+
+  type WorkspaceBridgeCreatedPayload {
+    bridge: WorkspaceBridge
+  }
+
+  type WorkspaceBridgeChanges {
+    status?: WorkspaceBridgeStatus
+    closeReason?: WorkspaceBridgeReason?
+    closedAt?: api.common.Timestamp?
+    updatedAt: api.common.Timestamp
+  }
+
+  type WorkspaceBridgeUpdatedPayload {
+    bridgeId: api.common.Cuid2
+    workspaceId: api.common.Cuid2
+    previousVersion: api.common.ResourceVersion
+    version: api.common.ResourceVersion
+    changes: WorkspaceBridgeChanges
+    mutationId?: api.common.MutationId
+  }
+
+  /// An invalidation: reread the capabilities shown.
+  type WorkspaceBridgeCapabilitiesUpdatedPayload {}
+
+  /// One result from ranked fuzzy workspace-file search.
+  type FileMatch {
+    path: String
+    fileName: String
+  }
+
+  /// `GET /v0/workspaces/:workspaceId/files`
+  type FileSearchResponse {
+    /// Best fuzzy match first.
+    files: [FileMatch]
+  }
+
+  /// One entry of a directory listing.
+  type FileTreeEntry {
+    name: String
+    path: String
+    type: "file" | "directory" | "symlink" | "other"
+    size: Int
+    modified: Int
+  }
+
+  /// `GET /v0/workspaces/:workspaceId/file-tree` and `GET /v0/agents/:agentId/file-tree`
+  type FileTreeResponse {
+    entries: [FileTreeEntry]
+    nextCursor: String?
+  }
+
+  /// `GET /v0/workspaces/:workspaceId/file` and `GET /v0/agents/:agentId/file`
+  type FileContentResponse {
+    /// Base64, because files are bytes and not necessarily text.
+    content: String
+    /// The sha256 hex digest, which is the write guard.
+    hash: String
+  }
+
+  /// `PUT /v0/workspaces/:workspaceId/file`
+  type WriteFileRequest {
+    path: String
+    /// Base64 file content.
+    content: String
+    /// The compare-and-swap: the sha256 the client read, or `null` to require
+    /// that the file not exist yet.
+    expectedHash: String?
+  }
+
+  /// `PUT /v0/workspaces/:workspaceId/file`
+  type WriteFileResponse {
+    hash: String
+  }
+
+  /// `GET /v0/workspaces/:workspaceId/file-revision` and `GET /v0/agents/:agentId/file-revision`
+  type FileRevisionResponse {
+    /// Base64 file content as of the revision.
+    content: String
+  }
+
+  /// What happened to a single changed file.
+  enum GitFileStatus {
+    added,
+    modified,
+    deleted,
+    renamed,
+    copied,
+    untracked,
+    conflicted,
+    type_changed,
+    submodule,
+  }
+
+  /// One changed file against the comparison base.
+  type GitFileChange {
+    path: String
+    status: GitFileStatus
+    staged: Bool
+    unstaged: Bool
+    binary: Bool
+    insertions: Int
+    deletions: Int
+  }
+
+  /// The git state object.
+  ///
+  /// Git state is computed rather than mutated, so it carries no version chain:
+  /// the newest snapshot simply replaces what a client held.
+  type GitState {
+    facts: api.common.GitSummary
+    /// `"unavailable"` when no sensible base exists yet; then only `facts` mean anything.
+    comparison: "ready" | "unavailable"
+    /// What the changes are measured against.
+    base: String?
+    changedFiles: Int
+    insertions: Int
+    deletions: Int
+    /// `false` when a large tree made the daemon estimate.
+    countsExact: Bool
+    conflicted: Bool
+    files: [GitFileChange]
+    /// `true` when the file list was capped.
+    filesTruncated: Bool
+    scannedAt: api.common.Timestamp
+  }
+
+  /// `GET /v0/workspaces/:workspaceId/git`
+  type GitStateResponse {
+    git: GitState
+  }
+
+  /// `POST /v0/git/watch`
+  type WatchGitRequest {
+    workspaceIds: [api.common.Cuid2]
+  }
+
+  /// `POST /v0/git/watch`
+  ///
+  /// Whatever the watcher already knows for the requested workspaces. A repository
+  /// it has not scanned yet is simply absent, and its first `git.updated` event
+  /// follows shortly.
+  type WatchGitResponse {
+    snapshots: Map<String, GitState>
+  }
+
+  enum WorkspaceServiceStatus { starting, running, stopping, completed, killed, failed }
+
+  enum WorkspaceServiceEndpointStatus { waiting, reachable, unavailable }
+
+  type WorkspaceServiceError {
+    code: String
+    message: String
+  }
+
+  /// Workspace-relative input/scratch path. Filesystem checks additionally reject symlink escapes.
+  type WorkspaceServicePath = String @minLength(1) @maxLength(4096) @pattern("^(?![A-Za-z]:)(?!\\.{1,2}(?:/|$))[^/\\\\\\u0000]+(?:/(?!\\.{1,2}(?:/|$))[^/\\\\\\u0000]+)*$")
+
+  type WorkspaceServiceSandbox {
+    inputs: [WorkspaceServicePath] @minLength(1) @maxLength(128)
+    scratch: [WorkspaceServicePath] @maxLength(32)
+    outbound: [{
+      hostname: String @minLength(1) @maxLength(253)
+      port: Int @min(1) @max(65535)
+    }] @maxLength(32)
+    limits: { memoryMiB: Int @min(128) @max(1024), processes: Int @min(1) @max(64) }
+  }
+
+  /// Metadata only: output, input, and credentials never appear in this resource.
+  type WorkspaceService {
+    id: api.common.Cuid2
+    workspaceId: api.common.Cuid2
+    agentId: api.common.Cuid2
+    processId: api.common.Cuid2?
+    name: String @minLength(1) @maxLength(128)
+    command: String @minLength(1) @maxLength(32768) @pattern("^[^\\u0000]+$")
+    cwd: "." | WorkspaceServicePath
+    port: Int @min(1024) @max(65535)
+    tty: Bool
+    protocol: "http"
+    access: "workspace"
+    status: WorkspaceServiceStatus
+    endpointStatus: WorkspaceServiceEndpointStatus
+    exitCode: Int?
+    error: WorkspaceServiceError?
+    sandbox: WorkspaceServiceSandbox
+    version: api.common.ResourceVersion
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+    startedAt: api.common.Timestamp?
+    endedAt: api.common.Timestamp?
+  }
+
+  type WorkspaceServicePageCursor = String @minLength(1) @maxLength(512)
+
+  type WorkspaceServiceListResponse {
+    services: [WorkspaceService] @maxLength(100)
+    nextPageCursor: WorkspaceServicePageCursor?
+    cursor: api.common.EventCursor
+  }
+
+  type WorkspaceServiceResponse {
+    service: WorkspaceService
+  }
+
+  /// Reader identity isolates output positions; it is not a credential or workspace selector.
+  type WorkspaceServiceInputRequest {
+    readerId: String @minLength(1) @maxLength(128)
+    /// The daemon additionally enforces the 64 KiB UTF-8 byte bound.
+    chars?: String @maxLength(65536)
+    waitMs?: Int @min(0) @max(20000)
+    maxOutputBytes?: Int @min(1) @max(262144)
+  }
+
+  type WorkspaceServiceInputResponse {
+    service: WorkspaceService
+    output: String @maxLength(262144)
+    truncated: Bool
+    wallTimeSeconds: Int @min(0)
+  }
+
+  type StopWorkspaceServiceRequest {
+    mutationId?: api.common.MutationId
+  }
+
+  type WorkspaceServiceAccessTokenResponse {
+    accessToken: String @minLength(1)
+    expiresAt: api.common.Timestamp
+  }
+
+  type WorkspaceServiceCreatedPayload {
+    service: WorkspaceService
+    mutationId?: api.common.MutationId
+  }
+
+  type WorkspaceServiceChanges {
+    processId?: api.common.Cuid2?
+    status?: WorkspaceServiceStatus
+    endpointStatus?: WorkspaceServiceEndpointStatus
+    exitCode?: Int?
+    error?: WorkspaceServiceError?
+    startedAt?: api.common.Timestamp?
+    endedAt?: api.common.Timestamp?
+    updatedAt: api.common.Timestamp
+  }
+
+  type WorkspaceServiceUpdatedPayload {
+    serviceId: api.common.Cuid2
+    workspaceId: api.common.Cuid2
+    previousVersion: api.common.ResourceVersion
+    version: api.common.ResourceVersion
+    changes: WorkspaceServiceChanges
+    mutationId?: api.common.MutationId
+  }
+
+  /// File removal cannot begin while a service's actual teardown is unconfirmed.
+  type WorkspaceServiceCleanup {
+    phase: "stopping_services" | "removing_files" | "blocked"
+    serviceIds: [api.common.Cuid2] @maxLength(32)
+    error: WorkspaceServiceError?
+  }
+
+  /// The terminal object.
+  ///
+  /// No terminal route carries screen contents: the picture and everything typed
+  /// into it travel over the attachment WebSocket.
+  type Terminal {
+    id: api.common.Cuid2
+    workspaceId: api.common.Cuid2
+    status: "running" | "exited"
+    /// Set once the terminal exited.
+    exitCode: Int?
+    cols: Int
+    rows: Int
+    /// Settled at creation and never changed; it seeds every replica's emulator.
+    colorScheme: "dark" | "light"
+    /// Changes whenever a new process backs the terminal.
+    epoch: String
+    version: api.common.ResourceVersion
+  }
+
+  /// `GET /v0/workspaces/:workspaceId/terminals`
+  type TerminalListResponse {
+    terminals: [Terminal]
+  }
+
+  /// Every single-terminal route answers with this.
+  type TerminalResponse {
+    terminal: Terminal
+  }
+
+  /// `POST /v0/workspaces/:workspaceId/terminals` — every field is optional.
+  type OpenTerminalRequest {
+    shell?: String
+    /// What to run instead of an interactive shell; the shell still hosts it.
+    command?: String
+    /// Absolute, or relative to the workspace folder; defaults to the folder.
+    cwd?: String
+    cols?: Int
+    rows?: Int
+    maxScrollback?: Int
+    colorScheme?: "dark" | "light"
+    mutationId?: api.common.MutationId
+  }
+
+  /// `PATCH /v0/workspaces/:workspaceId/terminals/:terminalId`
+  type ResizeTerminalRequest {
+    cols: Int
+    rows: Int
+    mutationId?: api.common.MutationId
+  }
+
+  /// What the workspace was created from.
+  type WorkspaceBase {
+    /// The commit the ref resolved to at creation time.
+    commit: String
+    /// The ref the caller named.
+    ref: String
+  }
+
+  /// The workspace object. A project's root workspace shares the project's ID.
+  type Workspace {
+    /// Ordered top-level agents rooted directly in this workspace.
+    agents: [api.agents.Agent]
+    archivedAt: api.common.Timestamp?
+    /// `null` on a root workspace, which was not branched from anything.
+    base: WorkspaceBase?
+    /// The owning bot on a dedicated bot workspace; `null` on ordinary workspaces.
+    botId?: api.common.Cuid2?
+    compute: api.common.Compute
+    createdAt: api.common.Timestamp
+    /// The agent that created this workspace; `null` when a person did.
+    creatorAgentId: api.common.Cuid2?
+    git: api.common.GitSummary?
+    id: api.common.Cuid2
+    initialization: api.common.InitializationState
+    /// How the checkout was made.
+    kind: "root" | "worktree" | "copy" | "bot" | "task" | "surface"
+    /// The display name, which is also the branch name behind the checkout.
+    name: String
+    nameSource: "user" | "generated"
+    /// Orders this workspace among the siblings sharing its parent.
+    orderKey: String
+    /// `null` on a root workspace and on a bot, task, or Surface chat workspace.
+    parentId: api.common.Cuid2?
+    /// The root of this workspace's tree; `null` on a bot, task, or Surface chat workspace.
+    projectId: api.common.Cuid2?
+    /// Service shutdown barrier during archival; absent on older daemons.
+    serviceCleanup?: WorkspaceServiceCleanup?
+    /// `"archiving"` is the window where the decision is durable but cleanup runs.
+    status: "active" | "archiving" | "archived"
+    /// The owning task, present only on a task's dedicated workspace.
+    taskId?: api.common.Cuid2
+    /// The owning Surface, present only on its dedicated chat workspace.
+    surfaceId?: api.surfaces.SurfaceId
+    /// The resident workspace-bound subtask; absent or null on other workspaces.
+    subtaskAgentId?: api.common.Cuid2?
+    updatedAt: api.common.Timestamp
+    version: api.common.ResourceVersion
+  }
+
+  /// `GET /v0/workspaces` — a flat array; clients build the tree from `parentId`.
+  type WorkspaceListResponse {
+    workspaces: [Workspace]
+  }
+
+  /// Every single-workspace route answers with this.
+  type WorkspaceResponse {
+    workspace: Workspace
+  }
+
+  /// Names the network an agent's connections leave from; opaque, compared only for equality.
+  type NetworkId = String @pattern("^[a-z0-9][a-z0-9_-]{0,127}$")
+
+  /// Which network an agent's connections leave from: this daemon's computer, one of its runners,
+  /// or
+  /// a container of the agent's own. `"host"` is the daemon's computer, not necessarily the
+  /// client's.
+  enum AgentNetworkKind { host, runner, container }
+
+  /// `GET /v0/workspaces/:workspaceId/agents/:agentId/proxy`, protocol 28 or newer.
+  type WorkspaceAgentNetworkResponse {
+    networkId: NetworkId
+    /// Absent on older daemons; absent or a value this client does not know needs the tunnel.
+    kind?: AgentNetworkKind
+  }
+
+  /// `POST /v0/workspaces`
+  type CreateWorkspaceRequest {
+    /// Records the creating agent as `creatorAgentId`.
+    agentId?: api.common.Cuid2
+    /// The ref to branch from; defaults to the parent's current branch.
+    baseRef?: String
+    /// Optional client-supplied ID.
+    id?: api.common.Cuid2
+    mutationId?: api.common.MutationId
+    /// The workspace name, which is also its branch name.
+    name: String
+    /// False when `name` is a placeholder the first chat should replace. Defaults to true.
+    nameConfigured?: Bool
+    /// The workspace to nest under: a root workspace or any workspace in a tree.
+    parentId: api.common.Cuid2
+  }
+
+  /// `PATCH /v0/workspaces/:workspaceId`
+  type RenameWorkspaceRequest {
+    mutationId?: api.common.MutationId
+    name: String
+  }
+
+  /// `POST /v0/workspaces/:workspaceId/reorder`
+  type ReorderWorkspaceRequest {
+    /// The sibling to place this one after, or `null` to move it first.
+    afterId: api.common.Cuid2?
+    mutationId?: api.common.MutationId
+  }
+
+  /// Some fields of `Workspace`: only those that change are present.
+  type WorkspaceChanges {
+    /// Ordered top-level agents rooted directly in this workspace.
+    agents?: [api.agents.Agent]
+    archivedAt?: api.common.Timestamp?
+    /// `null` on a root workspace, which was not branched from anything.
+    base?: WorkspaceBase?
+    /// The owning bot on a dedicated bot workspace; `null` on ordinary workspaces.
+    botId?: api.common.Cuid2?
+    compute?: api.common.Compute
+    createdAt?: api.common.Timestamp
+    /// The agent that created this workspace; `null` when a person did.
+    creatorAgentId?: api.common.Cuid2?
+    git?: api.common.GitSummary?
+    id?: api.common.Cuid2
+    initialization?: api.common.InitializationState
+    /// How the checkout was made.
+    kind?: "root" | "worktree" | "copy" | "bot" | "task" | "surface"
+    /// The display name, which is also the branch name behind the checkout.
+    name?: String
+    nameSource?: "user" | "generated"
+    /// Orders this workspace among the siblings sharing its parent.
+    orderKey?: String
+    /// `null` on a root workspace and on a bot, task, or Surface chat workspace.
+    parentId?: api.common.Cuid2?
+    /// The root of this workspace's tree; `null` on a bot, task, or Surface chat workspace.
+    projectId?: api.common.Cuid2?
+    /// Service shutdown barrier during archival; absent on older daemons.
+    serviceCleanup?: WorkspaceServiceCleanup?
+    /// `"archiving"` is the window where the decision is durable but cleanup runs.
+    status?: "active" | "archiving" | "archived"
+    /// The owning task, present only on a task's dedicated workspace.
+    taskId?: api.common.Cuid2
+    /// The owning Surface, present only on its dedicated chat workspace.
+    surfaceId?: api.surfaces.SurfaceId
+    /// The resident workspace-bound subtask; absent or null on other workspaces.
+    subtaskAgentId?: api.common.Cuid2?
+    updatedAt?: api.common.Timestamp
+    version?: api.common.ResourceVersion
+  }
+
+  /// Some fields of `Terminal`: only those that change are present.
+  type TerminalChanges {
+    id?: api.common.Cuid2
+    workspaceId?: api.common.Cuid2
+    status?: "running" | "exited"
+    /// Set once the terminal exited.
+    exitCode?: Int?
+    cols?: Int
+    rows?: Int
+    /// Settled at creation and never changed; it seeds every replica's emulator.
+    colorScheme?: "dark" | "light"
+    /// Changes whenever a new process backs the terminal.
+    epoch?: String
+    version?: api.common.ResourceVersion
+  }
+}

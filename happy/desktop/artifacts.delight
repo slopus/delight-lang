@@ -1,0 +1,109 @@
+use "delight/store"
+
+import "../api/apps.delight"
+import "../api/artifacts.delight"
+import "../api/common.delight"
+import "../api/events.delight"
+import "shared.delight"
+
+/// Artifacts: the catalog, the ones shown in text, and the viewer.
+///
+/// Replicates `artifactCatalogStore`, `artifactCreationStore`, `artifactInlineStore`,
+/// `artifactTitlesStore`, `artifactViewerStore`.
+store artifacts {
+  scope: server
+  idempotencyKey: mutationId
+
+  /// What the catalog is narrowed to.
+  type Filter {
+    type?: api.artifacts.ArtifactType
+    sourceKind?: String
+    sourceId?: String
+    agentId?: String
+    deletedShown: Bool
+    /// The open chat's artifacts, its project's or workspace's, or all.
+    scope: "chat" | "place" | "all"
+  }
+
+  state filter: Filter = { deletedShown: false, scope: "all" }
+  action filterUpdate(filter: Filter) changes filter
+  lazy catalog(type?: api.artifacts.ArtifactType, agentId?: String, sourceKind?: String, sourceId?: String, includeDeleted?: Bool): [api.artifacts.Artifact] from api.artifacts.listArtifacts(
+    type,
+    agentId,
+    sourceKind,
+    sourceId,
+    includeDeleted,
+  ) {
+    key: id
+    page: cursor
+    live: [api.events.ArtifactCreated, api.events.ArtifactUpdated, api.events.ArtifactDeleted]
+  }
+
+  state createDialog: api.artifacts.CollaborativeArtifactType?
+  /// One the server refused, so its title is not lost.
+  state createRefused: { type: api.artifacts.CollaborativeArtifactType, title: String, error: store.shared.Failure }?
+  action createDialogUpdate(type?: api.artifacts.CollaborativeArtifactType) changes createDialog
+  action createRefusedDismiss changes createRefused
+  mutation artifactCreate(input: api.artifacts.CreateArtifactRequest) via api.artifacts.createArtifact(body: input) {
+    changes: [catalog(..), createDialog, createRefused]
+  }
+
+  /// One artifact: its title and cover in a link, its page in a message, or in the viewer.
+  lazy artifact(artifactId: String): api.artifacts.Artifact from api.artifacts.getArtifact(artifactId) {
+    evict: 10m
+    live: [api.events.ArtifactUpdated, api.events.ArtifactDeleted]
+  }
+  lazy versions(artifactId: String): [api.artifacts.ArtifactVersion] from api.artifacts.listArtifactVersions(artifactId) {
+    key: number
+    page: cursor
+    refetch: api.events.ArtifactUpdated
+  }
+  lazy version(artifactId: String, version: Int): api.artifacts.ArtifactVersion from api.artifacts.getArtifactVersion(artifactId, version)
+  /// A version never changes, so neither do its files.
+  lazy file(artifactId: String, version: Int, path: String): Bytes from api.artifacts.getArtifactFile(artifactId, version, path) {
+    evict: 10m
+  }
+
+  // The viewer.
+  /// Null follows the newest version.
+  state versionSelected: Int?
+  state markdownView: "document" | "diff" = "document"
+  state rename: { phase: "closed" | "editing" | "pending" | "failed", error?: store.shared.Failure } = { phase: "closed" }
+  state deletion: { phase: "idle" | "confirming" | "pending" | "failed", error?: store.shared.Failure } = { phase: "idle" }
+  action versionSelect(version?: Int) changes versionSelected
+  action markdownViewSelect(view: "document" | "diff") changes markdownView
+  action renameUpdate(open: Bool) changes rename
+  action deletionUpdate(confirming: Bool) changes deletion
+  mutation renameSubmit(artifactId: String, title: String, version: api.common.ResourceVersion) via api.artifacts.updateArtifact(artifactId, body: { title: title }, "If-Match": version) {
+    optimistic: artifact(artifactId)
+    changes: rename
+  }
+  mutation deletionConfirm(artifactId: String, version: api.common.ResourceVersion) via api.artifacts.deleteArtifact(artifactId, body: {}, "If-Match": version) {
+    changes: [artifact(artifactId), deletion]
+  }
+
+  /// Whether the page may use the server's memory as this person.
+  lazy memoryAccess(artifactId: String): api.apps.MemoryGrant? from api.apps.getArtifactMemoryAccess(artifactId)
+  state memoryPrompt: { open: Bool, saving: Bool, error?: store.shared.Failure } = { open: false, saving: false }
+  action memoryPromptUpdate(open: Bool) changes memoryPrompt
+  mutation memoryAccessAllow(artifactId: String, access: "read" | "write") via api.apps.grantArtifactMemoryAccess(artifactId, body: { access: access }) {
+    optimistic: memoryAccess(artifactId)
+    changes: memoryPrompt
+  }
+  mutation memoryAccessRevoke(artifactId: String) via api.apps.revokeArtifactMemoryAccess(artifactId) {
+    optimistic: memoryAccess(artifactId)
+    changes: memoryPrompt
+  }
+
+  screen Artifacts(type?: api.artifacts.ArtifactType, agentId?: String, sourceKind?: String, sourceId?: String, includeDeleted?: Bool) {
+    needs: catalog(type, agentId, sourceKind, sourceId, includeDeleted)
+  }
+  screen ArtifactLink(artifactId: String) { needs: artifact(artifactId) }
+  screen Artifact(artifactId: String) {
+    needs: [artifact(artifactId), versions(artifactId)]
+    prefetch: memoryAccess(artifactId)
+  }
+  screen ArtifactVersion(artifactId: String, version: Int, path: String) {
+    needs: [version(artifactId, version), file(artifactId, version, path)]
+  }
+}

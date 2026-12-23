@@ -1,0 +1,298 @@
+// Tokens and cost, by person, agent and day.
+
+use "delight/api"
+
+import "common.delight"
+import "server.delight"
+
+api usage {
+  title: "Usage"
+  auth: bearer
+  serves: [local, cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// The whole daemon, in rolling windows ending now.
+  endpoint getUsage: GET "/v0/usage" {
+    returns DaemonUsageResponse
+  }
+
+  /// Tokens per calendar day in `tz`, only days with usage, for an
+  /// activity grid. Health reports `capabilities.dailyUsage`; an older daemon answers `404`.
+  endpoint getDailyUsage: GET "/v0/usage/daily" {
+    query days?: Int @min(1) @max(1096)
+    query tz?: String @minLength(1)
+    returns DailyUsageResponse
+  }
+
+  /// Asks for fresher provider-account readings, protocol 29 or newer.
+  ///
+  /// Answers at once with the accounts whose reads started and, from protocol 36, why each other
+  /// selected account was skipped; the readings themselves arrive as `provider.usage.updated`
+  /// events. An older daemon answers `404`, and a protocol 29 to 35 daemon answers `force` with
+  /// `400`.
+  endpoint refreshProviderUsage: POST "/v0/usage/refresh" {
+    body ProviderUsageRefreshRequest
+    returns 202 ProviderUsageRefreshResponse
+  }
+
+  /// What each person did with agents per day in `tz`, over the days `/v0/usage/daily` takes: the
+  /// messages they sent, the tokens of the inferences that acted for them, both also by provider,
+  /// the chats they wrote in then and their last message. Everyone with activity, with
+  /// `usage.view_server`; else only the caller.
+  endpoint listMemberActivity: GET "/v0/usage/members" {
+    query days?: Int @min(1) @max(1096)
+    query tz?: String
+    returns { members: [MemberActivity] }
+    serves: [cloud]
+  }
+
+  /// Token counts for one model.
+  type ModelUsage {
+    input: Int
+    output: Int
+    cacheRead: Int
+    cacheWrite: Int
+  }
+
+  /// Provider key, then model ID, then the counts.
+  type UsageBreakdown = Map<String, Map<String, ModelUsage>>
+
+  /// One normalized account-usage window reported by a provider.
+  type ProviderAccountUsageWindow {
+    usedPercent: Float
+    resetsAt: Int?
+    startsAt: Int?
+    durationMs: Float?
+    /// When this window itself was last measured, protocol 29 or newer.
+    capturedAt?: Int
+  }
+
+  /// Spendable balance reported alongside a provider's account limits.
+  type ProviderAccountUsageCredits {
+    available: Bool
+    remainingCents: Int?
+    unlimited: Bool
+    usedPercent: Float?
+  }
+
+  /// The complete latest normalized account-usage reading from one vendor.
+  type ProviderAccountUsage {
+    providerId: String
+    vendor: "claude" | "codex" | "grok"
+    capturedAt: Int
+    planName: String?
+    exhausted: Bool
+    windows: {
+      fiveHour: ProviderAccountUsageWindow?
+      weekly: ProviderAccountUsageWindow?
+      monthly: ProviderAccountUsageWindow?
+      /// Claude's separate weekly Fable allowance. Omitted or null when unreported.
+      fableWeekly?: ProviderAccountUsageWindow?
+    }
+    credits: ProviderAccountUsageCredits?
+  }
+
+  /// An account's sign-in as the daemon last learned it. `signed_out` follows the `signin_missing`
+  /// rule; `unknown` means nothing has told since the daemon started.
+  enum ProviderAccountSignIn { signed_in, signed_out, unknown }
+
+  /// The latest failed renewal of an account's login in its current failure streak.
+  type ProviderAccountRefreshError {
+    /// The HTTP status of the refusal, or `null` when the renewal failed without one.
+    status: Int?
+    /// The vendor's OAuth error code, only when it matches `^[a-z0-9_]{1,64}$`.
+    code: String?
+    /// Only a new sign-in can restore the login.
+    permanent: Bool
+    /// The first failure of this streak.
+    since: Int
+    /// The latest failure.
+    at: Int
+  }
+
+  /// An account's stored login, read from the credential it actually uses; never its contents.
+  type ProviderAccountLogin {
+    /// The last successful renewal or sign-in, or `null` when the credential does not say.
+    refreshedAt: Int?
+    /// When the current access token expires, or `null` when unknown or non-expiring.
+    expiresAt: Int?
+    /// `null` after any successful renewal or new sign-in.
+    refreshError: ProviderAccountRefreshError?
+  }
+
+  type ProviderAccountSignInField {
+    /// Absent for a smart provider and from older daemons; clients treat absent as `unknown`.
+    signIn?: ProviderAccountSignIn
+    /// When the account last served a complete response. Present for Claude, Codex, and Grok
+    /// accounts; absent for other types and from older daemons.
+    lastUsedAt?: Int?
+    /// The account's stored login, or `null` when it uses none, such as an API key, or its
+    /// credential is missing. Present exactly when `lastUsedAt` is.
+    login?: ProviderAccountLogin?
+  }
+
+  /// The `provider.usage.updated` payload: every read-state field is always sent, while `signIn`,
+  /// `lastUsedAt`, and `login` stay optional because some accounts and older daemons omit them.
+  type ProviderAccountUsageSnapshot {
+    providerId: String
+    /// The latest successful normalized reading, or `null` when none is available.
+    usage: ProviderAccountUsage?
+    /// When the daemon last finished asking, successfully or not.
+    checkedAt: Int?
+    /// Why no reading is available at all.
+    error: String?
+    /// When the last successful reading arrived, from a poll or from inference.
+    refreshedAt: Int?
+    /// Why the latest read failed, kept even while an older reading is shown.
+    refreshError: String?
+    /// The instant before which the vendor asked not to be asked again.
+    retryAt: Int?
+    /// Whether a read of this account is in flight.
+    refreshing: Bool
+    /// Absent for a smart provider and from older daemons; clients treat absent as `unknown`.
+    signIn?: ProviderAccountSignIn
+    /// When the account last served a complete response. Present for Claude, Codex, and Grok
+    /// accounts; absent for other types and from older daemons.
+    lastUsedAt?: Int?
+    /// The account's stored login, or `null` when it uses none, such as an API key, or its
+    /// credential is missing. Present exactly when `lastUsedAt` is.
+    login?: ProviderAccountLogin?
+  }
+
+  /// One configured provider, its complete model catalog, and its latest account limits.
+  type ProviderUsageEntry {
+    providerId: String
+    /// The latest successful normalized reading, or `null` when none is available.
+    usage: ProviderAccountUsage?
+    /// When the daemon last finished asking, successfully or not.
+    checkedAt: Int?
+    /// Why no reading is available at all.
+    error: String?
+    /// When the last successful reading arrived, from a poll or from inference.
+    refreshedAt?: Int?
+    /// Why the latest read failed, kept even while an older reading is shown.
+    refreshError?: String?
+    /// The instant before which the vendor asked not to be asked again.
+    retryAt?: Int?
+    /// Whether a read of this account is in flight.
+    refreshing?: Bool
+    /// Absent for a smart provider and from older daemons; clients treat absent as `unknown`.
+    signIn?: ProviderAccountSignIn
+    /// When the account last served a complete response. Present for Claude, Codex, and Grok
+    /// accounts; absent for other types and from older daemons.
+    lastUsedAt?: Int?
+    /// The account's stored login, or `null` when it uses none, such as an API key, or its
+    /// credential is missing. Present exactly when `lastUsedAt` is.
+    login?: ProviderAccountLogin?
+    /// The canonical provider key from the effective configuration.
+    type: String
+    enabled: Bool
+    /// The same complete model-reference list returned for this provider by `GET /v0/config`.
+    models: [api.server.ProviderModelReference]
+    /// A smart provider's members, exactly as on its `GET /v0/config` entry.
+    pool?: api.server.ProviderPool
+  }
+
+  /// `POST /v0/usage/refresh` request body, protocol 29 or newer.
+  type ProviderUsageRefreshRequest {
+    /// The accounts to consider; every enabled account when omitted.
+    providerIds?: [String]
+    /// Read only accounts older than this; defaults to 300000 and is at least 60000.
+    olderThanMs?: Int @min(0)
+    /// Protocol 36 or newer: a person asked to re-check now. Ignores `olderThanMs` and the
+    /// fallback-probe budget; an older daemon answers `400`.
+    force?: Bool
+  }
+
+  /// Why a refresh did not read an account now. When several apply, the daemon reports the first
+  /// in this order. Clients treat a reason they do not recognize as the account not being read now.
+  enum ProviderUsageRefreshSkipReason {
+    no_usage_source,
+    in_flight,
+    blocked_until_reset,
+    retry_after,
+    fresh,
+  }
+
+  type ProviderUsageRefreshSkip {
+    providerId: String
+    reason: ProviderUsageRefreshSkipReason
+    /// When the reason stops applying, for the reasons that name an instant.
+    until?: Int
+  }
+
+  /// `POST /v0/usage/refresh` — `202`; the results arrive as `provider.usage.updated`.
+  type ProviderUsageRefreshResponse {
+    started: [String]
+    /// Every selected account not in `started`; protocol 36 or newer, absent from older daemons.
+    skipped?: [ProviderUsageRefreshSkip]
+  }
+
+  type CalendarDate = String @pattern("^\\d{4}-\\d{2}-\\d{2}$")
+
+  /// One calendar day with usage, broken down by provider and then by model.
+  type DailyUsageDay {
+    date: CalendarDate
+    byProvider: Map<String, Map<String, ModelUsage>>
+  }
+
+  /// `GET /v0/usage/daily` — only days with usage, ascending; `since` is the first ever.
+  type DailyUsageResponse {
+    days: [DailyUsageDay]
+    since: CalendarDate?
+  }
+
+  /// The latest exact provider measurement of one agent's active conversation context.
+  type AgentContextUsage {
+    approximate: Bool
+    contextTokens: Int
+    /// The configured hard limit, or `null` for a custom model with no known limit.
+    contextWindow: Int?
+    modelId: String?
+    providerId: String
+  }
+
+  /// `GET /v0/agents/:agentId/usage` — the agent's whole life, subagents included.
+  type AgentUsageResponse {
+    /// The root agent's current context; descendant contexts are deliberately separate.
+    context: AgentContextUsage?
+    usage: UsageBreakdown
+  }
+
+  /// `GET /v0/usage` — rolling windows ending now.
+  type DaemonUsageResponse {
+    /// Optional only so this client remains compatible with older protocol-22 daemons.
+    providers?: [ProviderUsageEntry]
+    hour: UsageBreakdown
+    day: UsageBreakdown
+    week: UsageBreakdown
+    month: UsageBreakdown
+  }
+
+  /// What one person did with agents per day.
+  type MemberActivity {
+    userId: String
+    daily: [MemberActivityDay]
+    totals: {
+      messages: Int
+      tokens: Int
+      chats: Int
+      byVendor: Map<String, { messages: Int, tokens: Int }>
+    }
+    activeDays: Int
+    lastActiveAt: api.common.Timestamp?
+  }
+
+  type MemberActivityDay {
+    date: CalendarDate
+    messages: Int
+    tokens: Int
+    byVendor: Map<String, { messages: Int, tokens: Int }>
+  }
+}

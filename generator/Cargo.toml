@@ -1,0 +1,22 @@
+[package]
+name = "delight-generator"
+description = "tree-sitter's parser generator as WebAssembly, for src/generator.ts"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+serde_json = "1"
+# Without its default features it only turns a grammar into C: no files, no JavaScript engine.
+tree-sitter-generate = { version = "=0.27.3", default-features = false }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

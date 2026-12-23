@@ -1,0 +1,424 @@
+// What the page of an HTML artifact or a Space calls on its own origin. The client that shows the
+// page forwards it to the server, adds the token, and streams the answer.
+
+use "delight/api"
+
+import "apps.delight"
+import "common.delight"
+import "memory.delight"
+
+api appApi {
+  title: "The app API"
+  auth: bearer
+  serves: [cloud]
+  /// The same API is under each of these; a page calls `/api/v1/…` on its own origin.
+  base: [
+    "/v0/artifacts/{artifactId}/api/v1",
+    "/v0/spaces/{spaceId}/api/v1",
+    "/v0/spaces/{spaceId}/preview/api/v1",
+  ]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// The browser SDK, `window.happy`.
+  endpoint getClientScript: GET "/client.js" {
+    header "If-None-Match"?: String
+    returns Bytes
+    returns 304
+  }
+
+  /// The standard elements: diffs, code, files, charts and diagrams.
+  endpoint getComponentsScript: GET "/components.js" {
+    header "If-None-Match"?: String
+    returns Bytes
+    returns 304
+  }
+
+  /// The diagram renderer, which the elements load when a page has a diagram.
+  endpoint getDiagramsScript: GET "/diagrams.js" {
+    header "If-None-Match"?: String
+    returns Bytes
+    returns 304
+  }
+
+  /// Happy's standard styles for a page.
+  endpoint getStyles: GET "/style.css" {
+    header "If-None-Match"?: String
+    returns Bytes
+    returns 304
+  }
+
+  /// Who is looking at the page.
+  endpoint getMe: GET "/me" {
+    returns { user: AppUser }
+  }
+
+  /// People and agents by the IDs entries name, up to 100, comma-separated. Unknown ones are left
+  /// out.
+  endpoint listUsers: GET "/users" {
+    query ids?: String
+    returns { users: [AppUser] }
+  }
+
+  endpoint getUserPhoto: GET "/users/{userId}/photo" {
+    path userId: String
+    header "If-None-Match"?: String
+    returns Bytes
+    returns 304
+  }
+
+  /// Live entries in key order.
+  endpoint listEntries: GET "/kv" {
+    /// Only keys that start with it.
+    query prefix?: String
+    query limit?: Int @min(1) @max(1000) = 100
+    query pageCursor?: String
+    returns {
+      entries: [AppEntry]
+      nextPageCursor: String?
+      /// The store's newest version: follow `watchEntries` from it.
+      cursor: String?
+    }
+  }
+
+  endpoint getEntry: GET "/kv/entry" {
+    query key: String @minLength(1) @maxLength(512)
+    returns { entry: AppEntry?, cursor: String? }
+  }
+
+  /// Sets a key. `If-Match` applies it only at that version, `If-None-Match: *` only while the key
+  /// holds nothing.
+  endpoint putEntry: PUT "/kv/entry" {
+    query key: String @minLength(1) @maxLength(512)
+    header "If-Match"?: String
+    header "If-None-Match"?: "*"
+    body { value: Json, writeId?: AppWriteId }
+    returns { entry: AppEntry, replayed: Bool }
+    errors EntryConflict, StorageFull, Draining
+  }
+
+  /// Deletes a key and keeps its tombstone for 30 days.
+  endpoint deleteEntry: DELETE "/kv/entry" {
+    query key: String @minLength(1) @maxLength(512)
+    header "If-Match"?: String
+    header "If-None-Match"?: "*"
+    body { writeId?: AppWriteId }
+    returns { entry: AppEntry, replayed: Bool }
+    errors EntryConflict, Draining
+  }
+
+  /// Each key changed after `since`, once, as it is now, tombstones included.
+  endpoint listEntryChanges: GET "/kv/changes" {
+    query since?: String
+    query prefix?: String
+    query limit?: Int @min(1) @max(1000) = 100
+    returns { changes: [AppEntry], cursor: String, hasMore: Bool }
+    errors CursorUnavailable
+  }
+
+  /// The store's changes, live. With `since` everything after it comes first, then `ready`.
+  endpoint watchEntries: GET "/kv/events" {
+    query since?: String
+    query prefix?: String
+    header "Last-Event-ID"?: String
+    returns stream AppEntryEvent
+    errors TooManyStreams
+  }
+
+  /// Sends messages to every page of the app that is open. Nothing of them is kept, unless
+  /// `retain` keeps one as its topic's last value.
+  endpoint publishMessages: POST "/topics/publish" {
+    body {
+      messages: [{
+        topic: String @minLength(1) @maxLength(128)
+        /// At most 16 KiB.
+        data?: Json
+        retain?: Bool
+        /// Drops the kept value when the stream `session` names ends.
+        untilLeave?: Bool
+      }] @maxLength(64)
+      /// Which of the person's pages sends it.
+      instance?: String
+      session?: String
+    }
+    returns { published: Int, at: api.common.Timestamp, notKept: [String] }
+  }
+
+  /// Messages from now on, after the kept values under `prefix`.
+  endpoint watchMessages: GET "/topics/events" {
+    query prefix?: String
+    returns stream AppTopicEvent
+  }
+
+  /// What a page reports about itself, for the agent that built it.
+  endpoint reportLogs: POST "/debug/log" {
+    body {
+      entries: [{
+        level: "error" | "warn" | "info"
+        source: "uncaught" | "rejection" | "console" | "sync" | "app"
+        message: String @maxLength(4096)
+        data?: Json
+        at?: api.common.Timestamp
+      }] @minLength(1) @maxLength(50)
+      url?: String? @maxLength(1024)
+    }
+    returns { accepted: Int, dropped: Int }
+  }
+
+  /// What the app may do with the server's memory as the person looking at it.
+  endpoint getMemoryAccess: GET "/memory/access" {
+    returns { access: "read" | "write", maySeekWrite: Bool, grant: api.apps.MemoryGrant? }
+  }
+
+  endpoint listMemoryClasses: GET "/memory/classes" {
+    returns { classes: [api.memory.MemoryClass] }
+  }
+
+  endpoint listMemoryPredicates: GET "/memory/predicates" {
+    returns { predicates: [api.memory.MemoryPredicate] }
+  }
+
+  /// Records a filter matches. Every filter given must hold.
+  endpoint listMemoryRecords: GET "/memory/records" {
+    /// A class's name or ID.
+    query class?: String
+    query text?: String
+    /// With `value` or `target`: records with that field.
+    query predicate?: String
+    /// JSON.
+    query value?: String
+    query target?: String
+    /// Records linked to this entity.
+    query linkedTo?: String
+    /// Comma-separated, at most 500.
+    query ids?: String
+    query includeDisabled?: Bool
+    query sort?: "updated" | "created" | "name" = "updated"
+    query limit?: Int @max(500)
+    query pageCursor?: String
+    returns {
+      records: [MemoryRecord]
+      related: [api.memory.MemoryEntity]
+      predicates: [api.memory.MemoryPredicate]
+      truncated: Bool
+      nextPageCursor: String?
+      cursor: String
+    }
+  }
+
+  endpoint getMemoryRecord: GET "/memory/entity" {
+    query id: String
+    returns {
+      record: MemoryRecord
+      /// Its fields with what was retracted.
+      history: Map<String, [MemoryValue]>
+      incoming: [IncomingMemoryLink]
+      related: [api.memory.MemoryEntity]
+      predicates: [api.memory.MemoryPredicate]
+      class?: api.memory.MemoryClass
+    }
+  }
+
+  /// The records a filter matches, live. Filters are those of `listMemoryRecords`.
+  endpoint watchMemoryRecords: GET "/memory/events" {
+    query class?: String
+    query text?: String
+    query predicate?: String
+    query value?: String
+    query target?: String
+    query linkedTo?: String
+    query ids?: String
+    query includeDisabled?: Bool
+    query since?: String
+    header "Last-Event-ID"?: String
+    returns stream MemoryRecordEvent
+  }
+
+  endpoint createMemoryRecord: POST "/memory/entities" {
+    body NewMemoryRecord
+    returns { record: MemoryRecord }
+    errors MemoryAccessRequired, MemoryRefused
+  }
+
+  endpoint createMemoryRecords: POST "/memory/create-many" {
+    body { entities: [NewMemoryRecord] }
+    returns { entityIds: [String], count: Int }
+    errors MemoryAccessRequired, MemoryRefused
+  }
+
+  /// States a field of a record: a value, or a link to `target`.
+  endpoint assertMemory: POST "/memory/assert" {
+    body {
+      entityId: String
+      predicate: String
+      value?: Json
+      target?: String
+      /// The link's own fields.
+      fields?: Map<String, Json>
+      evidence?: String
+    }
+    returns {
+      assertion: MemoryValue
+      replaced: [MemoryValue]
+      linkFields: [MemoryValue]
+      unchanged: Bool
+    }
+    errors MemoryAccessRequired, MemoryRefused
+  }
+
+  endpoint setMemoryLinkField: POST "/memory/link-field" {
+    body { linkId: String, predicate: String, value: Json, evidence?: String }
+    returns { assertion: MemoryValue, replaced: [MemoryValue], unchanged: Bool }
+    errors MemoryAccessRequired, MemoryRefused
+  }
+
+  endpoint retractMemory: POST "/memory/retract" {
+    body { assertionId: String }
+    returns { assertion: MemoryValue }
+    errors MemoryAccessRequired, MemoryRefused
+  }
+
+  endpoint unlinkMemory: POST "/memory/unlink" {
+    body { entityId: String, predicate: String, target: String }
+    returns { retracted: [MemoryValue] }
+    errors MemoryAccessRequired, MemoryRefused
+  }
+
+  /// Hides a record, or shows it again. Nothing is deleted.
+  endpoint disableMemoryRecord: POST "/memory/disable" {
+    body { entityId: String, disabled?: Bool = true }
+    returns { entity: api.memory.MemoryEntity }
+    errors MemoryAccessRequired, MemoryRefused
+  }
+
+  endpoint disableMemoryRecords: POST "/memory/disable-many" {
+    body { entityIds: [String], disabled?: Bool = true }
+    returns { changed: Int, disabled: Bool }
+    errors MemoryAccessRequired, MemoryRefused
+  }
+
+  /// The condition failed: the key as it is now.
+  error EntryConflict 409 { code: "conflict", error: String, entry: AppEntry? }
+  /// `since` can no longer resume: read the store again.
+  error CursorUnavailable 409 { code: "cursor_unavailable", error: String }
+  error StorageFull 507 { code: "storage_full", error: String }
+  /// The server is stopping; try the write again.
+  error Draining 503 { code: "draining", error: String }
+  error TooManyStreams 429 { code: "too_many_streams", error: String }
+  /// The person has not let the app change memory.
+  error MemoryAccessRequired 403 { code: "memory_access_required", error: String, access: "write" }
+  /// Memory's rules refuse the write; `error` says why.
+  error MemoryRefused 422 { code: "memory_refused", error: String }
+
+  /// 1 to 128 of `A-Z a-z 0-9 _ . : -`, unique per write: repeating a write with it changes
+  /// nothing.
+  type AppWriteId = String @pattern("^[A-Za-z0-9_.:-]{1,128}$")
+
+  /// Someone the app may name. Never an email address.
+  type AppUser {
+    id: String
+    kind: "user" | "agent"
+    name: String?
+    firstName: String?
+    lastName: String?
+    /// Relative to the page's origin.
+    photoUrl: String?
+  }
+
+  /// One key of the app's store and its value.
+  type AppEntry {
+    key: String @minLength(1) @maxLength(512)
+    /// At most 256 KiB as JSON.
+    value: Json
+    deleted: Bool
+    /// Orders the store's changes and resumes them.
+    version: String
+    updatedBy: String
+    updatedAt: api.common.Timestamp
+    writeId: AppWriteId?
+  }
+
+  type AppEntryEvent =
+    | { event: "change", data: AppEntry }
+    | { event: "ready", data: { cursor: String? } }
+    | { event: "reset", data: { reason: "cursor_unavailable" } }
+    | { event: "closed", data: { reason: "artifact_deleted" | "shutdown" } }
+
+  type AppMessage {
+    topic: String
+    data?: Json
+    from?: { userId: String, instance: String? }
+    at: api.common.Timestamp
+    /// The topic's last value: keep the newest version per topic.
+    kept?: Bool
+    version?: String
+    cleared?: Bool
+  }
+
+  type AppTopicEvent =
+    | { event: "snapshot", data: { messages: [AppMessage] } }
+    | { event: "ready", data: { session: String } }
+    | { event: "message", data: AppMessage }
+    | { event: "gap", data: { reason: "missed" } }
+    | { event: "closed", data: { reason: "artifact_deleted" | "shutdown" } }
+
+  /// One value of a record's field: a literal's `value` or a link's `entityId`.
+  type MemoryValue {
+    id: String
+    value?: Json
+    entityId?: String
+    source: api.memory.MemorySource
+    evidence: String?
+    assertedAt: api.common.Timestamp
+    retractedAt?: api.common.Timestamp
+    fields?: Map<String, [MemoryValue]>
+  }
+
+  /// An entity with its live values, by predicate name.
+  type MemoryRecord {
+    id: String
+    baseType?: "session" | "user" | "computer" | "repository" | "predicate" | "class"
+    baseId?: String
+    classes: [String]
+    types: [String]
+    name?: String
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+    disabled: Bool
+    fields: Map<String, [MemoryValue]>
+  }
+
+  type IncomingMemoryLink {
+    id: String
+    predicate: String
+    /// The record that links here.
+    entityId: String
+    source: api.memory.MemorySource
+    evidence: String?
+    assertedAt: api.common.Timestamp
+    retractedAt?: api.common.Timestamp
+    fields?: Map<String, [MemoryValue]>
+  }
+
+  type NewMemoryRecord {
+    class?: String
+    classes?: [String]
+    name: String
+    fields?: Map<String, Json>
+    links?: [{ predicate: String, entityId: String, direction?: "out" | "in" }]
+    evidence?: String
+  }
+
+  type MemoryRecordEvent =
+    | { event: "change", data: { record: MemoryRecord, related: [api.memory.MemoryEntity] } }
+    | { event: "remove", data: { id: String } }
+    | { event: "cursor", data: { cursor: String } }
+    | { event: "ready", data: { cursor: String } }
+    | { event: "reset", data: Json }
+    | { event: "closed", data: Json }
+}

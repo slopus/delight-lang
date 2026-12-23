@@ -1,0 +1,879 @@
+// Shared folders of files with every earlier version kept.
+
+use "delight/api"
+
+import "artifacts.delight"
+import "common.delight"
+import "surfaces.delight"
+
+api vaults {
+  title: "Vaults"
+  auth: bearer
+  serves: [local, cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// The retention policy, with an event cursor.
+  endpoint getVaultSettings: GET "/v0/surfaces/vault/{surfaceId}/settings" {
+    path surfaceId: String
+    returns VaultSettingsSnapshotResponse
+  }
+
+  /// Replaces the whole policy; no `If-Match`, the latest edit wins. Pruning waits for its pass.
+  endpoint updateVaultSettings: PATCH "/v0/surfaces/vault/{surfaceId}/settings" {
+    path surfaceId: String
+    body UpdateVaultSettingsRequest
+    returns VaultSettingsResponse
+  }
+
+  /// One page of a folder's live folders and files, the root without `parentId`; folders first.
+  endpoint listVaultItems: GET "/v0/surfaces/vault/{surfaceId}/items" {
+    path surfaceId: String
+    query limit?: Int @min(1) @max(500)
+    query order?: VaultSortOrder
+    query pageCursor?: String
+    query parentId?: api.common.Cuid2
+    query sort?: VaultItemSort
+    returns VaultItemPageResponse
+  }
+
+  /// One folder with its path and ancestors; Trash items and what is inside them included.
+  endpoint getVaultFolder: GET "/v0/surfaces/vault/{surfaceId}/folders/{folderId}" {
+    path surfaceId: String
+    path folderId: String
+    returns VaultFolderLocationResponse
+  }
+
+  /// One file with its path and ancestors; Trash items and what is inside them included.
+  endpoint getVaultFile: GET "/v0/surfaces/vault/{surfaceId}/files/{fileId}" {
+    path surfaceId: String
+    path fileId: String
+    returns VaultFileLocationResponse
+  }
+
+  /// A live path to its folder or file, case-insensitively. A path running on past an artifact
+  /// answers with the artifact and the rest as `innerPath`.
+  endpoint resolveVaultPath: GET "/v0/surfaces/vault/{surfaceId}/resolve" {
+    path surfaceId: String
+    query path: VaultPath
+    returns VaultResolveResponse
+  }
+
+  /// Every live folder and file in ID order; follow events from the first page's `cursor`.
+  endpoint listVaultTree: GET "/v0/surfaces/vault/{surfaceId}/tree" {
+    path surfaceId: String
+    query limit?: Int @min(1) @max(1000)
+    query pageCursor?: String
+    returns VaultItemPageResponse
+  }
+
+  /// Trash items, folders and files, most recently deleted first, with where each one was.
+  endpoint listVaultTrash: GET "/v0/surfaces/vault/{surfaceId}/trash" {
+    path surfaceId: String
+    query limit?: Int @min(1) @max(500)
+    query pageCursor?: String
+    returns VaultTrashPageResponse
+  }
+
+  /// A new, empty folder; a supplied ID is the retry key.
+  endpoint createVaultFolder: POST "/v0/surfaces/vault/{surfaceId}/folders" {
+    path surfaceId: String
+    body CreateVaultFolderRequest
+    returns VaultFolderResponse
+  }
+
+  /// A file from an upload or a copy; a name ending in `.artifact` makes an artifact. A supplied
+  /// ID is the retry key.
+  endpoint createVaultFile: POST "/v0/surfaces/vault/{surfaceId}/files" {
+    path surfaceId: String
+    body CreateVaultFileRequest
+    returns VaultFileResponse
+  }
+
+  /// Renames or moves a folder; a name taken in the destination answers `name_taken`.
+  endpoint updateVaultFolder: PATCH "/v0/surfaces/vault/{surfaceId}/folders/{folderId}" {
+    path surfaceId: String
+    path folderId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body UpdateVaultFolderRequest
+    returns VaultFolderResponse
+  }
+
+  /// Renames or moves a file; a name taken in the destination answers `name_taken`.
+  endpoint updateVaultFile: PATCH "/v0/surfaces/vault/{surfaceId}/files/{fileId}" {
+    path surfaceId: String
+    path fileId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body UpdateVaultItemRequest
+    returns VaultFileResponse
+  }
+
+  /// Moves a folder, with everything inside it, to the Trash.
+  endpoint deleteVaultFolder: POST "/v0/surfaces/vault/{surfaceId}/folders/{folderId}/delete" {
+    path surfaceId: String
+    path folderId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body { mutationId?: String }
+    returns VaultFolderResponse
+  }
+
+  /// Moves a file to the Trash.
+  endpoint deleteVaultFile: POST "/v0/surfaces/vault/{surfaceId}/files/{fileId}/delete" {
+    path surfaceId: String
+    path fileId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body { mutationId?: String }
+    returns VaultFileResponse
+  }
+
+  /// Restores a folder from the Trash where it was, or into another live folder under another name.
+  endpoint restoreVaultFolder: POST "/v0/surfaces/vault/{surfaceId}/folders/{folderId}/restore" {
+    path surfaceId: String
+    path folderId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body RestoreVaultItemRequest
+    returns VaultFolderResponse
+  }
+
+  /// Restores a file from the Trash where it was, or into another live folder under another name.
+  endpoint restoreVaultFile: POST "/v0/surfaces/vault/{surfaceId}/files/{fileId}/restore" {
+    path surfaceId: String
+    path fileId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body RestoreVaultItemRequest
+    returns VaultFileResponse
+  }
+
+  /// Surviving versions, newest first, without artifact manifests.
+  endpoint listVaultVersions: GET "/v0/surfaces/vault/{surfaceId}/files/{fileId}/versions" {
+    path surfaceId: String
+    path fileId: String
+    query limit?: Int @min(1) @max(200)
+    query pageCursor?: String
+    returns VaultVersionPageResponse
+  }
+
+  /// One version; an artifact version carries its whole manifest. Pruned versions are `404`.
+  endpoint getVaultVersion: GET "/v0/surfaces/vault/{surfaceId}/files/{fileId}/versions/{version}" {
+    path surfaceId: String
+    path fileId: String
+    path version: String
+    returns VaultVersionDetailResponse
+  }
+
+  /// New content from an upload or an earlier version; `version` is `null` when the content
+  /// equalled the newest version. Repeating a request's `operationId` on the same file answers
+  /// with what the first request did instead of making another version.
+  endpoint createVaultVersion: POST "/v0/surfaces/vault/{surfaceId}/files/{fileId}/versions" {
+    path surfaceId: String
+    path fileId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body CreateVaultVersionRequest
+    returns 201 CreateVaultVersionResponse
+  }
+
+  /// Pinned versions are never pruned. Pinning changes neither the entry nor its `version`.
+  endpoint pinVaultVersion: POST "/v0/surfaces/vault/{surfaceId}/files/{fileId}/versions/{version}/pin" {
+    path surfaceId: String
+    path fileId: String
+    path version: String
+    body { mutationId?: String }
+    returns VaultVersionResponse
+  }
+
+  endpoint unpinVaultVersion: POST "/v0/surfaces/vault/{surfaceId}/files/{fileId}/versions/{version}/unpin" {
+    path surfaceId: String
+    path fileId: String
+    path version: String
+    body { mutationId?: String }
+    returns VaultVersionResponse
+  }
+
+  /// A folder's append-only activity, newest first.
+  endpoint listVaultFolderActivity: GET "/v0/surfaces/vault/{surfaceId}/folders/{folderId}/activity" {
+    path surfaceId: String
+    path folderId: String
+    query limit?: Int @min(1) @max(200)
+    query pageCursor?: String
+    returns VaultActivityPageResponse
+  }
+
+  /// A file's append-only activity, newest first.
+  endpoint listVaultFileActivity: GET "/v0/surfaces/vault/{surfaceId}/files/{fileId}/activity" {
+    path surfaceId: String
+    path fileId: String
+    query limit?: Int @min(1) @max(200)
+    query pageCursor?: String
+    returns VaultActivityPageResponse
+  }
+
+  /// A file version's bytes, or one range of them; `null` when `ifNoneMatch` still matches.
+  endpoint getVaultFileContent: GET "/v0/surfaces/vault/{surfaceId}/files/{fileId}/versions/{version}/content" {
+    path surfaceId: String
+    path fileId: String
+    path version: String
+    returns Bytes
+  }
+
+  /// One file of an artifact version, by its exact path in the version's file list.
+  endpoint getVaultArtifactFile: GET "/v0/surfaces/vault/{surfaceId}/files/{fileId}/versions/{version}/artifact/{*path}" {
+    path surfaceId: String
+    path fileId: String
+    path version: String
+    path path: String
+    returns Bytes
+  }
+
+  /// Starts a resumable upload of `size` bytes, up to 64 GiB.
+  endpoint createVaultUpload: POST "/v0/vault-uploads" {
+    body CreateVaultUploadRequest
+    returns 201 VaultUploadResponse
+  }
+
+  /// Appends at most 256 MiB at `start`, which must equal the
+  /// upload's `received`. Without `start` the bytes are the whole upload. A `conflict` error
+  /// carries the current upload, so resume from its `received`.
+  endpoint uploadVaultChunk: PUT "/v0/vault-uploads/{uploadId}" {
+    path uploadId: String
+    header "Content-Range": String
+    body Bytes
+    returns VaultUploadResponse
+  }
+
+  /// Where an upload stands, to resume it.
+  endpoint getVaultUpload: GET "/v0/vault-uploads/{uploadId}" {
+    path uploadId: String
+    returns VaultUploadResponse
+  }
+
+  /// Discards an unused upload and its bytes.
+  endpoint cancelVaultUpload: DELETE "/v0/vault-uploads/{uploadId}" {
+    path uploadId: String
+    returns 204
+  }
+
+  /// The whole vault as a zip.
+  endpoint downloadVaultZip: GET "/v0/surfaces/vault/{surfaceId}/zip" {
+    path surfaceId: String
+    returns Bytes
+    serves: [cloud]
+  }
+
+  /// A folder as a zip.
+  endpoint downloadFolderZip: GET "/v0/surfaces/vault/{surfaceId}/folders/{itemId}/zip" {
+    path surfaceId: String
+    path itemId: String
+    returns Bytes
+    serves: [cloud]
+  }
+
+  /// One version of a file or vault app as a zip.
+  endpoint downloadVersionZip: GET "/v0/surfaces/vault/{surfaceId}/files/{itemId}/versions/{number}/zip" {
+    path surfaceId: String
+    path itemId: String
+    path number: String
+    returns Bytes
+    serves: [cloud]
+  }
+
+  /// After `afterDays`, keep one version in every `everyDays`, in buckets counted from the epoch.
+  type VaultRetentionTier {
+    afterDays: Int
+    everyDays: Int
+  }
+
+  /// The newest and pinned versions are always kept. Then `maxAgeDays` drops, `keepAllDays` keeps,
+  /// the tier with the largest `afterDays` not above a version's age thins, and `maxVersions` caps
+  /// what survived, the newest included. The daemon also requires strictly increasing `afterDays`.
+  type VaultRetention {
+    keepAllDays: Int
+    maxAgeDays: Int?
+    maxVersions: Int? @min(1) @max(10000)
+    thinning: [VaultRetentionTier] @maxLength(8)
+    /// Days a Trash item stays before it is removed for good; `null` keeps it.
+    trashDays: Int?
+  }
+
+  /// One path segment: no `/`, `\`, or control character, and not `.` or `..`. The daemon also
+  /// NFC-normalizes it, limits it to 255 bytes of UTF-8, and keeps it unique among a folder's live
+  /// children, folders and files together, case-insensitively.
+  type VaultName = String @minLength(1) @maxLength(255) @pattern("^(?!\\.\\.?$)[^/\\\\\\x00-\\x1f\\x7f]+$")
+
+  /// `/` followed by names from the root down; resolved case-insensitively.
+  type VaultPath = String @minLength(2) @maxLength(16384) @pattern("^/")
+
+  /// Who made a change, from trusted execution context; never from a request body.
+  type VaultActor = api.surfaces.SurfaceRevisionActor
+
+  type VaultChangeSource = api.surfaces.SurfaceRevisionSource
+
+  /// A vault app's kind: `html` when `index.html` sits at its root, otherwise `markdown` when
+  /// `index.md` does, otherwise `gen_ui` when `index.genui.json` does.
+  enum VaultArtifactType { html, markdown, gen_ui }
+
+  /// The file a vault app opens, the one its type names.
+  enum VaultArtifactEntry {
+    index_html = "index.html",
+    index_md = "index.md",
+    index_genui_json = "index.genui.json",
+  }
+
+  type VaultArtifactSummary {
+    entry: VaultArtifactEntry
+    fileCount: Int @min(1) @max(256)
+    type: VaultArtifactType
+  }
+
+  /// A version's whole bundle: every file in path order, as the artifact file object.
+  type VaultArtifactContents {
+    entry: VaultArtifactEntry
+    fileCount: Int @min(1) @max(256)
+    type: VaultArtifactType
+    files: [api.artifacts.ArtifactFile] @minLength(1) @maxLength(256)
+  }
+
+  /// `artifact.json` in a `.artifact` file. `entry` is the file `type` names, `index.html`,
+  /// `index.md`, or `index.genui.json`; fields not described here are ignored.
+  type VaultArtifactManifest {
+    entry: VaultArtifactEntry
+    format: "happy.artifact"
+    formatVersion: 1
+    type: VaultArtifactType
+  }
+
+  /// What a folder is for: `"skills"` holds agent skills, `null` is an ordinary folder. Happy Agent
+  /// omits a folder's role; a missing role means `null`.
+  type VaultFolderRole = "skills"?
+
+  /// A folder: it holds other items, may be empty, and has no versions.
+  type VaultFolder {
+    createdAt: api.common.Timestamp
+    createdBy: VaultActor
+    /// When this item itself went to the Trash; items inside a deleted folder keep `null`.
+    deletedAt: api.common.Timestamp?
+    /// Unique across the vault's folders and files.
+    id: api.common.Cuid2
+    name: VaultName
+    /// `null` at the vault's root, which is not a folder.
+    parentId: api.common.Cuid2?
+    surfaceId: api.surfaces.SurfaceId
+    /// The latest change of any kind: content, rename, move, Trash, or restore.
+    updatedAt: api.common.Timestamp
+    updatedBy: VaultActor
+    /// Covers every field and advances on every change; unrelated to numbered versions.
+    version: api.common.ResourceVersion
+    kind: "folder"
+    role?: VaultFolderRole
+  }
+
+  /// A plain file or an artifact, with numbered versions.
+  type VaultFile =
+    | {
+      createdAt: api.common.Timestamp
+      createdBy: VaultActor
+      /// When this item itself went to the Trash; items inside a deleted folder keep `null`.
+      deletedAt: api.common.Timestamp?
+      /// Unique across the vault's folders and files.
+      id: api.common.Cuid2
+      name: VaultName
+      /// `null` at the vault's root, which is not a folder.
+      parentId: api.common.Cuid2?
+      surfaceId: api.surfaces.SurfaceId
+      /// The latest change of any kind: content, rename, move, Trash, or restore.
+      updatedAt: api.common.Timestamp
+      updatedBy: VaultActor
+      /// Covers every field and advances on every change; unrelated to numbered versions.
+      version: api.common.ResourceVersion
+      artifact: null
+      kind: "file"
+      latestVersion: Int @min(1)
+      /// From the name's extension; `application/octet-stream` when unknown.
+      mediaType: String @minLength(1)
+      sha256: api.artifacts.ArtifactSha256
+      size: Int @min(0)
+    }
+    | {
+      createdAt: api.common.Timestamp
+      createdBy: VaultActor
+      /// When this item itself went to the Trash; items inside a deleted folder keep `null`.
+      deletedAt: api.common.Timestamp?
+      /// Unique across the vault's folders and files.
+      id: api.common.Cuid2
+      name: VaultName
+      /// `null` at the vault's root, which is not a folder.
+      parentId: api.common.Cuid2?
+      surfaceId: api.surfaces.SurfaceId
+      /// The latest change of any kind: content, rename, move, Trash, or restore.
+      updatedAt: api.common.Timestamp
+      updatedBy: VaultActor
+      /// Covers every field and advances on every change; unrelated to numbered versions.
+      version: api.common.ResourceVersion
+      artifact: VaultArtifactSummary
+      kind: "artifact"
+      latestVersion: Int @min(1)
+      mediaType: null
+      sha256: null
+      size: Int @min(1)
+    }
+
+  /// A folder or a file, told apart by `kind`; what listings, the tree, and search return.
+  type VaultItem =
+    | VaultFolder
+    | {
+      createdAt: api.common.Timestamp
+      createdBy: VaultActor
+      /// When this item itself went to the Trash; items inside a deleted folder keep `null`.
+      deletedAt: api.common.Timestamp?
+      /// Unique across the vault's folders and files.
+      id: api.common.Cuid2
+      name: VaultName
+      /// `null` at the vault's root, which is not a folder.
+      parentId: api.common.Cuid2?
+      surfaceId: api.surfaces.SurfaceId
+      /// The latest change of any kind: content, rename, move, Trash, or restore.
+      updatedAt: api.common.Timestamp
+      updatedBy: VaultActor
+      /// Covers every field and advances on every change; unrelated to numbered versions.
+      version: api.common.ResourceVersion
+      artifact: null
+      kind: "file"
+      latestVersion: Int @min(1)
+      /// From the name's extension; `application/octet-stream` when unknown.
+      mediaType: String @minLength(1)
+      sha256: api.artifacts.ArtifactSha256
+      size: Int @min(0)
+    }
+    | {
+      createdAt: api.common.Timestamp
+      createdBy: VaultActor
+      /// When this item itself went to the Trash; items inside a deleted folder keep `null`.
+      deletedAt: api.common.Timestamp?
+      /// Unique across the vault's folders and files.
+      id: api.common.Cuid2
+      name: VaultName
+      /// `null` at the vault's root, which is not a folder.
+      parentId: api.common.Cuid2?
+      surfaceId: api.surfaces.SurfaceId
+      /// The latest change of any kind: content, rename, move, Trash, or restore.
+      updatedAt: api.common.Timestamp
+      updatedBy: VaultActor
+      /// Covers every field and advances on every change; unrelated to numbered versions.
+      version: api.common.ResourceVersion
+      artifact: VaultArtifactSummary
+      kind: "artifact"
+      latestVersion: Int @min(1)
+      mediaType: null
+      sha256: null
+      size: Int @min(1)
+    }
+
+  type VaultFolderResponse {
+    folder: VaultFolder
+  }
+
+  type VaultFileResponse {
+    file: VaultFile
+  }
+
+  type VaultAncestor {
+    id: api.common.Cuid2
+    name: VaultName
+  }
+
+  /// `GET /folders/:folderId` — the folder with where it is.
+  type VaultFolderLocationResponse {
+    /// From the root down to the item's folder.
+    ancestors: [VaultAncestor]
+    /// Whether the item or a folder above it is deleted.
+    inTrash: Bool
+    path: VaultPath
+    folder: VaultFolder
+  }
+
+  /// `GET /files/:fileId` — the file with where it is.
+  type VaultFileLocationResponse {
+    /// From the root down to the item's folder.
+    ancestors: [VaultAncestor]
+    /// Whether the item or a folder above it is deleted.
+    inTrash: Bool
+    path: VaultPath
+    file: VaultFile
+  }
+
+  /// `GET /resolve` — `innerPath` names a file inside the artifact the path ran into, or is `null`.
+  type VaultResolveResponse {
+    /// From the root down to the item's folder.
+    ancestors: [VaultAncestor]
+    /// Whether the item or a folder above it is deleted.
+    inTrash: Bool
+    path: VaultPath
+    innerPath: String? @minLength(1)
+    item: VaultItem
+  }
+
+  /// A listing page of folders and files; `cursor` is the event cursor captured before the first
+  /// read.
+  type VaultItemPageResponse {
+    cursor: api.common.EventCursor
+    items: [VaultItem]
+    nextPageCursor: String?
+  }
+
+  enum VaultItemSort { name, updatedAt, size }
+
+  enum VaultSortOrder { asc, desc }
+
+  /// A Trash item: a deleted folder or file whose folders are all live, and where it was.
+  type VaultTrashItem {
+    item: VaultItem
+    path: VaultPath
+  }
+
+  type VaultTrashPageResponse {
+    cursor: api.common.EventCursor
+    items: [VaultTrashItem]
+    nextPageCursor: String?
+  }
+
+  /// One immutable content version, as history pages list it.
+  type VaultVersion =
+    | {
+      actor: VaultActor
+      createdAt: api.common.Timestamp
+      fileId: api.common.Cuid2
+      number: Int @min(1)
+      /// Pinned versions are never pruned; the only field that changes after creation.
+      pinned: Bool
+      /// The version whose content this one copied, or `null`.
+      restoredFrom: Int? @min(1)
+      source: VaultChangeSource
+      surfaceId: api.surfaces.SurfaceId
+      artifact: null
+      sha256: api.artifacts.ArtifactSha256
+      size: Int @min(0)
+    }
+    | {
+      actor: VaultActor
+      createdAt: api.common.Timestamp
+      fileId: api.common.Cuid2
+      number: Int @min(1)
+      /// Pinned versions are never pruned; the only field that changes after creation.
+      pinned: Bool
+      /// The version whose content this one copied, or `null`.
+      restoredFrom: Int? @min(1)
+      source: VaultChangeSource
+      surfaceId: api.surfaces.SurfaceId
+      artifact: VaultArtifactSummary
+      sha256: null
+      size: Int @min(1)
+    }
+
+  /// A single-version read: an artifact version carries its whole file list.
+  type VaultVersionDetail =
+    | {
+      actor: VaultActor
+      createdAt: api.common.Timestamp
+      fileId: api.common.Cuid2
+      number: Int @min(1)
+      /// Pinned versions are never pruned; the only field that changes after creation.
+      pinned: Bool
+      /// The version whose content this one copied, or `null`.
+      restoredFrom: Int? @min(1)
+      source: VaultChangeSource
+      surfaceId: api.surfaces.SurfaceId
+      artifact: null
+      sha256: api.artifacts.ArtifactSha256
+      size: Int @min(0)
+    }
+    | {
+      actor: VaultActor
+      createdAt: api.common.Timestamp
+      fileId: api.common.Cuid2
+      number: Int @min(1)
+      /// Pinned versions are never pruned; the only field that changes after creation.
+      pinned: Bool
+      /// The version whose content this one copied, or `null`.
+      restoredFrom: Int? @min(1)
+      source: VaultChangeSource
+      surfaceId: api.surfaces.SurfaceId
+      artifact: VaultArtifactContents
+      sha256: null
+      size: Int @min(1)
+    }
+
+  /// `GET /files/:fileId/versions` — surviving versions, newest first, without their files.
+  type VaultVersionPageResponse {
+    nextPageCursor: String?
+    versions: [VaultVersion]
+  }
+
+  type VaultVersionDetailResponse {
+    version: VaultVersionDetail
+  }
+
+  /// Pinning answers with the version, without its manifest.
+  type VaultVersionResponse {
+    version: VaultVersion
+  }
+
+  /// One append-only history record. New kinds may be added; show an unknown one as "changed".
+  type VaultActivity =
+    | {
+      actor: VaultActor
+      at: api.common.Timestamp
+      /// A UUIDv7.
+      id: String
+      /// The folder or file the record belongs to.
+      itemId: api.common.Cuid2
+      source: VaultChangeSource
+      copiedFrom: api.common.Cuid2?
+      kind: "created"
+      name: VaultName
+      parentId: api.common.Cuid2?
+    }
+    | {
+      actor: VaultActor
+      at: api.common.Timestamp
+      /// A UUIDv7.
+      id: String
+      /// The folder or file the record belongs to.
+      itemId: api.common.Cuid2
+      source: VaultChangeSource
+      fromName: VaultName
+      fromParentId: api.common.Cuid2?
+      kind: "moved"
+      toName: VaultName
+      toParentId: api.common.Cuid2?
+    }
+    | {
+      actor: VaultActor
+      at: api.common.Timestamp
+      /// A UUIDv7.
+      id: String
+      /// The folder or file the record belongs to.
+      itemId: api.common.Cuid2
+      source: VaultChangeSource
+      kind: "deleted"
+    }
+    | {
+      actor: VaultActor
+      at: api.common.Timestamp
+      /// A UUIDv7.
+      id: String
+      /// The folder or file the record belongs to.
+      itemId: api.common.Cuid2
+      source: VaultChangeSource
+      kind: "restored"
+      name: VaultName
+      parentId: api.common.Cuid2?
+    }
+    | {
+      actor: VaultActor
+      at: api.common.Timestamp
+      /// A UUIDv7.
+      id: String
+      /// The folder or file the record belongs to.
+      itemId: api.common.Cuid2
+      source: VaultChangeSource
+      kind: "version_created"
+      number: Int @min(1)
+      restoredFrom: Int? @min(1)
+    }
+    | {
+      actor: VaultActor
+      at: api.common.Timestamp
+      /// A UUIDv7.
+      id: String
+      /// The folder or file the record belongs to.
+      itemId: api.common.Cuid2
+      source: VaultChangeSource
+      kind: "pinned" | "unpinned"
+      number: Int @min(1)
+    }
+    | {
+      actor: VaultActor
+      at: api.common.Timestamp
+      /// A UUIDv7.
+      id: String
+      /// The folder or file the record belongs to.
+      itemId: api.common.Cuid2
+      source: VaultChangeSource
+      kind: "role"
+      role: VaultFolderRole
+    }
+
+  type VaultActivityPageResponse {
+    activity: [VaultActivity]
+    nextPageCursor: String?
+  }
+
+  type VaultSettings {
+    /// The organization's default vault; Happy Agent omits it, and missing means `false`.
+    defaultVault?: Bool
+    retention: VaultRetention
+    surfaceId: api.surfaces.SurfaceId
+    updatedAt: api.common.Timestamp
+    version: api.common.ResourceVersion
+  }
+
+  type VaultSettingsSnapshotResponse {
+    cursor: api.common.EventCursor
+    settings: VaultSettings
+  }
+
+  type VaultSettingsResponse {
+    settings: VaultSettings
+  }
+
+  /// Replaces the whole policy; the latest edit wins and pruning waits for the next pass.
+  type UpdateVaultSettingsRequest {
+    mutationId?: api.common.MutationId
+    retention: VaultRetention
+  }
+
+  type VaultUploadSize = Int @min(0) @max(68719476736)
+
+  /// Resumable bytes waiting to be placed once; global like artifact uploads.
+  type VaultUpload =
+    | {
+      createdAt: api.common.Timestamp
+      /// 24 hours after creation or the last bytes received, whichever is later.
+      expiresAt: api.common.Timestamp
+      id: api.common.Cuid2
+      /// Bytes received so far, always from the start; resume from here.
+      received: VaultUploadSize
+      size: VaultUploadSize
+      sha256: null
+      status: "receiving"
+    }
+    | {
+      createdAt: api.common.Timestamp
+      /// 24 hours after creation or the last bytes received, whichever is later.
+      expiresAt: api.common.Timestamp
+      id: api.common.Cuid2
+      /// Bytes received so far, always from the start; resume from here.
+      received: VaultUploadSize
+      size: VaultUploadSize
+      sha256: api.artifacts.ArtifactSha256
+      status: "complete"
+    }
+
+  /// A supplied digest is checked when the last byte arrives.
+  type CreateVaultUploadRequest {
+    sha256?: api.artifacts.ArtifactSha256
+    size: VaultUploadSize
+  }
+
+  type VaultUploadResponse {
+    upload: VaultUpload
+  }
+
+  /// `POST /folders`: a new, empty folder.
+  type CreateVaultFolderRequest {
+    /// The creation retry key: repeating it returns the existing folder or file unchanged.
+    id?: api.common.Cuid2
+    mutationId?: api.common.MutationId
+    name: VaultName
+    parentId: api.common.Cuid2?
+  }
+
+  /// `POST /files`: a file from an upload or a copy. A name ending in `.artifact` makes an
+  /// artifact,
+  /// whose upload is a `.artifact` file; any other name makes a plain file.
+  type CreateVaultFileRequest =
+    | {
+      /// The creation retry key: repeating it returns the existing folder or file unchanged.
+      id?: api.common.Cuid2
+      mutationId?: api.common.MutationId
+      name: VaultName
+      parentId: api.common.Cuid2?
+      uploadId: api.common.Cuid2
+    }
+    | {
+      /// The creation retry key: repeating it returns the existing folder or file unchanged.
+      id?: api.common.Cuid2
+      mutationId?: api.common.MutationId
+      name: VaultName
+      parentId: api.common.Cuid2?
+      fromFileId: api.common.Cuid2
+      /// Defaults to the source's newest version.
+      fromVersion?: Int @min(1)
+    }
+
+  /// Rename, move (`parentId: null` is the root), or both, a folder or a file; requires `If-Match`.
+  type UpdateVaultItemRequest =
+    | {
+      mutationId?: api.common.MutationId
+      name: VaultName
+      parentId?: api.common.Cuid2?
+    }
+    | {
+      mutationId?: api.common.MutationId
+      name?: VaultName
+      parentId: api.common.Cuid2?
+    }
+
+  /// A folder's rename, move, or role change, alone or together; requires `If-Match`. Only a server
+  /// that serves folder roles accepts `role`; Happy Agent answers it with `400`.
+  type UpdateVaultFolderRequest =
+    | {
+      mutationId?: api.common.MutationId
+      name: VaultName
+      parentId?: api.common.Cuid2?
+    }
+    | {
+      mutationId?: api.common.MutationId
+      name?: VaultName
+      parentId: api.common.Cuid2?
+    }
+    | {
+      mutationId?: api.common.MutationId
+      name?: VaultName
+      parentId?: api.common.Cuid2?
+      role: VaultFolderRole
+    }
+
+  /// Restores a Trash item where it was, or into another live folder and under another name.
+  type RestoreVaultItemRequest {
+    mutationId?: api.common.MutationId
+    name?: VaultName
+    parentId?: api.common.Cuid2?
+  }
+
+  /// Makes a version request safe to repeat: one per attempt, sent again unchanged when a response
+  /// is
+  /// lost. A repeat on the same file answers with the first request's outcome and makes nothing
+  /// new.
+  type VaultOperationId = String @minLength(1) @maxLength(128)
+
+  /// New content from an upload (a `.artifact` file for an artifact) or an earlier version.
+  type CreateVaultVersionRequest =
+    | {
+      mutationId?: api.common.MutationId
+      operationId?: VaultOperationId
+      uploadId: api.common.Cuid2
+    }
+    | {
+      fromVersion: Int @min(1)
+      mutationId?: api.common.MutationId
+      operationId?: VaultOperationId
+    }
+
+  /// `version` is `null` when the content equalled the newest version and nothing changed.
+  type CreateVaultVersionResponse {
+    file: VaultFile
+    version: VaultVersion?
+  }
+}

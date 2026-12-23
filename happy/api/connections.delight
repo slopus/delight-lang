@@ -1,0 +1,107 @@
+// Other Happy servers the desktop's daemon connects to and relays.
+
+use "delight/api"
+
+import "common.delight"
+
+api connections {
+  title: "Connections"
+  auth: bearer
+  serves: [local]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// The main daemon's configured remote roster.
+  endpoint listConnections: GET "/v0/connections" {
+    returns ConnectionListResponse
+  }
+
+  /// Guarded by the complete roster's version.
+  endpoint reorderConnection: POST "/v0/connections/{id}/reorder" {
+    path id: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body ReorderConnectionRequest
+    returns ReorderConnectionResponse
+  }
+
+  /// Adds a server by its URL, for the standalone daemon's owner. The app signs in on its own.
+  endpoint addServerConnection: POST "/v0/connections/servers" {
+    body { url: String @minLength(1) @maxLength(2048), name?: String @minLength(1) @maxLength(256) }
+    returns ReorderConnectionResponse
+    errors RemoteUnavailable, RemoteTimeout
+  }
+
+  /// Removes a server added by its URL. The server keeps its data.
+  endpoint removeServerConnection: DELETE "/v0/connections/{id}" {
+    path id: String
+    returns ReorderConnectionResponse
+    errors RemoteUnavailable
+  }
+
+  /// A remote's whole API behind the main daemon's: every endpoint of every method, its streams,
+  /// WebSockets and tunnels, under this prefix. The daemon puts the remote's credential in place
+  /// of the caller's. The other methods are the same.
+  endpoint callConnection: GET "/v0/connections/{id}/api/{*path}" {
+    path id: String
+    path path: String
+    returns Bytes
+    errors RemoteUnavailable, RemoteTimeout
+  }
+
+  /// The remote could not be reached.
+  error RemoteUnavailable 503 { code: "remote_unavailable", error: String }
+  /// The remote did not answer in time.
+  error RemoteTimeout 504 { code: "remote_timeout", error: String }
+
+  type ConnectionId = String @pattern("^[a-z][a-z0-9_-]{0,63}$")
+
+  type Connection =
+    | {
+      id: ConnectionId
+      name: String @minLength(1) @maxLength(256)
+      orderKey: String
+      authentication: "bearer"
+      /// The remote's health `instanceId`, once the main daemon has seen it.
+      instanceId?: api.common.InstanceId
+    }
+    | {
+      id: ConnectionId
+      name: String @minLength(1) @maxLength(256)
+      orderKey: String
+      authentication: "workos"
+      organizationId: String @minLength(1) @maxLength(256)
+      instanceId?: api.common.InstanceId
+    }
+    | {
+      id: ConnectionId
+      name: String @minLength(1) @maxLength(256)
+      orderKey: String
+      authentication: "oauth"
+      /// The normalized server URL, always ending in `/`.
+      url: String @minLength(1) @maxLength(2048)
+      instanceId?: api.common.InstanceId
+    }
+
+  type ConnectionListResponse {
+    connections: [Connection] @maxLength(100)
+    version?: api.common.ResourceVersion
+  }
+
+  /// `POST /v0/connections/:id/reorder`
+  type ReorderConnectionRequest {
+    /// The connection to place this one after, or `null` to move it first.
+    afterId: ConnectionId?
+    mutationId?: api.common.MutationId
+  }
+
+  type ReorderConnectionResponse {
+    connections: [Connection] @maxLength(100)
+    version: api.common.ResourceVersion
+  }
+}

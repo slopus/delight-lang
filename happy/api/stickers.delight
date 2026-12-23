@@ -1,0 +1,82 @@
+// A person's sticker picker, its packs and pictures.
+
+use "delight/api"
+
+import "common.delight"
+
+api stickers {
+  title: "Stickers"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// The caller's packs in their order with their stickers, and the stickers they and the server
+  /// used last.
+  endpoint listStickers: GET "/v0/stickers" {
+    returns StickerPicker
+  }
+
+  /// One of the caller's packs, or one of the catalog.
+  endpoint getStickerPack: GET "/v0/stickers/packs/{id}" {
+    path id: String
+    returns { pack: StickerPack }
+  }
+
+  /// The picture of a sticker the caller may see. A digest never names other bytes, so it is cached
+  /// for good.
+  endpoint getStickerImage: GET "/v0/stickers/images/{digest}" {
+    path digest: String
+    returns Bytes
+  }
+
+  type StickerPicker {
+    /// Whether the server offers stickers.
+    available: Bool
+    /// The caller's, in their order.
+    packs: [StickerPack]
+    /// The stickers the caller used last.
+    recent: [Sticker]
+    /// The stickers the server used last.
+    serverRecent: [Sticker]
+  }
+
+  type StickerPack {
+    id: String
+    kind: "personal" | "catalog"
+    title: String
+    added: Bool
+    version: String
+    stickers: [Sticker]
+    authorName?: String
+  }
+
+  /// A sticker of a pack.
+  type Sticker {
+    id: String
+    /// Its pack when that may be named to whoever this is shown to: a catalog pack to anyone, a
+    /// member's personal pack to that member alone.
+    packId?: String
+    emoji: [String]
+    description: String
+    image: StickerImage
+  }
+
+  /// A sticker's picture as the server measured it: WebP, stored under its digest.
+  type StickerImage {
+    /// The SHA-256 of its bytes, in hex.
+    digest: String
+    width: Int
+    height: Int
+    /// Of the first frame, alpha included.
+    thumbhash: String
+    size: Int
+    animated: Bool
+    durationMs?: Int
+  }
+}

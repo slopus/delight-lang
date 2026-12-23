@@ -1,0 +1,172 @@
+use "delight/store"
+
+import "../api/common.delight"
+import "../api/events.delight"
+import "../api/members.delight"
+import "../api/server.delight"
+import "../api/users.delight"
+import "shared.delight"
+
+/// Members, teams and invitations, and the person's own profile and devices.
+///
+/// Replicates `happyAgentMembersStore`, `happyCloudTeamsStore`, `happyAgentProfileStore`,
+/// `happyCloudDevicesStore`.
+store people {
+  scope: server
+  idempotencyKey: mutationId
+
+  type InviteNotice =
+    | { type: "link", id: String, link: String, expiresAt: Timestamp }
+    | { type: "email", id: String, email: String, delivery: "sent" | "failed", expiresAt: Timestamp }
+    | { type: "refused", error: store.shared.Failure }
+
+  // Members. Read again every 4 s while the page is open.
+  lazy members: {
+    members: [api.members.Member],
+    bots: [api.members.SharedBot],
+    automata: [api.members.AutomatonMember],
+    externalUsers: [api.members.ExternalUser],
+  } from api.members.listMembers {
+    refresh: 4s
+    refetch: [api.events.MemberUpdated, api.events.MemberRemoved]
+  }
+  lazy invites: [api.members.Invite] from api.members.listInvites {
+    key: id
+    refresh: 4s
+    refetch: [api.events.InviteCreated, api.events.InviteRemoved]
+  }
+  lazy teams: [api.members.Team] from api.members.listTeams {
+    key: id
+    refetch: [api.events.TeamCreated, api.events.TeamUpdated, api.events.TeamRemoved, api.events.MemberUpdated]
+  }
+  /// What the person themself may do here.
+  eager permissions: { owner: Bool, teams: [String], granted: [String] } from api.members.getMyPermissions {
+    blocking: false
+    refetch: [api.events.MemberUpdated, api.events.TeamUpdated, api.events.TeamRemoved, api.events.PoliciesChanged]
+  }
+  /// Changes under way and refusals, by member.
+  state memberSaving: [String] = []
+  state memberRefusals: Map<String, store.shared.Failure> = {}
+  state inviteEmail: String = ""
+  state inviteCreating: ("link" | "email")?
+  state inviteNotice: InviteNotice?
+  action inviteEmailUpdate(value: String) changes inviteEmail
+  action inviteNoticeDismiss changes inviteNotice
+  mutation memberOwnerUpdate(accountId: String, owner: Bool) via api.members.updateMember(accountId, body: { owner: owner }) {
+    optimistic: [members, memberSaving]
+    changes: memberRefusals
+  }
+  mutation memberTeamsUpdate(accountId: String, teams: [String]) via api.members.setMemberTeams(accountId, body: { teams: teams }) {
+    optimistic: [members, memberSaving]
+    changes: memberRefusals
+  }
+  mutation memberRemove(accountId: String) via api.members.removeMember(accountId) {
+    optimistic: [members, memberSaving]
+    changes: memberRefusals
+  }
+  mutation externalUserRemove(externalUserId: String) via api.members.deleteExternalUser(externalUserId) {
+    optimistic: [members, memberSaving]
+    changes: memberRefusals
+  }
+  mutation inviteCreate(input: api.members.CreateInviteRequest) via api.members.createInvite(body: input) {
+    invalidates: invites
+    changes: [inviteCreating, inviteNotice, inviteEmail]
+  }
+  mutation inviteResend(inviteId: String) via api.members.resendInvite(inviteId) {
+    invalidates: invites
+    changes: inviteNotice
+  }
+  mutation inviteRevoke(inviteId: String) via api.members.revokeInvite(inviteId) {
+    optimistic: invites
+    changes: inviteNotice
+  }
+  mutation serverLeave via api.members.leaveServer
+  /// The person types the server's name to delete it.
+  mutation serverDelete(confirm: String) via api.server.deleteServer(body: { confirm: confirm })
+
+  // Teams.
+  lazy team(teamId: String): api.members.TeamPage from api.members.getTeam(teamId) {
+    refetch: [api.events.TeamUpdated, api.events.MemberUpdated]
+  }
+  /// People or teams being picked to add to the open team.
+  state teamPick: { kind: "people" | "teams", query: String, selected: [String], saving: Bool, error?: store.shared.Failure }?
+  /// The name, description and color being edited; without a team it is a new one.
+  state teamDetails: { teamId?: String, name: String, description: String, color: String, saving: Bool, error?: store.shared.Failure }?
+  state teamDeletion: { teamId: String, name: String, deleting: Bool, error?: store.shared.Failure }?
+  state teamError: store.shared.Failure?
+  action teamPickUpdate(kind?: "people" | "teams", query?: String, selected?: [String]) changes teamPick
+  action teamDetailsUpdate(teamId?: String, name?: String, description?: String, color?: String) changes teamDetails
+  action teamDetailsClose changes teamDetails
+  action teamDeletionUpdate(teamId?: String) changes teamDeletion
+  mutation teamCreate(input: api.members.CreateTeamRequest) via api.members.createTeam(body: input) {
+    invalidates: teams
+    changes: teamDetails
+  }
+  mutation teamUpdate(teamId: String, input: api.members.UpdateTeamRequest, version: api.common.ResourceVersion) via api.members.updateTeam(teamId, body: input, "If-Match": version) {
+    optimistic: [teams, team(teamId)]
+    changes: [teamDetails, teamError]
+  }
+  mutation teamDelete(teamId: String, version: api.common.ResourceVersion) via api.members.deleteTeam(teamId, "If-Match": version) {
+    invalidates: teams
+    changes: teamDeletion
+  }
+  mutation teamPersonAdd(teamId: String, accountId: String) via api.members.addTeamPerson(teamId, accountId) {
+    changes: [team(teamId), teamPick]
+  }
+  mutation teamPersonRemove(teamId: String, accountId: String) via api.members.removeTeamPerson(teamId, accountId) {
+    optimistic: team(teamId)
+    changes: teamError
+  }
+  mutation teamTeamAdd(teamId: String, childId: String) via api.members.addChildTeam(teamId, childId) {
+    changes: [team(teamId), teamPick]
+  }
+  mutation teamTeamRemove(teamId: String, childId: String) via api.members.removeChildTeam(teamId, childId) {
+    optimistic: team(teamId)
+    changes: teamError
+  }
+  mutation teamImageUpload(teamId: String, image: Bytes) via api.members.putTeamImage(teamId, body: image) {
+    changes: [teams, team(teamId), teamDetails]
+  }
+  mutation teamImageRemove(teamId: String) via api.members.deleteTeamImage(teamId) {
+    optimistic: [teams, team(teamId)]
+  }
+
+  // The person's own profile.
+  eager profile: api.users.Profile? from api.users.getProfile {
+    refetch: api.events.ProfileUpdated
+  }
+  /// Typed and not saved yet.
+  state profileDraft: { name?: String, email?: String, saving: Bool, saved: Bool, error?: String } = { saving: false, saved: false }
+  state photoCrop: store.shared.PictureCrop?
+  state photoActivity: ("opening" | "uploading" | "removing")?
+  state photoError: String?
+  /// A picture chosen before the profile exists, uploaded with it.
+  state photoStaged: { imageUrl: String }?
+  /// The picture of the account they signed in with, offered during onboarding.
+  lazy suggestedPhoto: Bytes from api.users.getSuggestedPhoto {
+    sync: manual
+  }
+  action profileDraftUpdate(name?: String, email?: String) changes profileDraft
+  action profileRevert changes profileDraft
+  action photoChoose(file: Bytes) changes [photoCrop, photoActivity, photoError]
+  action photoCropCancel changes [photoCrop, photoActivity]
+  mutation profileSave(input: api.users.ProfileUpdateRequest, version: api.common.ResourceVersion) via api.users.updateProfile(body: input, "If-Match": version) {
+    changes: [profile, profileDraft]
+  }
+  mutation photoUpload(image: Bytes, version: api.common.ResourceVersion) via api.users.setProfilePhoto(body: image, "If-Match": version) {
+    changes: [profile, photoCrop, photoActivity, photoError]
+  }
+  mutation photoRemove(version: api.common.ResourceVersion) via api.users.deleteProfilePhoto("If-Match": version) {
+    optimistic: profile
+    changes: [photoActivity, photoError]
+  }
+  lazy devices: [api.users.Device] from api.users.listDevices {
+    key: id
+    refresh: 30s
+  }
+
+  screen Members { needs: [members, invites, teams] }
+  screen Teams { needs: [teams, members] }
+  screen Team(teamId: String) { needs: [team(teamId), members] }
+  screen Devices { needs: devices }
+}

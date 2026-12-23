@@ -1,0 +1,70 @@
+use "delight/store"
+
+import "../api/events.delight"
+import "../api/payments.delight"
+import "shared.delight"
+
+/// The server's credits, subscriptions and spending cap. Money moves on Stripe's own pages.
+///
+/// Replicates `happyAgentPaymentsStore`, `happyAgentSubscriptions`, `happyAgentPromotionStore`.
+store payments {
+  scope: server
+
+  type Redirect = "setup" | "topUp" | "portal"
+
+  lazy account: api.payments.Payments from api.payments.getPayments {
+    refetch: [api.events.PaymentsUpdated, api.events.MemberUpdated, api.events.TeamUpdated]
+  }
+  lazy ledger: [api.payments.LedgerEntry] from api.payments.listLedger {
+    key: id
+    page: cursor
+    refetch: api.events.PaymentsUpdated
+  }
+  lazy subscriptions: [api.payments.Subscription] from api.payments.listSubscriptions {
+    key: id
+    refetch: api.events.PaymentsUpdated
+  }
+  /// An offer, such as credit for a first card, and whether this person can have it.
+  lazy promotion(id: String): api.payments.Promotion from api.payments.getPromotion(id) {
+    refetch: api.events.PaymentsUpdated
+  }
+
+  /// A preset amount in cents, or `custom` with what was typed.
+  state topUp: { preset: Int | "custom", custom: String } = { preset: 2500, custom: "" }
+  state capDraft: String?
+  /// A Stripe page being asked for, and one that is open until the person returns.
+  state redirecting: Redirect?
+  state opened: { kind: Redirect, topUpId?: String }?
+  state topUpPaidId: String?
+  state subscriptionPending: { id: String, action: String }?
+  state error: store.shared.Failure?
+  action topUpUpdate(preset?: Int, custom?: String) changes topUp
+  action capDraftUpdate(text?: String) changes capDraft
+  action openedReturn changes opened
+
+  mutation topUpSubmit(input: api.payments.CreateTopUpRequest) via api.payments.createTopUp(body: input) {
+    changes: [account, redirecting, opened, error]
+  }
+  mutation methodSetup(returnTo?: "app" | "web" | "mobile") via api.payments.setUpPaymentMethod(body: { returnTo: returnTo }) {
+    changes: [redirecting, opened, error]
+  }
+  mutation portalOpen(returnTo?: "app" | "web" | "mobile") via api.payments.openPaymentPortal(body: { returnTo: returnTo }) {
+    changes: [redirecting, opened, error]
+  }
+  mutation capSave(limit: api.payments.Money?) via api.payments.setSpendingCap(body: { limit: limit }) {
+    changes: [account, capDraft, error]
+  }
+  /// Asks Stripe for what changed there, when the person returns from it.
+  mutation sync via api.payments.syncPayments {
+    changes: [account, topUpPaidId]
+  }
+  mutation subscriptionChange(id: String, change: api.payments.ChangeSubscriptionRequest) via api.payments.changeSubscription(id, body: change) {
+    changes: [subscriptions, subscriptionPending, error]
+  }
+
+  screen Payments {
+    needs: account
+    prefetch: [ledger, subscriptions]
+  }
+  screen Promotion(id: String) { needs: promotion(id) }
+}

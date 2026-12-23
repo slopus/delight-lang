@@ -1,0 +1,56 @@
+use "delight/store"
+
+import "../api/events.delight"
+import "../api/settings.delight"
+import "shared.delight"
+
+/// The person's settings, which follow them to every device. Each is saved on its own under a
+/// key; a change made offline is kept with its time and sent on reconnect, and the newest wins.
+///
+/// Replicates `happyAgentAttentionStore`, `projectsVisibilityStore`,
+/// `happyAgentSidebarSettingsStore`, `happyAgentTaskSettingsStore`,
+/// `happyAgentSurfaceSettingsStore`, `happyAgentReceiptsSettingsStore`, `happyAgentAutoJoinSettings`, and the user settings
+/// they share.
+store settings {
+  scope: server
+  idempotencyKey: mutationId
+
+  type CompletionSound = "always" | "focused" | "never"
+  type MessageSound = "always" | "unfocused" | "never"
+
+  /// A change the server has not taken yet.
+  type Write {
+    key: api.settings.UserSettingKey
+    value: api.settings.UserSettingValue
+    updatedAt: Timestamp
+    mutationId: String
+  }
+
+  /// Every setting by key. Sounds, muted and hidden bots, hidden projects, `sidebar.hideSubtasks`,
+  /// `tasks.autoJoin`, `surfaces.autoJoin` and `receipts.send` are all in here.
+  eager values: [api.settings.StoredUserSetting] from api.settings.getUserSettings {
+    blocking: false
+    persist: true
+    key: key
+    refetch: api.events.UserSettingsUpdated
+  }
+  state writes: [Write] = [] { persist: true }
+  state saveErrors: Map<String, store.shared.Failure> = {}
+
+  /// Settings that hold what the person chose, saved or not.
+  derived completionSound: CompletionSound from [values, writes]
+  derived messageSound: MessageSound from [values, writes]
+  derived mutedBots: [String] from [values, writes]
+  derived hiddenBots: [String] from [values, writes]
+  derived projectsHidden: Bool from [values, writes]
+  derived subtasksHidden: Bool from [values, writes]
+  derived taskAutoJoin: Bool from [values, writes]
+  derived surfaceAutoJoin: Bool from [values, writes]
+  /// Whether others see that the person read their messages.
+  derived receiptsSend: Bool from [values, writes]
+
+  mutation settingSave(key: api.settings.UserSettingKey, value: api.settings.UserSettingValue, updatedAt: Timestamp) via api.settings.saveUserSetting(key, body: { value: value, updatedAt: updatedAt }) {
+    optimistic: [values, writes]
+    changes: saveErrors
+  }
+}

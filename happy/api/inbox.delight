@@ -1,0 +1,71 @@
+// What concerns the caller directly: mentions, reactions and pins.
+
+use "delight/api"
+
+import "common.delight"
+import "conversations.delight"
+
+api inbox {
+  title: "Inbox"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// What concerns the caller directly, newest first: mentions, reactions and pins.
+  endpoint listInbox: GET "/v0/inbox" {
+    query before?: String
+    query limit?: Int @min(1) @max(100)
+    query unread?: Bool
+    returns InboxPage
+  }
+
+  /// The caller's entries named, or all of them, become read.
+  endpoint markInboxRead: POST "/v0/inbox/read" {
+    body MarkInboxReadRequest
+    returns { unread: Int }
+  }
+
+  type MarkInboxReadRequest {
+    entryIds?: [String]
+    all?: Bool
+    mutationId?: String
+  }
+
+  type InboxPage {
+    entries: [InboxEntry]
+    /// Up to 99.
+    unread: Int
+    nextBefore: String?
+    cursor: api.common.EventCursor
+  }
+
+  type InboxEntry {
+    id: String
+    kind: "mention" | "reaction" | "pin"
+    actor: api.conversations.Actor
+    conversation: InboxConversation?
+    messageId: String
+    /// A reaction's.
+    emoji: String?
+    /// The message's first 200 characters when it was written.
+    excerpt: String
+    createdAt: api.common.Timestamp
+    readAt: api.common.Timestamp?
+  }
+
+  type InboxConversation =
+    | {
+      kind: "agent"
+      agentId: String
+      taskId: String?
+      botId: String?
+      automatonId: String?
+    }
+    | { kind: "channel", channelId: String }
+}

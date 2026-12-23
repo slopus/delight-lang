@@ -18,6 +18,8 @@ export interface Diagnostic {
   message: string;
   /** The module whose definition reported it, or null for the host file. */
   module: string | null;
+  /** The file it is in, relative to the compiled file's folder; null for source without a file. */
+  file: string | null;
   range: Range;
 }
 

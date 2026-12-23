@@ -1,0 +1,60 @@
+use "delight/store"
+
+import "../api/cloud.delight"
+import "../api/events.delight"
+import "../api/mobileConnector.delight"
+import "shared.delight"
+
+/// Pairing phones: with the local daemon directly, or through Happy Cloud.
+///
+/// Replicates `happyAgentMobileConnectorStore`, `happyAgentIntegrationStore`,
+/// `happyMobileOnboardingStore`, `happyDesktopMobileOnboardingStore`.
+store mobile {
+  scope: server
+
+  lazy connector: api.mobileConnector.MobileConnector from api.mobileConnector.getMobileConnector {
+    refetch: api.events.MobileConnectorUpdated
+  }
+  state pairingOpen: Bool = false
+  /// The request the pairing dialog waits for.
+  state pairingAction: ("starting" | "confirming" | "cancelling")?
+  state pairingError: String?
+  state deviceRemoval: { deviceId: String, pending: Bool, error?: String }?
+  action pairingOpenUpdate(open: Bool) changes [pairingOpen, pairingError]
+  action deviceRemovalUpdate(deviceId?: String) changes deviceRemoval
+  mutation pairingStart via api.mobileConnector.startMobilePairing {
+    changes: [connector, pairingAction, pairingError]
+  }
+  mutation pairingConfirm(pairingId: String) via api.mobileConnector.confirmMobilePairing(body: { pairingId: pairingId }) {
+    changes: [connector, pairingAction, pairingError]
+  }
+  mutation pairingCancel(pairingId: String) via api.mobileConnector.cancelMobilePairing(body: { pairingId: pairingId }) {
+    changes: [connector, pairingAction, pairingError]
+  }
+  mutation deviceRemove(deviceId: String) via api.mobileConnector.removeMobileDevice(deviceId) {
+    changes: [connector, deviceRemoval]
+  }
+
+  /// Happy on the phone, connected through the cloud.
+  lazy integration: api.cloud.HappyIntegration from api.cloud.getHappyIntegration {
+    refetch: api.events.HappyIntegrationUpdated
+  }
+  state integrationPending: ("pairing" | "disconnecting")?
+  state integrationError: store.shared.Failure?
+  /// Asks before phones lose their connection.
+  state disconnectConfirm: { pending: Bool, error?: String }?
+  action disconnectConfirmUpdate(open: Bool) changes disconnectConfirm
+  mutation integrationStart via api.cloud.startHappyIntegration {
+    changes: [integration, integrationPending, integrationError]
+  }
+  mutation integrationDisconnect via api.cloud.disconnectHappyIntegration {
+    changes: [integration, integrationPending, integrationError, disconnectConfirm]
+  }
+
+  /// The offer to connect a phone during onboarding, until connected or skipped.
+  state onboardingSkipped: Bool = false { persist: true }
+  derived onboardingStatus: "checking" | "offer" | "pairing" | "configured" | "skipped" from [integration, onboardingSkipped]
+  action onboardingSkip changes onboardingSkipped
+
+  screen MobileSettings { needs: [connector, integration] }
+}

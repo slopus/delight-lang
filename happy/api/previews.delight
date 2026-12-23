@@ -1,0 +1,108 @@
+// Web servers on agents' computers, shown to people.
+
+use "delight/api"
+
+import "common.delight"
+import "network.delight"
+
+api previews {
+  title: "Web previews"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// A WebSocket carrying one raw TCP stream to `127.0.0.1:<port>` of an open web preview's
+  /// computer, with the port it stored, under the agent proxy's admission and per-person limits.
+  /// `409 preview_closed` unless it is open.
+  endpoint openPreviewTunnel: GET "/v0/previews/{id}/tunnel/websocket" {
+    path id: String
+    returns 101 api.network.TunnelSocket
+    errors PreviewClosed
+  }
+
+  /// One preview.
+  endpoint getPreview: GET "/v0/previews/{id}" {
+    path id: String
+    returns Preview
+  }
+
+  /// The agent's previews, newest first, at most 100; `open` (the default) holds the starting ones
+  /// too.
+  endpoint listAgentPreviews: GET "/v0/agents/{agentId}/previews" {
+    path agentId: String
+    query state?: "open" | "closed"
+    returns { items: [Preview] }
+  }
+
+  /// Starts watching a screen preview: a viewer of its own, with the relay it plays from. The
+  /// desktop calls this; the agreed contract is not served by the server yet.
+  endpoint startViewer: POST "/v0/previews/{id}/viewer" {
+    path id: String
+    body {}
+    returns 201 PreviewViewerSession
+    errors PreviewClosed
+  }
+
+  /// The same viewer with a fresh credential, before the old one expires. Not served yet, like
+  /// `startViewer`.
+  endpoint renewViewer: POST "/v0/previews/{id}/viewer/{viewerId}/renew" {
+    path id: String
+    path viewerId: String
+    body {}
+    returns PreviewViewerSession
+    errors PreviewClosed
+  }
+
+  error PreviewClosed 409 { code: "preview_closed", error: String }
+
+  /// What an agent shows of its computer: a port it serves, or its screen.
+  type Preview {
+    id: String
+    agentId: String
+    computerId: String
+    kind: "web" | "screen"
+    title: String
+    state: "starting" | "open" | "closed"
+    closedReason: ("agent" | "archived" | "computer_left" | "ended" | "failed")?
+    web: { port: Int, path: String }?
+    screen: {
+      source: String?
+      display: String?
+      app: String?
+      width: Int?
+      height: Int?
+      maxFps: Int?
+      audio: false
+      input: Bool?
+      control: Bool
+    }?
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+    closedAt: api.common.Timestamp?
+  }
+
+  /// One viewer's way into a screen preview's stream.
+  type PreviewViewerSession {
+    viewerId: String
+    relay: {
+      url: String
+      token: String?
+      protocols: [String]
+      expiresAt: api.common.Timestamp
+    }
+    /// The broadcast to play.
+    broadcast: String
+    /// Where the viewer publishes its input.
+    publish: String
+    media: { scheme: "happy-calls-frame-v1", key: String, sender: String }
+    /// Null when this viewer may only watch.
+    control: { inputKey: String }?
+    expiresAt: api.common.Timestamp
+  }
+}

@@ -1,0 +1,47 @@
+// Signing a desktop in by scanning its code with a phone that is signed in.
+
+use "delight/api"
+
+import "common.delight"
+
+api signIn {
+  title: "Desktop sign-in"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// What the phone that scanned a desktop's sign-in code shows before its owner approves it.
+  endpoint previewDesktopSignIn: POST "/v0/desktop-signin/preview" {
+    body ScannedDesktop
+    returns DesktopSignInPreview
+  }
+
+  /// Signs the scanned desktop in as the caller, on this server.
+  endpoint approveDesktopSignIn: POST "/v0/desktop-signin/approve" {
+    body ScannedDesktop
+    returns { approved: true }
+  }
+
+  /// What a phone read from the desktop's code.
+  type ScannedDesktop {
+    requestId: String
+    qrSecret: String
+  }
+
+  /// The waiting desktop, and what the caller would sign it in to.
+  type DesktopSignInPreview {
+    computerName: String
+    /// Shown on both screens: they must match.
+    emoji: [String]
+    expiresAt: String
+    serverId: String
+    serverName: String
+    accountLabel: String
+  }
+}

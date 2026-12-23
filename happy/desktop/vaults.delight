@@ -1,0 +1,180 @@
+use "delight/store"
+
+import "../api/common.delight"
+import "../api/events.delight"
+import "../api/vaults.delight"
+import "shared.delight"
+
+/// One vault: its folders and files, trash, versions and uploads. The whole tree is held while
+/// the vault is open, so moving between folders waits for nothing.
+///
+/// Replicates `surfaceVaultStore`.
+store vaults {
+  scope: server
+  idempotencyKey: mutationId
+
+  type Dialog =
+    | { kind: "folderCreate", role: api.vaults.VaultFolderRole? }
+    | { kind: "rename", itemId: String, name: String }
+    | { kind: "move", itemId: String }
+    | { kind: "settings" }
+
+  type Upload {
+    id: String
+    name: String
+    kind: "file" | "artifact"
+    mediaType: String
+    folderId: String?
+    itemId: String
+    size: Int
+    sent: Int
+    phase: "waiting" | "sending" | "placing" | "failed"
+    error?: store.shared.Failure
+    retryable?: Bool
+  }
+
+  lazy items(surfaceId: String): [api.vaults.VaultItem] from api.vaults.listVaultTree(surfaceId) {
+    key: id
+    page: cursor
+    evict: 10m
+    live: [
+      api.events.VaultFolderCreated,
+      api.events.VaultFolderUpdated,
+      api.events.VaultFolderRemoved,
+      api.events.VaultFileCreated,
+      api.events.VaultFileUpdated,
+      api.events.VaultFileRemoved,
+    ]
+  }
+  lazy trash(surfaceId: String): [api.vaults.VaultTrashItem] from api.vaults.listVaultTrash(surfaceId) {
+    page: cursor
+    refetch: [api.events.VaultFolderUpdated, api.events.VaultFileUpdated, api.events.VaultFolderRemoved, api.events.VaultFileRemoved]
+  }
+  lazy settings(surfaceId: String): api.vaults.VaultSettings from api.vaults.getVaultSettings(surfaceId) {
+    refetch: api.events.VaultSettingsUpdated
+  }
+  /// A linked item, with the folders above it.
+  lazy folder(surfaceId: String, folderId: String): api.vaults.VaultFolderLocationResponse from api.vaults.getVaultFolder(surfaceId, folderId) {
+    refetch: api.events.VaultFolderUpdated
+  }
+  lazy file(surfaceId: String, fileId: String): api.vaults.VaultFileLocationResponse from api.vaults.getVaultFile(surfaceId, fileId) {
+    refetch: api.events.VaultFileUpdated
+  }
+  lazy versions(surfaceId: String, fileId: String): [api.vaults.VaultVersion] from api.vaults.listVaultVersions(surfaceId, fileId) {
+    key: number
+    page: cursor
+    live: api.events.VaultVersionUpdated
+    refetch: api.events.VaultFileUpdated
+  }
+  lazy activity(surfaceId: String, fileId: String): [api.vaults.VaultActivity] from api.vaults.listVaultFileActivity(surfaceId, fileId) {
+    page: cursor
+    refetch: [api.events.VaultFileUpdated, api.events.VaultVersionUpdated]
+  }
+  lazy content(surfaceId: String, fileId: String, version: Int): Bytes from api.vaults.getVaultFileContent(surfaceId, fileId, version) {
+    evict: 10m
+  }
+  /// One version; a vault app's carries the list of its files.
+  lazy version(surfaceId: String, fileId: String, version: String): api.vaults.VaultVersionDetail from api.vaults.getVaultVersion(surfaceId, fileId, version) {
+    evict: 10m
+  }
+  /// One file of a vault app.
+  lazy artifactFile(surfaceId: String, fileId: String, version: String, path: String): Bytes from api.vaults.getVaultArtifactFile(surfaceId, fileId, version, path) {
+    evict: 10m
+  }
+  /// How much of an upload the server has, read before resuming one that was cut off.
+  lazy uploadProgress(uploadId: String): api.vaults.VaultUpload from api.vaults.getVaultUpload(uploadId) {
+    sync: manual
+  }
+  /// How much each vault holds, for the Files page.
+  derived contents(surfaceId: String): { files: Int, folders: Int, size: Int } from items(surfaceId)
+
+  /// The folder open in each vault; the trash is a place of its own.
+  state location: Map<String, { kind: "folder", folderId: String? } | { kind: "trash" }> = {}
+  state selectedId: String?
+  state preview: { itemId: String, panel: "preview" | "history", versionSelected?: Int }?
+  state dialog: Dialog?
+  state uploads: [Upload] = []
+  state failure: store.shared.Failure?
+  action folderOpen(surfaceId: String, folderId: String?) changes [location, selectedId]
+  action trashShow(surfaceId: String) changes [location, selectedId]
+  action itemSelect(itemId?: String) changes selectedId
+  action itemOpen(itemId: String) changes [preview, location, selectedId]
+  action previewUpdate(panel?: "preview" | "history", version?: Int) changes preview
+  action previewClose changes preview
+  action dialogUpdate(dialog?: Dialog) changes dialog
+  action filesUpload(surfaceId: String, folderId: String?, names: [String]) changes uploads
+  action uploadRetry(uploadId: String) changes uploads
+  action failureDismiss changes failure
+
+  mutation folderCreate(surfaceId: String, id: String, name: String, parentId: String?) via api.vaults.createVaultFolder(surfaceId, body: { id: id, name: name, parentId: parentId }) {
+    optimistic: items(surfaceId)
+    changes: failure
+  }
+  /// Renames, moves or gives the folder a role.
+  mutation folderUpdate(surfaceId: String, folderId: String, input: api.vaults.UpdateVaultFolderRequest, version: api.common.ResourceVersion) via api.vaults.updateVaultFolder(surfaceId, folderId, body: input, "If-Match": version) {
+    optimistic: items(surfaceId)
+    changes: failure
+  }
+  mutation fileUpdate(surfaceId: String, fileId: String, input: api.vaults.UpdateVaultItemRequest, version: api.common.ResourceVersion) via api.vaults.updateVaultFile(surfaceId, fileId, body: input, "If-Match": version) {
+    optimistic: items(surfaceId)
+    changes: failure
+  }
+  mutation folderDelete(surfaceId: String, folderId: String, version: api.common.ResourceVersion) via api.vaults.deleteVaultFolder(surfaceId, folderId, body: {}, "If-Match": version) {
+    optimistic: [items(surfaceId), trash(surfaceId)]
+    changes: failure
+  }
+  mutation fileDelete(surfaceId: String, fileId: String, version: api.common.ResourceVersion) via api.vaults.deleteVaultFile(surfaceId, fileId, body: {}, "If-Match": version) {
+    optimistic: [items(surfaceId), trash(surfaceId)]
+    changes: failure
+  }
+  mutation folderRestore(surfaceId: String, folderId: String, version: api.common.ResourceVersion) via api.vaults.restoreVaultFolder(surfaceId, folderId, body: {}, "If-Match": version) {
+    optimistic: [items(surfaceId), trash(surfaceId)]
+    changes: failure
+  }
+  mutation fileRestore(surfaceId: String, fileId: String, version: api.common.ResourceVersion) via api.vaults.restoreVaultFile(surfaceId, fileId, body: {}, "If-Match": version) {
+    optimistic: [items(surfaceId), trash(surfaceId)]
+    changes: failure
+  }
+
+  // An upload: a session, its bytes in pieces, then a new file or a new version made of it.
+  mutation uploadStart(size: Int, sha256?: String) via api.vaults.createVaultUpload(body: { size: size, sha256: sha256 }) {
+    changes: uploads
+  }
+  mutation uploadChunk(uploadId: String, range: String, chunk: Bytes) via api.vaults.uploadVaultChunk(uploadId, body: chunk, "Content-Range": range) {
+    changes: uploads
+  }
+  mutation uploadCancel(uploadId: String) via api.vaults.cancelVaultUpload(uploadId) {
+    optimistic: uploads
+  }
+  mutation fileCreate(surfaceId: String, input: api.vaults.CreateVaultFileRequest) via api.vaults.createVaultFile(surfaceId, body: input) {
+    changes: [items(surfaceId), uploads]
+  }
+  /// Also how an old version is restored: it becomes the newest one.
+  mutation versionCreate(surfaceId: String, fileId: String, input: api.vaults.CreateVaultVersionRequest, version: api.common.ResourceVersion) via api.vaults.createVaultVersion(surfaceId, fileId, body: input, "If-Match": version) {
+    changes: [items(surfaceId), versions(surfaceId, fileId), uploads]
+  }
+  mutation versionPin(surfaceId: String, fileId: String, version: Int) via api.vaults.pinVaultVersion(surfaceId, fileId, version, body: {}) {
+    optimistic: versions(surfaceId, fileId)
+  }
+  mutation versionUnpin(surfaceId: String, fileId: String, version: Int) via api.vaults.unpinVaultVersion(surfaceId, fileId, version, body: {}) {
+    optimistic: versions(surfaceId, fileId)
+  }
+  mutation retentionUpdate(surfaceId: String, retention: api.vaults.VaultRetention) via api.vaults.updateVaultSettings(surfaceId, body: { retention: retention }) {
+    optimistic: settings(surfaceId)
+    changes: dialog
+  }
+
+  screen Vault(surfaceId: String) {
+    needs: items(surfaceId)
+    prefetch: settings(surfaceId)
+  }
+  screen VaultTrash(surfaceId: String) { needs: trash(surfaceId) }
+  screen VaultFolderLink(surfaceId: String, folderId: String) { needs: folder(surfaceId, folderId) }
+  screen VaultFile(surfaceId: String, fileId: String, version: Int) {
+    needs: [file(surfaceId, fileId), content(surfaceId, fileId, version)]
+  }
+  screen VaultApp(surfaceId: String, fileId: String, version: String, path: String) {
+    needs: [version(surfaceId, fileId, version), artifactFile(surfaceId, fileId, version, path)]
+  }
+  screen VaultHistory(surfaceId: String, fileId: String) { needs: [versions(surfaceId, fileId), activity(surfaceId, fileId)] }
+}

@@ -1,13 +1,19 @@
 {
-  "delight": 1,
-  "uses": [
+  "delight": 2,
+  "files": [
     {
-      "keyword": "api",
-      "module": "delight/api"
-    },
-    {
-      "keyword": "store",
-      "module": "delight/store"
+      "file": "app.delight",
+      "uses": [
+        {
+          "keyword": "api",
+          "module": "delight/api"
+        },
+        {
+          "keyword": "store",
+          "module": "delight/store"
+        }
+      ],
+      "imports": []
     }
   ],
   "blocks": [
@@ -15,6 +21,7 @@
       "keyword": "api",
       "module": "delight/api",
       "name": "todos",
+      "file": "app.delight",
       "doc": "The todo service.",
       "ast": {
         "settings": {
@@ -56,6 +63,7 @@
                 "kind": "field",
                 "name": "id",
                 "doc": null,
+                "optional": false,
                 "type": {
                   "kind": "named",
                   "name": "TodoId",
@@ -68,6 +76,7 @@
                 "kind": "field",
                 "name": "title",
                 "doc": "What to do, shown in the list.",
+                "optional": false,
                 "type": {
                   "kind": "named",
                   "name": "String",
@@ -95,6 +104,7 @@
                 "kind": "field",
                 "name": "done",
                 "doc": null,
+                "optional": false,
                 "type": {
                   "kind": "named",
                   "name": "Bool",
@@ -107,6 +117,7 @@
                 "kind": "field",
                 "name": "priority",
                 "doc": null,
+                "optional": false,
                 "type": {
                   "kind": "named",
                   "name": "Priority",
@@ -119,8 +130,9 @@
                 "kind": "field",
                 "name": "due",
                 "doc": "When it is due, if ever.",
+                "optional": true,
                 "type": {
-                  "kind": "optional",
+                  "kind": "nullable",
                   "of": {
                     "kind": "named",
                     "name": "Date",
@@ -134,6 +146,7 @@
                 "kind": "field",
                 "name": "tags",
                 "doc": null,
+                "optional": false,
                 "type": {
                   "kind": "list",
                   "of": {
@@ -149,6 +162,7 @@
                 "kind": "field",
                 "name": "createdAt",
                 "doc": null,
+                "optional": false,
                 "type": {
                   "kind": "named",
                   "name": "Timestamp",
@@ -171,6 +185,7 @@
                 "kind": "field",
                 "name": "title",
                 "doc": null,
+                "optional": false,
                 "type": {
                   "kind": "named",
                   "name": "String",
@@ -198,6 +213,7 @@
                 "kind": "field",
                 "name": "priority",
                 "doc": null,
+                "optional": false,
                 "type": {
                   "kind": "named",
                   "name": "Priority",
@@ -210,8 +226,9 @@
                 "kind": "field",
                 "name": "due",
                 "doc": null,
+                "optional": true,
                 "type": {
-                  "kind": "optional",
+                  "kind": "nullable",
                   "of": {
                     "kind": "named",
                     "name": "Date",
@@ -235,13 +252,11 @@
                 "kind": "field",
                 "name": "title",
                 "doc": null,
+                "optional": true,
                 "type": {
-                  "kind": "optional",
-                  "of": {
-                    "kind": "named",
-                    "name": "String",
-                    "args": []
-                  }
+                  "kind": "named",
+                  "name": "String",
+                  "args": []
                 },
                 "attributes": [],
                 "default": null
@@ -250,13 +265,11 @@
                 "kind": "field",
                 "name": "done",
                 "doc": null,
+                "optional": true,
                 "type": {
-                  "kind": "optional",
-                  "of": {
-                    "kind": "named",
-                    "name": "Bool",
-                    "args": []
-                  }
+                  "kind": "named",
+                  "name": "Bool",
+                  "args": []
                 },
                 "attributes": [],
                 "default": null
@@ -265,13 +278,11 @@
                 "kind": "field",
                 "name": "priority",
                 "doc": null,
+                "optional": true,
                 "type": {
-                  "kind": "optional",
-                  "of": {
-                    "kind": "named",
-                    "name": "Priority",
-                    "args": []
-                  }
+                  "kind": "named",
+                  "name": "Priority",
+                  "args": []
                 },
                 "attributes": [],
                 "default": null
@@ -280,8 +291,9 @@
                 "kind": "field",
                 "name": "due",
                 "doc": null,
+                "optional": true,
                 "type": {
-                  "kind": "optional",
+                  "kind": "nullable",
                   "of": {
                     "kind": "named",
                     "name": "Date",
@@ -310,6 +322,7 @@
                 "kind": "field",
                 "name": "items",
                 "doc": null,
+                "optional": false,
                 "type": {
                   "kind": "list",
                   "of": {
@@ -325,8 +338,9 @@
                 "kind": "field",
                 "name": "next",
                 "doc": null,
+                "optional": false,
                 "type": {
-                  "kind": "optional",
+                  "kind": "nullable",
                   "of": {
                     "kind": "named",
                     "name": "String",
@@ -350,6 +364,7 @@
                 "kind": "field",
                 "name": "id",
                 "doc": null,
+                "optional": false,
                 "type": {
                   "kind": "named",
                   "name": "String",
@@ -362,6 +377,7 @@
                 "kind": "field",
                 "name": "name",
                 "doc": null,
+                "optional": false,
                 "type": {
                   "kind": "named",
                   "name": "String",
@@ -374,8 +390,9 @@
                 "kind": "field",
                 "name": "avatar",
                 "doc": null,
+                "optional": false,
                 "type": {
-                  "kind": "optional",
+                  "kind": "nullable",
                   "of": {
                     "kind": "named",
                     "name": "String",
@@ -435,6 +452,7 @@
                 "kind": "field",
                 "name": "message",
                 "doc": null,
+                "optional": false,
                 "type": {
                   "kind": "named",
                   "name": "String",
@@ -455,6 +473,7 @@
                 "kind": "field",
                 "name": "message",
                 "doc": null,
+                "optional": false,
                 "type": {
                   "kind": "named",
                   "name": "String",
@@ -475,6 +494,7 @@
                 "kind": "field",
                 "name": "message",
                 "doc": null,
+                "optional": false,
                 "type": {
                   "kind": "named",
                   "name": "String",
@@ -487,6 +507,7 @@
                 "kind": "field",
                 "name": "fields",
                 "doc": null,
+                "optional": false,
                 "type": {
                   "kind": "named",
                   "name": "Map",
@@ -509,6 +530,11 @@
             ]
           }
         ],
+        "events": [],
+        "commonErrors": {
+          "kind": "errors",
+          "names": []
+        },
         "endpoints": [
           {
             "kind": "endpoint",
@@ -518,15 +544,19 @@
             "path": "/me",
             "params": [],
             "body": null,
-            "returns": {
-              "kind": "returns",
-              "status": 200,
-              "type": {
-                "kind": "named",
-                "name": "User",
-                "args": []
+            "returns": [
+              {
+                "kind": "returns",
+                "doc": null,
+                "status": 200,
+                "stream": false,
+                "type": {
+                  "kind": "named",
+                  "name": "User",
+                  "args": []
+                }
               }
-            },
+            ],
             "errors": [
               "Unauthorized"
             ],
@@ -544,13 +574,11 @@
                 "in": "query",
                 "name": "cursor",
                 "doc": "From the previous page's `next`.",
+                "optional": true,
                 "type": {
-                  "kind": "optional",
-                  "of": {
-                    "kind": "named",
-                    "name": "String",
-                    "args": []
-                  }
+                  "kind": "named",
+                  "name": "String",
+                  "args": []
                 },
                 "attributes": [],
                 "default": null
@@ -560,6 +588,7 @@
                 "in": "query",
                 "name": "limit",
                 "doc": null,
+                "optional": true,
                 "type": {
                   "kind": "named",
                   "name": "Int",
@@ -588,34 +617,36 @@
                 "in": "query",
                 "name": "done",
                 "doc": null,
+                "optional": true,
                 "type": {
-                  "kind": "optional",
-                  "of": {
-                    "kind": "named",
-                    "name": "Bool",
-                    "args": []
-                  }
+                  "kind": "named",
+                  "name": "Bool",
+                  "args": []
                 },
                 "attributes": [],
                 "default": null
               }
             ],
             "body": null,
-            "returns": {
-              "kind": "returns",
-              "status": 200,
-              "type": {
-                "kind": "named",
-                "name": "Page",
-                "args": [
-                  {
-                    "kind": "named",
-                    "name": "Todo",
-                    "args": []
-                  }
-                ]
+            "returns": [
+              {
+                "kind": "returns",
+                "doc": null,
+                "status": 200,
+                "stream": false,
+                "type": {
+                  "kind": "named",
+                  "name": "Page",
+                  "args": [
+                    {
+                      "kind": "named",
+                      "name": "Todo",
+                      "args": []
+                    }
+                  ]
+                }
               }
-            },
+            ],
             "errors": [
               "Unauthorized"
             ],
@@ -633,6 +664,7 @@
                 "in": "path",
                 "name": "id",
                 "doc": null,
+                "optional": false,
                 "type": {
                   "kind": "named",
                   "name": "TodoId",
@@ -643,15 +675,19 @@
               }
             ],
             "body": null,
-            "returns": {
-              "kind": "returns",
-              "status": 200,
-              "type": {
-                "kind": "named",
-                "name": "Todo",
-                "args": []
+            "returns": [
+              {
+                "kind": "returns",
+                "doc": null,
+                "status": 200,
+                "stream": false,
+                "type": {
+                  "kind": "named",
+                  "name": "Todo",
+                  "args": []
+                }
               }
-            },
+            ],
             "errors": [
               "Unauthorized",
               "NotFound"
@@ -670,15 +706,19 @@
               "name": "NewTodo",
               "args": []
             },
-            "returns": {
-              "kind": "returns",
-              "status": 201,
-              "type": {
-                "kind": "named",
-                "name": "Todo",
-                "args": []
+            "returns": [
+              {
+                "kind": "returns",
+                "doc": null,
+                "status": 201,
+                "stream": false,
+                "type": {
+                  "kind": "named",
+                  "name": "Todo",
+                  "args": []
+                }
               }
-            },
+            ],
             "errors": [
               "Unauthorized",
               "Invalid"
@@ -697,6 +737,7 @@
                 "in": "path",
                 "name": "id",
                 "doc": null,
+                "optional": false,
                 "type": {
                   "kind": "named",
                   "name": "TodoId",
@@ -711,15 +752,19 @@
               "name": "TodoPatch",
               "args": []
             },
-            "returns": {
-              "kind": "returns",
-              "status": 200,
-              "type": {
-                "kind": "named",
-                "name": "Todo",
-                "args": []
+            "returns": [
+              {
+                "kind": "returns",
+                "doc": null,
+                "status": 200,
+                "stream": false,
+                "type": {
+                  "kind": "named",
+                  "name": "Todo",
+                  "args": []
+                }
               }
-            },
+            ],
             "errors": [
               "Unauthorized",
               "NotFound",
@@ -739,6 +784,7 @@
                 "in": "path",
                 "name": "id",
                 "doc": null,
+                "optional": false,
                 "type": {
                   "kind": "named",
                   "name": "TodoId",
@@ -749,11 +795,15 @@
               }
             ],
             "body": null,
-            "returns": {
-              "kind": "returns",
-              "status": 204,
-              "type": null
-            },
+            "returns": [
+              {
+                "kind": "returns",
+                "doc": null,
+                "status": 204,
+                "stream": false,
+                "type": null
+              }
+            ],
             "errors": [
               "Unauthorized",
               "NotFound"
@@ -769,13 +819,18 @@
       "keyword": "store",
       "module": "delight/store",
       "name": "app",
+      "file": "app.delight",
       "doc": "Everything the app keeps in memory.",
       "ast": {
+        "settings": {},
+        "types": [],
+        "enums": [],
         "state": [
           {
             "kind": "state",
             "name": "filter",
             "doc": "UI-only state, never sent anywhere.",
+            "params": [],
             "type": {
               "kind": "named",
               "name": "String",
@@ -788,6 +843,7 @@
             "kind": "state",
             "name": "draft",
             "doc": null,
+            "params": [],
             "type": {
               "kind": "named",
               "name": "String",
@@ -800,8 +856,9 @@
             "kind": "state",
             "name": "selected",
             "doc": null,
+            "params": [],
             "type": {
-              "kind": "optional",
+              "kind": "nullable",
               "of": {
                 "kind": "named",
                 "name": "api.todos.TodoId",
@@ -828,11 +885,15 @@
               "args": {}
             },
             "blocking": true,
-            "persist": true,
             "refresh": {
               "everyMs": 3600000,
               "onForeground": true
-            }
+            },
+            "live": [],
+            "refetch": [],
+            "key": null,
+            "page": null,
+            "persist": true
           }
         ],
         "lazy": [
@@ -857,6 +918,12 @@
             "sync": "open",
             "staleMs": 30000,
             "evictMs": 600000,
+            "refresh": {
+              "everyMs": null,
+              "onForeground": false
+            },
+            "live": [],
+            "refetch": [],
             "key": "id",
             "page": "cursor",
             "persist": true
@@ -869,6 +936,7 @@
               {
                 "kind": "param",
                 "name": "id",
+                "optional": false,
                 "type": {
                   "kind": "named",
                   "name": "api.todos.TodoId",
@@ -895,6 +963,12 @@
             "sync": "open",
             "staleMs": 30000,
             "evictMs": null,
+            "refresh": {
+              "everyMs": null,
+              "onForeground": false
+            },
+            "live": [],
+            "refetch": [],
             "key": null,
             "page": null,
             "persist": false
@@ -922,11 +996,18 @@
             "sync": "manual",
             "staleMs": null,
             "evictMs": null,
+            "refresh": {
+              "everyMs": null,
+              "onForeground": false
+            },
+            "live": [],
+            "refetch": [],
             "key": "id",
             "page": "cursor",
             "persist": false
           }
         ],
+        "derived": [],
         "mutations": [
           {
             "kind": "mutation",
@@ -936,6 +1017,7 @@
               {
                 "kind": "param",
                 "name": "title",
+                "optional": false,
                 "type": {
                   "kind": "named",
                   "name": "String",
@@ -964,9 +1046,11 @@
               {
                 "kind": "entry",
                 "name": "todos",
-                "args": {}
+                "args": {},
+                "every": false
               }
-            ]
+            ],
+            "changes": []
           },
           {
             "kind": "mutation",
@@ -976,6 +1060,7 @@
               {
                 "kind": "param",
                 "name": "id",
+                "optional": false,
                 "type": {
                   "kind": "named",
                   "name": "api.todos.TodoId",
@@ -985,6 +1070,7 @@
               {
                 "kind": "param",
                 "name": "done",
+                "optional": false,
                 "type": {
                   "kind": "named",
                   "name": "Bool",
@@ -1017,7 +1103,8 @@
               {
                 "kind": "entry",
                 "name": "todos",
-                "args": {}
+                "args": {},
+                "every": false
               },
               {
                 "kind": "entry",
@@ -1028,10 +1115,12 @@
                     "name": "id",
                     "args": {}
                   }
-                }
+                },
+                "every": false
               }
             ],
-            "invalidates": []
+            "invalidates": [],
+            "changes": []
           },
           {
             "kind": "mutation",
@@ -1041,6 +1130,7 @@
               {
                 "kind": "param",
                 "name": "id",
+                "optional": false,
                 "type": {
                   "kind": "named",
                   "name": "api.todos.TodoId",
@@ -1063,18 +1153,22 @@
               {
                 "kind": "entry",
                 "name": "todos",
-                "args": {}
+                "args": {},
+                "every": false
               }
             ],
             "invalidates": [
               {
                 "kind": "entry",
                 "name": "archive",
-                "args": {}
+                "args": {},
+                "every": false
               }
-            ]
+            ],
+            "changes": []
           }
         ],
+        "actions": [],
         "screens": [
           {
             "kind": "screen",
@@ -1085,7 +1179,8 @@
               {
                 "kind": "entry",
                 "name": "todos",
-                "args": {}
+                "args": {},
+                "every": false
               }
             ],
             "prefetch": []
@@ -1098,6 +1193,7 @@
               {
                 "kind": "param",
                 "name": "id",
+                "optional": false,
                 "type": {
                   "kind": "named",
                   "name": "api.todos.TodoId",
@@ -1115,14 +1211,16 @@
                     "name": "id",
                     "args": {}
                   }
-                }
+                },
+                "every": false
               }
             ],
             "prefetch": [
               {
                 "kind": "entry",
                 "name": "todos",
-                "args": {}
+                "args": {},
+                "every": false
               }
             ]
           }

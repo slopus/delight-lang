@@ -1,0 +1,486 @@
+// One WebRTC call between a person and the desktop's assistant.
+
+use "delight/api"
+
+import "common.delight"
+
+api live {
+  title: "Voice calls with an agent"
+  auth: bearer
+  serves: [local]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// One explicitly authenticated WebRTC call.
+  endpoint createLiveSession: POST "/v0/live/sessions" {
+    body CreateLiveSessionRequest
+    returns CreateLiveSessionResponse
+  }
+
+  /// Owner-private status and voice usage.
+  endpoint getLiveSession: GET "/v0/live/sessions/{id}" {
+    path id: String
+    returns LiveSessionResponse
+  }
+
+  /// Leaves coding sessions and their tasks running.
+  endpoint closeLiveSession: POST "/v0/live/sessions/{id}/close" {
+    path id: String
+    body CloseLiveSessionRequest
+    returns LiveSessionResponse
+  }
+
+  /// The WebSocket between the desktop and a voice call: the desktop sends its context and the
+  /// results of actions, the server asks for actions. One controller per call. Frames are JSON,
+  /// at most 256 KiB.
+  endpoint controlLiveSession: GET "/v0/live/sessions/{id}/control" {
+    path id: String
+    query windowId: LiveDesktopId
+    returns 101 LiveControlServerMessage | LiveControlClientMessage
+  }
+
+  type LiveCredential {
+    type: "codex_subscription" | "openai_api_key"
+    providerId: String @minLength(1) @maxLength(128) @pattern("\\S")
+  }
+
+  /// Request selection is closed; resource responses remain forward-compatible.
+  type LiveCredentialRequest {
+    type: "codex_subscription" | "openai_api_key"
+    providerId: String @minLength(1) @maxLength(128) @pattern("\\S")
+  }
+
+  enum LiveSessionStatus { starting, active, closing, closed, failed }
+
+  type LiveSessionUsage = { seconds: Int? @min(0), final: false } | { seconds: Int @min(0), final: true }
+
+  type LiveSession {
+    id: LiveResourceId
+    windowId: LiveDesktopId
+    credential: LiveCredential
+    contextRevision: LiveContextRevision
+    status: LiveSessionStatus
+    usage: LiveSessionUsage
+    error: String?
+    failureReason?: LiveFailureReason?
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+    endedAt: api.common.Timestamp?
+    version: api.common.ResourceVersion
+  }
+
+  /// Creation is a single attempt; this client never retries it.
+  type CreateLiveSessionRequest {
+    mutationId?: api.common.MutationId
+    id?: LiveResourceId
+    windowId: LiveDesktopId
+    sdp: String @minLength(1) @maxLength(65536) @pattern("\\S")
+    credential: LiveCredentialRequest
+    contextRevision: LiveContextRevision
+    context: LiveDesktopContext
+    /// Capability names the desktop implements; send only when health advertises them.
+    desktopCapabilities?: LiveDesktopCapabilities
+    /// The initial Desktop AppState; valid only with the `appState` capability.
+    appState?: LiveAppState
+    /// The desktop's connection ID for this daemon; valid only with `agentTargets`.
+    localConnectionId?: LiveDesktopId
+  }
+
+  /// SDP is returned only by creation, never by status reads or journal events.
+  type CreateLiveSessionResponse {
+    session: LiveSession
+    transport: { type: "webrtc", sdp: String }
+  }
+
+  type LiveSessionResponse {
+    session: LiveSession
+  }
+
+  type CloseLiveSessionRequest {
+    mutationId?: api.common.MutationId
+  }
+
+  type LiveSessionCreatedPayload {
+    session: LiveSession
+    mutationId?: api.common.MutationId
+  }
+
+  type LiveSessionUpdatedChanges {
+    contextRevision?: LiveContextRevision
+    status?: LiveSessionStatus
+    usage?: LiveSessionUsage
+    error?: String?
+    failureReason?: LiveFailureReason?
+    endedAt?: api.common.Timestamp?
+    updatedAt: api.common.Timestamp
+  }
+
+  type LiveSessionUpdatedPayload {
+    sessionId: LiveResourceId
+    previousVersion: api.common.ResourceVersion
+    version: api.common.ResourceVersion
+    changes: LiveSessionUpdatedChanges
+    mutationId?: api.common.MutationId
+  }
+
+  type LiveResourceId = String @minLength(2) @maxLength(32) @pattern("^[a-z][a-z0-9]*$")
+
+  type LiveDesktopId = String @minLength(1) @maxLength(128) @pattern("^(?=.*\\S)[^\\u0000-\\u001f\\u007f-\\u009f]+$")
+
+  type LiveContextRevision = Int @min(1)
+
+  type LiveProjectRef {
+    connectionId: LiveDesktopId
+    projectId: LiveDesktopId
+  }
+
+  type LiveGroupRef {
+    connectionId: LiveDesktopId
+    groupId: LiveDesktopId
+  }
+
+  type LiveSessionRef {
+    connectionId: LiveDesktopId
+    groupId: LiveDesktopId
+    sessionId: LiveDesktopId
+  }
+
+  type LiveProjectTarget {
+    kind: "project"
+    connectionId: LiveDesktopId
+    projectId: LiveDesktopId
+    groupId: LiveDesktopId
+  }
+
+  type LiveWorkspaceTarget {
+    kind: "workspace"
+    connectionId: LiveDesktopId
+    projectId: LiveDesktopId
+    groupId: LiveDesktopId
+    workspaceId: LiveDesktopId
+  }
+
+  type LiveSessionTarget {
+    kind: "session"
+    connectionId: LiveDesktopId
+    groupId: LiveDesktopId
+    sessionId: LiveDesktopId
+  }
+
+  type LiveBotTarget {
+    kind: "bot"
+    connectionId: LiveDesktopId
+    groupId: LiveDesktopId
+    sessionId: LiveDesktopId
+    botId: LiveDesktopId
+  }
+
+  /// A task's workspace is its group and its one agent is its session. Requires `appState`.
+  type LiveTaskTarget {
+    kind: "task"
+    connectionId: LiveDesktopId
+    groupId: LiveDesktopId
+    sessionId: LiveDesktopId
+    taskId: LiveDesktopId
+  }
+
+  type LiveDesktopTarget =
+    | LiveProjectTarget
+    | LiveWorkspaceTarget
+    | LiveSessionTarget
+    | LiveBotTarget
+    | LiveTaskTarget
+
+  /// The conversation of the daemon's own agent on the call's local connection. Requires
+  /// `agentTargets`.
+  type LiveAgentTarget {
+    kind: "agent"
+    connectionId: LiveDesktopId
+    agentId: String @minLength(1) @maxLength(128) @pattern("\\S")
+  }
+
+  /// What an action may name wherever it takes a desktop target.
+  type LiveActionTarget = LiveDesktopTarget | LiveAgentTarget
+
+  /// What an action may name wherever it takes a session reference.
+  type LiveActionSession = LiveSessionRef | LiveAgentTarget
+
+  /// Why a call failed, for a desktop to say how it ended. Optional and additive: a daemon that
+  /// does
+  /// not know the cause omits it, and `error` remains the human-readable explanation.
+  enum LiveFailureReason {
+    signIn,
+    apiKey,
+    forbidden,
+    unsupported,
+    usageExhausted,
+    setupTimeout,
+    readinessTimeout,
+    connectionLost,
+    controlLost,
+    restart,
+  }
+
+  enum LiveDesktopCapability {
+    appState,
+    voiceFocus,
+    taskCreate,
+    sessionModelChange,
+    agentTargets,
+    failureReasons,
+  }
+
+  type LiveDesktopCapabilities = [String] @maxLength(16)
+
+  enum LiveDesktopSessionStatus { idle, running, awaitingInput, waiting, error, unknown }
+
+  enum LiveWorkspaceStatus { ready, preparing, error, unknown }
+
+  type LivePublicText {
+    id: LiveDesktopId
+    role: "user" | "assistant"
+    text: String @maxLength(16384)
+  }
+
+  type LiveDesktopContext {
+    windowId: LiveDesktopId
+    connections: [{ connectionId: LiveDesktopId, name: String @maxLength(256), online: Bool }] @maxLength(100)
+    activeConnectionId: LiveDesktopId?
+    activeTarget: LiveDesktopTarget?
+    projects: [{ target: LiveProjectTarget, name: String @maxLength(256) }] @maxLength(100)
+    workspaces: [{
+      target: LiveWorkspaceTarget
+      name: String @maxLength(256)
+      status: LiveWorkspaceStatus
+    }] @maxLength(100)
+    sessions: [{
+      target: LiveSessionRef
+      title: String? @maxLength(256)
+      status: LiveDesktopSessionStatus
+    }] @maxLength(100)
+    bots: [{
+      target: LiveBotTarget
+      name: String @maxLength(256)
+      status: LiveDesktopSessionStatus
+    }] @maxLength(100)
+    activeSession: {
+      target: LiveSessionRef
+      status: LiveDesktopSessionStatus
+      messages: [LivePublicText] @maxLength(50)
+      composerHasDraft: Bool
+      writeRefusal: String? @maxLength(1024)
+    }?
+    truncated: Bool
+  }
+
+  type LiveAppStateSession {
+    target: LiveSessionRef
+    title: String? @maxLength(256)
+    status: LiveDesktopSessionStatus
+    lastActivityAt: Int? @min(0)
+  }
+
+  type LiveAppStateModel {
+    providerId: String @minLength(1) @maxLength(128) @pattern("\\S")
+    providerName: String @maxLength(256)
+    modelId: String @minLength(1) @maxLength(256) @pattern("\\S")
+    name: String @maxLength(256)
+    efforts: [String] @maxLength(16)
+    defaultEffort: String? @minLength(1) @maxLength(128)
+  }
+
+  type LiveAppStateServer {
+    connectionId: LiveDesktopId
+    name: String @maxLength(256)
+    kind: "local" | "remote"
+    online: Bool
+    catalog: "ready" | "loading" | "error"
+    bots: [{
+      target: LiveBotTarget
+      name: String @maxLength(256)
+      status: LiveDesktopSessionStatus
+      lastActivityAt: Int? @min(0)
+    }] @maxLength(100)
+    tasks: [{
+      target: LiveTaskTarget
+      name: String @maxLength(256)
+      status: LiveDesktopSessionStatus
+      lastActivityAt: Int? @min(0)
+    }] @maxLength(100)
+    projects: [{
+      target: LiveProjectTarget
+      name: String @maxLength(256)
+      sessions: [LiveAppStateSession] @maxLength(100)
+      workspaces: [{
+        target: LiveWorkspaceTarget
+        name: String @maxLength(256)
+        status: LiveWorkspaceStatus
+        sessions: [LiveAppStateSession] @maxLength(100)
+      }] @maxLength(100)
+    }] @maxLength(100)
+    models: [LiveAppStateModel] @maxLength(200)
+  }
+
+  /// The whole visible sidebar in canonical order, plus the focused conversation.
+  type LiveAppState {
+    timeZone: String @minLength(1) @maxLength(64) @pattern("^[^\\u0000-\\u001f\\u007f-\\u009f]+$")
+    servers: [LiveAppStateServer] @maxLength(32)
+    focused: {
+      target: LiveDesktopTarget
+      title: String? @maxLength(256)
+      latestMessage:
+        | {
+          state: "loaded"
+          role: "user" | "assistant"
+          text: String @maxLength(16384)
+          truncated: Bool
+        }
+        | { state: "empty" }
+        | { state: "notLoaded" }
+    }?
+    truncated: Bool
+  }
+
+  type LiveDesktopAction =
+    | { type: "desktopState" }
+    | { type: "desktopOpen", target: LiveActionTarget }
+    | { type: "workspaceCreate", project: LiveProjectRef }
+    | {
+      type: "sessionCreate"
+      group: LiveGroupRef
+      prompt?: String @minLength(1) @maxLength(16384) @pattern("\\S")
+    }
+    | {
+      type: "botCreate"
+      connectionId: LiveDesktopId
+      name?: String @minLength(1) @maxLength(256) @pattern("\\S")
+      prompt?: String @minLength(1) @maxLength(16384) @pattern("\\S")
+    }
+    | { type: "sessionRead", target: LiveActionSession }
+    | {
+      type: "sessionSend"
+      target: LiveActionSession
+      text: String @minLength(1) @maxLength(16384) @pattern("\\S")
+    }
+    | { type: "sessionWatch", target: LiveActionSession, enabled: Bool }
+    | {
+      type: "composerDraftAppend"
+      target: LiveActionSession
+      text: String @minLength(1) @maxLength(16384) @pattern("\\S")
+    }
+    | {
+      type: "taskCreate"
+      connectionId: LiveDesktopId
+      name?: String @minLength(1) @maxLength(256) @pattern("\\S")
+      text: String @minLength(1) @maxLength(16384) @pattern("\\S")
+      model?: {
+        providerId: String @minLength(1) @maxLength(128) @pattern("\\S")
+        modelId: String @minLength(1) @maxLength(256) @pattern("\\S")
+      }
+    }
+    | {
+      type: "sessionModelChange"
+      target: LiveActionSession
+      providerId: String @minLength(1) @maxLength(128) @pattern("\\S")
+      modelId: String @minLength(1) @maxLength(256) @pattern("\\S")
+    }
+
+  type LiveDesktopActionOutput =
+    | { type: "ack" }
+    | { type: "staged" }
+    | { type: "context", context: LiveDesktopContext }
+    | { type: "created", target: LiveActionTarget }
+    | {
+      type: "session"
+      status: LiveDesktopSessionStatus
+      messages: [LivePublicText] @maxLength(50)
+      truncated: Bool
+      target: LiveActionSession
+    }
+
+  type LiveDesktopActionResult =
+    | { status: "succeeded", output: LiveDesktopActionOutput }
+    | { status: "pending" }
+    | {
+      status: "refused" | "failed" | "cancelled"
+      code:
+        | "staleContext"
+        | "unavailable"
+        | "forbidden"
+        | "draftConflict"
+        | "notFound"
+        | "ended"
+        | "failed"
+      message: String @maxLength(1024)
+    }
+
+  type LiveControlClientMessage =
+    | {
+      type: "desktopContext"
+      revision: LiveContextRevision
+      context: LiveDesktopContext
+    }
+    | {
+      type: "actionResult"
+      actionId: LiveDesktopId
+      result: LiveDesktopActionResult
+    }
+    | {
+      type: "sessionUpdate"
+      target: LiveSessionRef
+      status: LiveDesktopSessionStatus
+      messages: [LivePublicText] @maxLength(50)
+      truncated: Bool
+    }
+    | { type: "appState", appState: LiveAppState }
+
+  type LiveControlServerMessage =
+    | {
+      type: "hello"
+      sessionId: LiveResourceId
+      windowId: LiveDesktopId
+      contextRevision: LiveContextRevision
+      /// The accepted capabilities, present only when the desktop requested some.
+      capabilities?: LiveDesktopCapabilities
+    }
+    | {
+      type: "voiceFocus"
+      focusId: LiveDesktopId
+      contextRevision: LiveContextRevision
+      target: LiveDesktopTarget?
+      reason: "mention" | "navigation"
+    }
+    | {
+      type: "actionRequested"
+      actionId: LiveDesktopId
+      contextRevision: LiveContextRevision
+      inputTranscriptIds: [LiveDesktopId] @maxLength(32)
+      action: LiveDesktopAction
+    }
+    | {
+      type: "status"
+      status: "starting" | "active" | "closing" | "closed" | "failed"
+      error: String? @maxLength(1024)
+      /// Sent only to a desktop that negotiated `failureReasons`.
+      reason?: LiveFailureReason
+    }
+    | {
+      type: "transcript"
+      transcriptId: LiveDesktopId
+      role: "user" | "assistant"
+      text: String @maxLength(16384)
+      startMs: Int @min(0)
+      endMs: Int @min(0)
+    }
+    | {
+      type: "transcript"
+      transcriptId: LiveDesktopId
+      role: "user" | "assistant"
+      text: String @maxLength(16384)
+    }
+}

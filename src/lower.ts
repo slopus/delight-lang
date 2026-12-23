@@ -128,6 +128,8 @@ const TRANSFORMS = [
   '$single',
   '$literal',
   '$get',
+  '$has',
+  '$concat',
 ];
 
 function evaluate(t: Template, s: Scope): Lowered {
@@ -184,6 +186,16 @@ function applyTransform(name: string, t: Record<string, Template>, s: Scope): Lo
       return keep(Number(arg.v));
     case '$bool':
       return keep(arg.v === true || arg.v === 'true');
+    case '$concat': {
+      const items = asArray(arg.v).flatMap((list, i) => {
+        const origins = metaOf(list)?.items ?? [];
+        const origin = metaOf(arg.v)?.items?.[i] ?? arg;
+        return asArray(list).map((v, j): Lowered => ({ ...(origins[j] ?? origin), v }));
+      });
+      return array(arg, items);
+    }
+    case '$has':
+      return keep(arg.v !== null && arg.v !== undefined);
     case '$duration':
       return keep(durationMs(String(arg.v)));
     case '$object': {

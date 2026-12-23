@@ -1,0 +1,140 @@
+// Voice and video calls in channels, and their recordings.
+
+use "delight/api"
+
+import "common.delight"
+
+api calls {
+  title: "Calls"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// One call.
+  endpoint getCall: GET "/v0/calls/{callId}" {
+    path callId: String
+    returns { call: Call }
+  }
+
+  /// Joins it, with what the client needs to publish and hear.
+  endpoint joinCall: POST "/v0/calls/{callId}/join" {
+    path callId: String
+    body CallMutation
+    returns JoinedCall
+  }
+
+  /// A fresh session for the caller's participation, before its relay credentials expire
+  /// (`session.relay.expiresAt`).
+  endpoint refreshCallSession: POST "/v0/calls/{callId}/token" {
+    path callId: String
+    returns { session: CallSession }
+  }
+
+  /// The caller's client is still on the call.
+  endpoint sendCallHeartbeat: POST "/v0/calls/{callId}/heartbeat" {
+    path callId: String
+    returns 204
+  }
+
+  /// Leaves it; the last to leave ends it.
+  endpoint leaveCall: POST "/v0/calls/{callId}/leave" {
+    path callId: String
+    body CallMutation
+    returns { call: Call }
+  }
+
+  /// Declines a direct message's ring.
+  endpoint declineCall: POST "/v0/calls/{callId}/decline" {
+    path callId: String
+    body CallMutation
+    returns { call: Call }
+  }
+
+  /// The call's recording: one track per participation.
+  endpoint getCallRecording: GET "/v0/calls/{callId}/recording" {
+    path callId: String
+    returns { recording: CallRecording }
+  }
+
+  /// A recorded track's committed bytes, with a single byte `Range`, to whoever may see the call. A
+  /// track still being recorded grows; the bytes it has never change, so its length is its `ETag`.
+  endpoint getRecordedTrack: GET "/v0/calls/{callId}/recording/tracks/{participantId}/{track}" {
+    path callId: String
+    path participantId: String
+    path track: String
+    header "Range"?: String
+    returns Bytes
+  }
+
+  type CallMutation {
+    mutationId?: String
+  }
+
+  /// `{ call, session }`.
+  type JoinedCall {
+    call: Call
+    session: CallSession
+  }
+
+  /// A session as the API shows it, to its holder alone.
+  type CallSession {
+    relay: { url: String, protocols: [String], expiresAt: Int, token?: String }
+    namespace: String
+    codecs: { preferred: "mp4a.40.2", fallback: "opus" }
+    media: { scheme: "happy-calls-frame-v1", key: String }
+    publish?: String
+    participantId?: String
+  }
+
+  /// A recording as the API shows it: its tracks that hold recorded bytes.
+  type CallRecording {
+    callId: String
+    status: "recording" | "processing" | "ready" | "failed"
+    durationMs: Int?
+    tracks: [RecordedTrack]
+  }
+
+  type RecordedTrack {
+    participantId: String
+    userId: String
+    track: String
+    codec: String
+    mime: String
+    startOffsetMs: Int
+    durationMs: Int
+    size: Int
+    finished: Bool
+  }
+
+  /// A call in a channel, or one that rings a direct message. Every call is recorded.
+  type Call {
+    id: String
+    channelId: String
+    /// `ringing` only in a direct message, until someone answers or it is missed.
+    status: "ringing" | "active" | "ended"
+    endReason: ("hangup" | "missed" | "declined" | "timeout")?
+    startedBy: String
+    startedAt: api.common.Timestamp
+    answeredAt: api.common.Timestamp?
+    endedAt: api.common.Timestamp?
+    declinedBy: [String]
+    recording: Bool
+    participants: [CallParticipant]
+  }
+
+  type CallParticipant {
+    participantId: String
+    userId: String
+    /// The name their voice is published under.
+    broadcast: String
+    joinedAt: api.common.Timestamp
+    leftAt: api.common.Timestamp?
+    connected: Bool
+  }
+}

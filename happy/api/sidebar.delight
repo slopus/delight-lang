@@ -1,0 +1,258 @@
+// The person's own sidebar: spaces, folders of entries, splits and widgets, kept by the server.
+
+use "delight/api"
+
+import "common.delight"
+
+api sidebar {
+  title: "Sidebar"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// The caller's sidebar with its `cursor`, taken before the read. The first read makes their
+  /// first space; each read gives the items they have without asking for them a place at the bottom
+  /// of every space's recents where they have none, announced when it wrote.
+  endpoint getSidebar: GET "/v0/sidebar" {
+    returns SidebarRead
+  }
+
+  /// A new space, "Space N" unless named, with a list widget of Activity, Artifacts and
+  /// Automations; last unless `afterSpaceId` places it (null: first). A retry with the same
+  /// `mutationId` finds the space the first made. Adds `spaceId`.
+  endpoint createSidebarSpace: POST "/v0/sidebar/spaces" {
+    body CreateSidebarSpaceRequest
+    returns SidebarSpaceCreated
+  }
+
+  /// Renames the space, moves it after `afterSpaceId` (null: first), or both; what is left out
+  /// stays.
+  endpoint updateSidebarSpace: PATCH "/v0/sidebar/spaces/{spaceId}" {
+    path spaceId: String
+    body UpdateSidebarSpaceRequest
+    returns Sidebar
+  }
+
+  /// Deletes the space with its widgets and entries. The last space is refused; one that is not
+  /// there changes nothing.
+  endpoint deleteSidebarSpace: DELETE "/v0/sidebar/spaces/{spaceId}" {
+    path spaceId: String
+    body SidebarMutation
+    returns Sidebar
+  }
+
+  /// A new empty widget, `kind` `list`, `icons` or `avatars` (at most three bots), last unless
+  /// `afterWidgetId` places it (null: first). Adds `widgetId`.
+  endpoint createSidebarWidget: POST "/v0/sidebar/spaces/{spaceId}/widgets" {
+    path spaceId: String
+    body CreateSidebarWidgetRequest
+    returns SidebarWidgetCreated
+  }
+
+  /// Moves the widget within its space, after `afterWidgetId` (null: first).
+  endpoint moveSidebarWidget: PATCH "/v0/sidebar/widgets/{widgetId}" {
+    path widgetId: String
+    body MoveSidebarWidgetRequest
+    returns Sidebar
+  }
+
+  /// Deletes the widget; what it held goes to the top of its space's recents, in its order. One
+  /// that is not there changes nothing.
+  endpoint deleteSidebarWidget: DELETE "/v0/sidebar/widgets/{widgetId}" {
+    path widgetId: String
+    body SidebarMutation
+    returns Sidebar
+  }
+
+  /// Puts `item` in `widgetId` of the space (null: its recents) after `afterItem` (null: first).
+  /// Left out, an item already there stays where it is, and one from elsewhere goes last in a
+  /// widget and first in the recents.
+  endpoint moveSidebarEntry: POST "/v0/sidebar/entries/move" {
+    body MoveSidebarEntryRequest
+    returns Sidebar
+  }
+
+  /// Hides the item in the space (out of its widget when pinned), listed in `hidden`, until it is
+  /// raised, opened or moved; the item itself is untouched.
+  endpoint removeSidebarEntry: POST "/v0/sidebar/entries/remove" {
+    body SidebarEntryRequest
+    returns Sidebar
+  }
+
+  /// An item opened from elsewhere goes to the top of the space's recents, only when it has no
+  /// place in that space yet; otherwise nothing moves.
+  endpoint openSidebarEntry: POST "/v0/sidebar/entries/open" {
+    body SidebarEntryRequest
+    returns Sidebar
+  }
+
+  /// Drops `item` onto `onto`, which stands in the space: a split of the two, `item` on `side`,
+  /// takes the place of `onto`, and `item` leaves its own. A retry with the same `mutationId` finds
+  /// the split the first made. Adds `splitId`.
+  endpoint createSidebarSplit: POST "/v0/sidebar/splits" {
+    body CreateSidebarSplitRequest
+    returns SidebarSplitCreated
+  }
+
+  /// Resizes the split (`ratio`, the leading item's share of the width), swaps its sides (`items`,
+  /// the same two in the order wanted), or both; what is left out stays.
+  endpoint updateSidebarSplit: PATCH "/v0/sidebar/splits/{splitId}" {
+    path splitId: String
+    body UpdateSidebarSplitRequest
+    returns Sidebar
+  }
+
+  /// Separates the split: its leading item takes its place and the trailing one stands right after.
+  /// One that is not there changes nothing.
+  endpoint deleteSidebarSplit: DELETE "/v0/sidebar/splits/{splitId}" {
+    path splitId: String
+    body SidebarMutation
+    returns Sidebar
+  }
+
+  type CreateSidebarSpaceRequest {
+    name?: String
+    afterSpaceId?: String?
+    mutationId?: String
+  }
+
+  type UpdateSidebarSpaceRequest {
+    name?: String
+    afterSpaceId?: String?
+    mutationId?: String
+  }
+
+  /// The caller's sidebar: spaces they made, each with widgets of pinned items above its recents.
+  type Sidebar {
+    spaces: [SidebarSpace]
+    entries: [SidebarEntry]
+    hidden: [{ spaceId: String, item: SidebarItem }]
+    splits: [SidebarSplit]
+    /// Grows with every change.
+    revision: Int
+  }
+
+  type SidebarMutation {
+    mutationId?: String
+  }
+
+  type CreateSidebarWidgetRequest {
+    kind: String
+    afterWidgetId?: String?
+    mutationId?: String
+  }
+
+  type MoveSidebarWidgetRequest {
+    afterWidgetId?: String
+    mutationId?: String
+  }
+
+  type MoveSidebarEntryRequest {
+    spaceId: String
+    item: String
+    /// Required, null for the recents.
+    widgetId?: String?
+    afterItem?: String?
+    mutationId?: String
+  }
+
+  type SidebarEntryRequest {
+    spaceId: String
+    item: String
+    mutationId?: String
+  }
+
+  type CreateSidebarSplitRequest {
+    spaceId: String
+    item: String
+    onto: String
+    side: String
+    mutationId?: String
+  }
+
+  type UpdateSidebarSplitRequest {
+    ratio?: Float
+    items?: [String]
+    mutationId?: String
+  }
+
+  /// `{ title, byUserId, at, message, new }`, the sidebar entry's `shared`.
+  type SharedMark {
+    title: String
+    byUserId: String
+    at: api.common.Timestamp
+    message: String?
+    new: Bool
+  }
+
+  type SidebarRead {
+    spaces: [SidebarSpace]
+    entries: [SidebarEntry]
+    hidden: [{ spaceId: String, item: SidebarItem }]
+    splits: [SidebarSplit]
+    revision: Int
+    cursor: api.common.EventCursor
+  }
+
+  type SidebarSpaceCreated {
+    spaces: [SidebarSpace]
+    entries: [SidebarEntry]
+    hidden: [{ spaceId: String, item: SidebarItem }]
+    splits: [SidebarSplit]
+    revision: Int
+    spaceId: String
+  }
+
+  type SidebarWidgetCreated {
+    spaces: [SidebarSpace]
+    entries: [SidebarEntry]
+    hidden: [{ spaceId: String, item: SidebarItem }]
+    splits: [SidebarSplit]
+    revision: Int
+    widgetId: String
+  }
+
+  type SidebarSplitCreated {
+    spaces: [SidebarSpace]
+    entries: [SidebarEntry]
+    hidden: [{ spaceId: String, item: SidebarItem }]
+    splits: [SidebarSplit]
+    revision: Int
+    splitId: String
+  }
+
+  /// What an entry stands for, as `<kind>:<id>`: `task:…`, `bot:…`, `channel:…`, `space:…`,
+  /// `automaton:…`, `artifact:…`, `widget:…` and more.
+  type SidebarItem = String
+
+  type SidebarSpace {
+    id: String
+    name: String
+    orderKey: String
+    widgets: [{ id: String, kind: "list" | "icons" | "avatars", orderKey: String }]
+  }
+
+  type SidebarEntry {
+    spaceId: String
+    item: SidebarItem
+    /// Null in the space's recents.
+    widgetId: String?
+    orderKey: String
+    shared?: SharedMark
+  }
+
+  /// Two items side by side.
+  type SidebarSplit {
+    id: String
+    spaceId: String
+    items: [SidebarItem]
+    /// The leading item's share of the width.
+    ratio: Float
+  }
+}

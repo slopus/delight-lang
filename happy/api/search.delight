@@ -1,0 +1,253 @@
+// One search over tasks, messages, people, files and the rest.
+
+use "delight/api"
+
+import "common.delight"
+
+api search {
+  title: "Search"
+  auth: bearer
+  serves: [local, cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// Searches everything in the node the caller can reach, fused into one ranked list. Results
+  /// of types this client does not know are dropped; fields it does not know are kept. Needs
+  /// `capabilities.search`; fuse the answer with
+  /// local results through `fuseSearchResults()`.
+  endpoint search: POST "/v0/search" {
+    body SearchRequest
+    returns SearchResponse
+  }
+
+  type SearchId = String @minLength(1) @maxLength(128)
+
+  type SearchText = String @maxLength(4096)
+
+  /// `POST /v0/search` JSON body. A daemon ignores types it does not know, so any non-empty name is
+  /// accepted.
+  type SearchRequest {
+    q: String @minLength(1) @maxLength(256)
+    types?: [String] @minLength(1) @maxLength(32)
+    limit?: Int @min(1) @max(100)
+  }
+
+  /// Where the words matched: the name or title, the text, or only the folders above.
+  enum SearchMatch { name, content, path }
+
+  type Snippet = String? @maxLength(200)
+
+  type Line = Int? @min(1)
+
+  type SearchVaultFile {
+    type: "vault_file"
+    /// `<type>:<id>`, stable for as long as the thing exists.
+    key: String @maxLength(256)
+    /// 1-based position in the fused list.
+    rank: Int @min(1)
+    surfaceId: SearchId
+    fileId: SearchId
+    name: SearchText
+    path: SearchText
+    kind: "file" | "artifact"
+    match: SearchMatch
+    /// The file inside a vault app holding the text of a content match.
+    innerPath: SearchText?
+    line: Line
+    snippet: Snippet
+  }
+
+  type SearchVaultFolder {
+    type: "vault_folder"
+    /// `<type>:<id>`, stable for as long as the thing exists.
+    key: String @maxLength(256)
+    /// 1-based position in the fused list.
+    rank: Int @min(1)
+    surfaceId: SearchId
+    folderId: SearchId
+    name: SearchText
+    path: SearchText
+    match: "name" | "path"
+  }
+
+  type SearchDocument {
+    type: "document"
+    /// `<type>:<id>`, stable for as long as the thing exists.
+    key: String @maxLength(256)
+    /// 1-based position in the fused list.
+    rank: Int @min(1)
+    /// The collaborative artifact holding it, equal to `surfaceId`; older daemons omit it.
+    artifactId?: SearchId
+    surfaceId: SearchId
+    name: SearchText
+    match: "name" | "content"
+    line: Line
+    snippet: Snippet
+  }
+
+  type SearchMessage {
+    type: "message"
+    /// `<type>:<id>`, stable for as long as the thing exists.
+    key: String @maxLength(256)
+    /// 1-based position in the fused list.
+    rank: Int @min(1)
+    agentId: SearchId
+    messageId: SearchId
+    /// Who wrote it: the person, or an agent.
+    role: "user" | "agent"
+    /// At most 200 characters of the line where a query word first appears.
+    snippet: String @maxLength(200)
+    createdAt: api.common.Timestamp
+    /// Where the conversation is, as on its `agent` result.
+    workspaceId: SearchId?
+    projectId: SearchId?
+  }
+
+  type SearchTodo {
+    type: "todo"
+    /// `<type>:<id>`, stable for as long as the thing exists.
+    key: String @maxLength(256)
+    /// 1-based position in the fused list.
+    rank: Int @min(1)
+    /// The collaborative artifact holding it, equal to `surfaceId`; older daemons omit it.
+    artifactId?: SearchId
+    surfaceId: SearchId
+    todoId: SearchId
+    text: SearchText
+    status: "active" | "completed"
+  }
+
+  type SearchCalendarEvent {
+    type: "calendar_event"
+    /// `<type>:<id>`, stable for as long as the thing exists.
+    key: String @maxLength(256)
+    /// 1-based position in the fused list.
+    rank: Int @min(1)
+    /// The collaborative artifact holding it, equal to `surfaceId`; older daemons omit it.
+    artifactId?: SearchId
+    surfaceId: SearchId
+    eventId: SearchId
+    title: SearchText
+    allDay: Bool
+    /// The next occurrence's start, or the last one's when the series has ended.
+    start: api.common.Timestamp
+    /// `"content"` when the words matched the notes or location rather than the title.
+    match: "name" | "content"
+    snippet: Snippet
+  }
+
+  type SearchArtifact {
+    type: "artifact"
+    /// `<type>:<id>`, stable for as long as the thing exists.
+    key: String @maxLength(256)
+    /// 1-based position in the fused list.
+    rank: Int @min(1)
+    artifactId: SearchId
+    title: SearchText
+    /// The artifact's `type`; the set grows.
+    artifactType: String @minLength(1) @maxLength(64)
+    match: "name" | "content"
+    snippet: Snippet
+  }
+
+  type SearchSurface {
+    type: "surface"
+    /// `<type>:<id>`, stable for as long as the thing exists.
+    key: String @maxLength(256)
+    /// 1-based position in the fused list.
+    rank: Int @min(1)
+    surfaceId: SearchId
+    /// The catalog's Surface type; the set grows.
+    surfaceType: String @minLength(1) @maxLength(64)
+    name: SearchText
+  }
+
+  type SearchAgent {
+    type: "agent"
+    /// `<type>:<id>`, stable for as long as the thing exists.
+    key: String @maxLength(256)
+    /// 1-based position in the fused list.
+    rank: Int @min(1)
+    agentId: SearchId
+    title: SearchText
+    kind: "chat" | "task" | "subtask" | "bot"
+    archived: Bool
+    /// The workspace holding the conversation, as `GET /v0/agents` reports it; a project's root
+    /// workspace has the project's ID.
+    workspaceId: SearchId?
+    /// The project owning that workspace; `null` for bots, tasks, and their subtasks.
+    projectId: SearchId?
+  }
+
+  type SearchProject {
+    type: "project"
+    /// `<type>:<id>`, stable for as long as the thing exists.
+    key: String @maxLength(256)
+    /// 1-based position in the fused list.
+    rank: Int @min(1)
+    projectId: SearchId
+    name: SearchText
+    archived: Bool
+  }
+
+  type SearchWorkspace {
+    type: "workspace"
+    /// `<type>:<id>`, stable for as long as the thing exists.
+    key: String @maxLength(256)
+    /// 1-based position in the fused list.
+    rank: Int @min(1)
+    workspaceId: SearchId
+    projectId: SearchId
+    name: SearchText
+    archived: Bool
+  }
+
+  type SearchUser {
+    type: "user"
+    /// `<type>:<id>`, stable for as long as the thing exists.
+    key: String @maxLength(256)
+    /// 1-based position in the fused list.
+    rank: Int @min(1)
+    userId: SearchId
+    name: SearchText
+  }
+
+  type SearchSkill {
+    type: "skill"
+    /// `<type>:<id>`, stable for as long as the thing exists.
+    key: String @maxLength(256)
+    /// 1-based position in the fused list.
+    rank: Int @min(1)
+    skillId: SearchId
+    name: SearchText
+    description: SearchText
+  }
+
+  type SearchResult =
+    | SearchVaultFile
+    | SearchVaultFolder
+    | SearchDocument
+    | SearchMessage
+    | SearchTodo
+    | SearchCalendarEvent
+    | SearchArtifact
+    | SearchSurface
+    | SearchAgent
+    | SearchProject
+    | SearchWorkspace
+    | SearchUser
+    | SearchSkill
+
+  /// `POST /v0/search` response. `partial` says a provider missed the time budget or failed.
+  /// The client keeps only results it recognizes, so a newer daemon may add types.
+  type SearchResponse {
+    results: [SearchResult]
+    truncated: Bool
+    partial: Bool
+  }
+}

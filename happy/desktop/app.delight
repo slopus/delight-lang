@@ -1,0 +1,92 @@
+use "delight/store"
+
+import "../api/common.delight"
+import "../api/connections.delight"
+import "../api/events.delight"
+
+/// The app around its servers: which ones, the window, the network, links and downloads. It
+/// lives once per app, not per server.
+///
+/// Replicates `happyAgentConnectionsStore`, `serverSessionsStore`, `happyNetworkStore`,
+/// `happyAgentWindowStore`, `happyLinkInboxStore`, `fileDownloadsStore`.
+store app {
+  scope: app
+
+  /// A server the app may connect to.
+  type ConnectionItem {
+    id: String
+    name: String
+    remoteId?: String
+    authentication?: "bearer" | "workos" | "oauth"
+    organizationId?: String
+    instanceId?: String
+    url?: String
+  }
+
+  /// Whether the app still holds a sign-in for a server. The host keeps the credentials.
+  type ServerSession {
+    connectionId: String
+    state: "signedIn" | "signedOut" | "restoring"
+    message?: String
+  }
+
+  type Download {
+    id: String
+    name: String
+    received: Int
+    total?: Int
+    status: "downloading" | "saved" | "failed"
+    message?: String
+  }
+
+  /// Why a `happy://` link could not open.
+  type LinkNotice =
+    | { kind: "unknownServer" }
+    | { kind: "unreachable", label: String }
+    | { kind: "unsupported" }
+
+  /// Servers added by hand on this device, beside the ones the local daemon lists.
+  state connectionsDirect: [ConnectionItem] = [] { persist: true }
+  state connectionSelectedId: String? { persist: true }
+  state connectionReorderError: String?
+  state serverSessions: Map<String, ServerSession> = {}
+
+  /// The local daemon's list of servers, in the person's order; shown from the last run at once.
+  eager connections: [api.connections.Connection] from api.connections.listConnections {
+    key: id
+    persist: true
+    refetch: api.events.ConnectionsUpdated
+  }
+  derived connectionItems: [ConnectionItem] from [connections, connectionsDirect]
+
+  action connectionSelect(id: String) changes connectionSelectedId
+  mutation connectionReorder(id: String, afterId: String?, version: api.common.ResourceVersion) via api.connections.reorderConnection(id, body: { afterId: afterId }, "If-Match": version) {
+    optimistic: connections
+  }
+
+  /// Why servers are out of reach, probed only after a connection fails.
+  state networkDiagnosis: ("offline" | "noInternet" | "blocked" | "unknown")?
+  action networkDiagnose(origin?: String) changes networkDiagnosis
+
+  /// The window as the host reports it.
+  state window: { fullScreen: Bool, trafficLights: Bool, connectionRail: Bool } = {
+    fullScreen: false,
+    trafficLights: false,
+    connectionRail: false
+  }
+
+  /// Links that wait up to 60 s for their server to connect.
+  state linksWaiting: [{ url: String, label?: String }] = []
+  state linkNotice: LinkNotice?
+  action linkReceive(url: String) changes [linksWaiting, linkNotice]
+  action linkNoticeDismiss changes linkNotice
+
+  state downloads: [Download] = []
+  action downloadCancel(id: String) changes downloads
+  action downloadRetry(id: String) changes downloads
+  action downloadDismiss(id: String) changes downloads
+  action downloadsFinishedClear changes downloads
+
+  /// One tick a second, only while something on screen shows a running time.
+  state now: Timestamp = 0
+}

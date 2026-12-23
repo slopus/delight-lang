@@ -1,0 +1,218 @@
+// Reads, receipts, reactions, pins and typing in agents' conversations.
+
+use "delight/api"
+
+import "common.delight"
+
+api conversations {
+  title: "Conversation state"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// `{ reads, complete, cursor }`.
+  endpoint listConversationReads: GET "/v0/conversation-reads" {
+    /// Continue after this agent ID, from an answer whose `complete` was false.
+    query after?: String
+    returns { reads: [ConversationRead], complete: Bool, cursor: String }
+  }
+
+  /// Who has seen the conversation and how far they read, newest `seenAt` first, at most 50.
+  endpoint listConversationReaders: GET "/v0/agents/{agentId}/reads" {
+    path agentId: String
+    returns { reads: [ConversationReader], cursor: String }
+  }
+
+  /// The read state of up to 100 of the caller's messages, comma-separated.
+  endpoint getConversationReceipts: GET "/v0/agents/{agentId}/receipts" {
+    path agentId: String
+    query messageIds?: String
+    returns ReceiptStates
+  }
+
+  /// Turns read receipts of the conversation on or off, for whoever may write to it.
+  endpoint setConversationReceipts: PUT "/v0/agents/{agentId}/receipts" {
+    path agentId: String
+    body SwitchReceiptsRequest
+    returns { receipts: ReceiptPolicy }
+  }
+
+  /// Who read the message: the agent and people.
+  endpoint listMessageReaders: GET "/v0/agents/{agentId}/messages/{messageId}/reads" {
+    path agentId: String
+    path messageId: String
+    returns MessageReaders
+  }
+
+  /// The message's reactions as they stand, for a client that missed a revision. A message without
+  /// any (or none at all) answers an empty list at revision 0: reactions exist only on messages
+  /// people see.
+  endpoint getMessageReactions: GET "/v0/agents/{agentId}/messages/{messageId}/reactions" {
+    path agentId: String
+    path messageId: String
+    returns Reactions
+  }
+
+  /// Adds the caller's own reaction, idempotently.
+  endpoint addMessageReaction: PUT "/v0/agents/{agentId}/messages/{messageId}/reactions/{emoji}" {
+    path agentId: String
+    path messageId: String
+    path emoji: String
+    query mutationId?: api.common.MutationId
+    returns Reactions
+  }
+
+  /// Takes the caller's own reaction back, idempotently.
+  endpoint removeMessageReaction: DELETE "/v0/agents/{agentId}/messages/{messageId}/reactions/{emoji}" {
+    path agentId: String
+    path messageId: String
+    path emoji: String
+    query mutationId?: api.common.MutationId
+    returns Reactions
+  }
+
+  /// The conversation's pins in their order.
+  endpoint listConversationPins: GET "/v0/agents/{agentId}/pins" {
+    path agentId: String
+    returns { pins: [MessagePin], pinsRevision: Int, cursor: String }
+  }
+
+  /// Pins the message, or moves its pin.
+  endpoint pinMessage: POST "/v0/agents/{agentId}/messages/{messageId}/pin" {
+    path agentId: String
+    path messageId: String
+    body PinMessageRequest
+    returns { pins: [MessagePin], pinsRevision: Int }
+  }
+
+  /// Unpins it, idempotently.
+  endpoint unpinMessage: POST "/v0/agents/{agentId}/messages/{messageId}/unpin" {
+    path agentId: String
+    path messageId: String
+    body UnpinMessageRequest
+    returns { pins: [MessagePin], pinsRevision: Int }
+  }
+
+  /// Says the caller types, or stopped, in the conversation. Send `true` at most every 3 seconds.
+  endpoint setConversationTyping: POST "/v0/agents/{agentId}/typing" {
+    path agentId: String
+    body TypingRequest
+    returns 204
+  }
+
+  /// A pin request: where it goes, `afterMessageId` left out keeping a pinned message where it is
+  /// and putting a new one first, `null` putting it first, an ID after that pin.
+  type PinMessageRequest {
+    afterMessageId?: String?
+    mutationId?: String
+  }
+
+  type UnpinMessageRequest {
+    mutationId?: String
+  }
+
+  type ReceiptStates {
+    receipts: ReceiptPolicy
+    messages: [MessageReceipt]
+    cursor: String
+  }
+
+  type ReceiptPolicy {
+    enabled: Bool
+    conversation: Bool
+    readTimes: Bool
+    readTimesDays: Int
+    sendReceipts: Bool
+    canChange: Bool
+  }
+
+  type MessageReceipt {
+    messageId: String
+    state: "sent" | "agent" | "people"
+    agentAt: api.common.Timestamp?
+  }
+
+  type SwitchReceiptsRequest {
+    enabled: Bool
+    mutationId?: String
+  }
+
+  type TypingRequest {
+    typing: Bool
+    mutationId?: String
+  }
+
+  type ConversationReader {
+    userId: String
+    readMessageId: String?
+    readAt: api.common.Timestamp?
+    seenAt: api.common.Timestamp?
+  }
+
+  /// How far the caller read one conversation.
+  type ConversationRead {
+    agentId: String
+    taskId?: String?
+    userId: String
+    readMessageId: String?
+    readAt: api.common.Timestamp?
+    seenAt: api.common.Timestamp?
+    /// Unread messages that mention them.
+    mentions: Int
+    firstMentionId: String?
+  }
+
+  /// Who read one message.
+  type MessageReaders {
+    messageId: String
+    state: "sent" | "agent" | "people"
+    agent: { at: api.common.Timestamp? }?
+    /// Earliest first where times are kept, at most 100.
+    people: [{ userId: String, at: api.common.Timestamp? }]
+    peopleCount: Int
+    more: Bool
+    receipts: ReceiptPolicy
+    cursor: String
+  }
+
+  /// A message's reactions as they stand.
+  type Reactions {
+    reactions: [Reaction]
+    /// The caller's own, as emoji.
+    myReactions: [String]
+    /// Grows with every change; an older one is dropped.
+    reactionsRevision: Int
+  }
+
+  type Reaction {
+    emoji: String
+    count: Int
+    reactors: [Actor]
+  }
+
+  /// A person or an agent.
+  type Actor {
+    kind: "user" | "agent"
+    id: String
+  }
+
+  /// A message pinned for everyone who sees the conversation, or the channel.
+  type MessagePin {
+    messageId: String
+    pinnedBy: Actor
+    pinnedAt: api.common.Timestamp
+    /// As the message was when pinned: its first 200 characters.
+    preview: {
+      authorKind: "user" | "agent"
+      authorId: String?
+      text: String
+      createdAt: api.common.Timestamp
+    }
+  }
+}

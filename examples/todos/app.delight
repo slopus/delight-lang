@@ -22,7 +22,7 @@ api todos {
     done: Bool = false
     priority: Priority = "normal"
     /// When it is due, if ever.
-    due: Date?
+    due?: Date?
     tags: [String]
     createdAt: Timestamp
   }
@@ -30,14 +30,14 @@ api todos {
   type NewTodo {
     title: String @minLength(1) @maxLength(200)
     priority: Priority = "normal"
-    due: Date?
+    due?: Date?
   }
 
   type TodoPatch {
-    title: String?
-    done: Bool?
-    priority: Priority?
-    due: Date?
+    title?: String
+    done?: Bool
+    priority?: Priority
+    due?: Date?
   }
 
   /// One page of results and the cursor of the next page.
@@ -70,9 +70,9 @@ api todos {
   /// Todos, newest first.
   endpoint list: GET "/todos" {
     /// From the previous page's `next`.
-    query cursor: String?
-    query limit: Int @min(1) @max(100) = 50
-    query done: Bool?
+    query cursor?: String
+    query limit?: Int @min(1) @max(100) = 50
+    query done?: Bool
     returns Page<Todo>
     errors Unauthorized
   }

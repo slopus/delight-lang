@@ -1,0 +1,285 @@
+use "delight/store"
+
+import "../api/agents.delight"
+import "../api/artifacts.delight"
+import "../api/bootstrap.delight"
+import "../api/common.delight"
+import "../api/conversations.delight"
+import "../api/events.delight"
+import "../api/forms.delight"
+import "../api/messages.delight"
+import "../api/messaging.delight"
+import "../api/stickers.delight"
+import "../api/usage.delight"
+import "../api/viewers.delight"
+import "composer.delight"
+import "shared.delight"
+
+/// One conversation with an agent: its messages, run, questions and what it does in the
+/// background. A few recent ones stay in memory, following their events, so going back is
+/// instant.
+///
+/// Replicates `happyAgentConnection/ChatStore`, `happyAgentChatStore`, `messagePinsStore`,
+/// `receiptsStore`, `typingStore`, `viewersStore`, `conversationReadsStore`,
+/// `linkPreviewsStore`, `stickersStore`, `happyAgentToolMediaDocumentStore`,
+/// `happyAgentGenUiFormsStore`, `happyAgentGenUiActionResultsStore`,
+/// `happyAgentFormRequestsStore`, `happyAgentInboxStore`, `happyAgentCloudChatAccount`.
+store conversation {
+  scope: server
+  idempotencyKey: mutationId
+
+  /// A message on its way: shown at once, sent again under the same ID after a reconnect.
+  type Outgoing {
+    id: String
+    agentId: String
+    mode: api.common.MessageMode
+    content: [api.messages.SendMessageBlock]
+    status: "queued" | "sending" | "failed"
+    error?: store.shared.Failure
+  }
+
+  type FormLocal {
+    drafts: Map<String, store.shared.FormDraft>
+    errors: Map<String, String>
+    sending: Bool
+    failure?: String
+  }
+
+  type OpenMedia =
+    | { kind: "attachment", messageId: String, attachmentId: String }
+    | { kind: "toolMedia", entryId: String, index: Int }
+
+  // The transcript.
+  /// The agent, its last messages, run, draft, question and commands in one answer.
+  lazy chat(agentId: String): api.bootstrap.AgentBootstrapResponse from api.agents.getAgentBootstrap(agentId) {
+    evict: 10m
+    live: [
+      api.events.AgentUpdated,
+      api.events.AgentContextUpdated,
+      api.events.AgentDraftUpdated,
+      api.events.AgentSlashCommandsUpdated,
+      api.events.RunStarted,
+      api.events.RunBoundary,
+      api.events.RunFinished,
+      api.events.QuestionCreated,
+      api.events.QuestionUpdated,
+    ]
+  }
+  /// Older messages page by page. Streamed text arrives as deltas on the message they belong to.
+  lazy messages(agentId: String, around?: String): [api.messages.Message] from api.messages.getMessages(agentId, around) {
+    key: id
+    page: cursor
+    evict: 10m
+    live: [
+      api.events.MessageCreated,
+      api.events.MessageUpdated,
+      api.events.MessageDeleted,
+      api.events.MessageDelta,
+      api.events.MessagePartial,
+      api.events.MessageReactionsUpdated,
+    ]
+  }
+  state outgoing: [Outgoing] = [] { persist: true }
+  /// Messages and the ones on their way, as the transcript draws them.
+  derived entries(agentId: String): [api.messages.Message] from [messages(agentId, ..), outgoing]
+  derived running(agentId: String): Bool from chat(agentId)
+  lazy mode(agentId: String): api.agents.AgentModeResponse from api.agents.getAgentMode(agentId) {
+    refetch: api.events.AgentUpdated
+  }
+
+  mutation messageSend(agentId: String, id: String, content: [api.messages.SendMessageBlock], mode: api.common.MessageMode) via api.agents.sendMessage(agentId, body: { id: id, content: content, mode: mode }) {
+    optimistic: [outgoing, store.composer.drafts]
+    changes: messages(agentId, ..)
+  }
+  action deliveryUpdate(id: String, action: "retry" | "discard") changes outgoing
+  mutation runAbort(agentId: String, expectedRunId?: String) via api.agents.abortAgent(agentId, body: { expectedRunId: expectedRunId }) {
+    optimistic: chat(agentId)
+  }
+  mutation compact(agentId: String) via api.agents.compactAgent(agentId, body: {}) {
+    changes: chat(agentId)
+  }
+  mutation commandInvoke(agentId: String, name: String, mode: api.common.MessageMode, argumentsValue?: String) via api.agents.invokeSlashCommand(agentId, name, body: { arguments: argumentsValue, mode: mode }) {
+    changes: [chat(agentId), messages(agentId, ..)]
+  }
+  /// Runs the failed turn again.
+  mutation failureRetry(agentId: String, messageId: String) via api.messages.retryFailedTurn(agentId, messageId, body: {}) {
+    changes: messages(agentId, ..)
+  }
+  mutation failureSwitch(agentId: String, messageId: String, providerId: String, modelId: String) via api.messages.switchAndContinue(agentId, messageId, body: { providerId: providerId, modelId: modelId }) {
+    changes: [chat(agentId), messages(agentId, ..)]
+  }
+  /// What a failure offers, such as signing in again or using another account.
+  mutation failureRecover(agentId: String, messageId: String, action: String, input: api.messages.RecoverMessageRequest) via api.messages.recoverMessage(agentId, messageId, action, body: input) {
+    changes: [chat(agentId), messages(agentId, ..)]
+  }
+
+  // How the transcript is read, on this device.
+  state expandedTurnIds: [String] = []
+  state expandedMessageIds: [String] = []
+  state showReasoning: Bool = false
+  state scrollPositions: Map<String, { messageId?: String, offset: Float, following: Bool }> = {}
+  /// A message to scroll to and mark; `key` makes the same one reveal again.
+  state reveal: { agentId: String, messageId: String, key: Int }?
+  state openMedia: OpenMedia?
+  state activityPanelOpen: Bool = false
+  action turnTraceToggle(turnId: String) changes expandedTurnIds
+  action messageExpandedSet(messageId: String, expanded: Bool) changes expandedMessageIds
+  action reasoningToggle changes showReasoning
+  action scrollUpdate(agentId: String, offset: Float, following: Bool, messageId?: String) changes scrollPositions
+  action messageReveal(agentId: String, messageId: String) changes [reveal, messages(agentId, ..)]
+  action mediaOpen(media?: OpenMedia) changes openMedia
+  action mediaStep(direction: 1 | -1) changes openMedia
+  action activityPanelToggle changes activityPanelOpen
+
+  // Work in the background.
+  lazy activity(agentId: String): api.agents.AgentActivityResponse from api.agents.getAgentActivity(agentId) {
+    live: [api.events.ProcessStarted, api.events.ProcessUpdated, api.events.ProcessExited]
+  }
+  mutation processStop(agentId: String, processId: String) via api.agents.stopProcess(agentId, processId) {
+    optimistic: activity(agentId)
+  }
+  lazy usage(agentId: String): api.usage.AgentUsageResponse from api.agents.getAgentUsage(agentId) {
+    refetch: api.events.RunFinished
+  }
+  /// Which account pays for the agent's model, and one asked for but not used yet.
+  lazy modelAccount(agentId: String): api.agents.AgentAccountState from api.agents.getAgentAccount(agentId) {
+    refetch: [api.events.MessageCreated, api.events.RunStarted, api.events.RunFinished]
+  }
+  mutation modelAccountRequest(agentId: String, connectionId: String, vendor: String, credentialId: String) via api.agents.requestAgentAccount(agentId, body: { connectionId: connectionId, vendor: vendor, credentialId: credentialId }) {
+    optimistic: modelAccount(agentId)
+  }
+  mutation modelAccountRequestWithdraw(agentId: String) via api.agents.cancelAgentAccountRequest(agentId) {
+    optimistic: modelAccount(agentId)
+  }
+
+  // Questions an agent asks, in its conversation and all together.
+  lazy question(agentId: String): api.agents.Question? from api.agents.getPendingQuestion(agentId) {
+    live: [api.events.QuestionCreated, api.events.QuestionUpdated]
+  }
+  /// Every open question of the person's agents, collected from events and the lists.
+  state questions: [api.agents.Question] = []
+  /// Options picked and text typed, not sent yet.
+  state questionSelections: Map<String, Map<String, [String]>> = {}
+  state questionMessages: Map<String, String> = {}
+  state questionSubmissions: Map<String, { status: "pending" | "failed", error?: store.shared.Failure }> = {}
+  action questionSelectionUpdate(questionId: String, answers: Map<String, [String]>) changes questionSelections
+  action questionMessageUpdate(questionId: String, text: String) changes questionMessages
+  mutation questionAnswer(agentId: String, questionId: String, answers: Map<String, [String]>) via api.agents.answerQuestion(agentId, questionId, body: { answers: answers }) {
+    optimistic: [question(agentId), questions]
+    changes: [questionSelections, questionMessages, questionSubmissions]
+  }
+
+  // Forms and buttons an agent shows on a card.
+  lazy forms(agentId: String): [api.forms.Form] from api.forms.listAgentForms(agentId) {
+    key: id
+    live: [api.events.FormCreated, api.events.FormUpdated, api.events.FormResolved]
+  }
+  /// How many forms wait in each conversation, for its row.
+  eager formSummaries: [api.forms.FormSummary] from api.forms.listPendingForms {
+    blocking: false
+    key: agentId
+    live: [api.events.FormCreated, api.events.FormUpdated, api.events.FormResolved]
+  }
+  /// Drafts by tool call or form.
+  state formLocals: Map<String, FormLocal> = {}
+  action formDraftUpdate(id: String, name: String, draft: store.shared.FormDraft) changes formLocals
+  action formErrorsUpdate(id: String, errors: Map<String, String>) changes formLocals
+  mutation formAnswer(agentId: String, formId: String, answer: api.forms.AnswerFormRequest) via api.forms.answerForm(formId, body: answer) {
+    changes: [forms(agentId), formSummaries, formLocals]
+  }
+  mutation cardFormSubmit(agentId: String, callId: String, input: api.forms.SubmitCardFormRequest) via api.forms.submitCardForm(agentId, callId, body: input) {
+    changes: [messages(agentId, ..), formLocals]
+  }
+  /// Results of buttons on cards, shown at once and echoed by the server on the tool call.
+  state cardResults: Map<String, { title: String, status: "sending" | "sent" | "failed", error?: String }> = {}
+  mutation cardActionSubmit(agentId: String, callId: String, input: api.forms.SubmitCardActionRequest) via api.forms.submitCardAction(agentId, callId, body: input) {
+    changes: [messages(agentId, ..), cardResults]
+  }
+  mutation artifactSecretSave(artifactId: String, version: Int, input: api.artifacts.ArtifactSecretActionRequest) via api.artifacts.saveArtifactSecretAction(artifactId, version, body: input) {
+    changes: cardResults
+  }
+  /// A document a tool showed, opened in the panel as a page or as text.
+  state toolDocument: { agentId: String, toolCallId: String, index: Int, mimeType: String, view: "document" | "text", size: Int }?
+  lazy toolMedia(agentId: String, toolCallId: String, index: Int): Bytes from api.messages.getToolCallMedia(agentId, toolCallId, index) {
+    evict: 5m
+  }
+  action toolDocumentOpen(agentId: String, toolCallId: String, index: Int) changes toolDocument
+  action toolDocumentClose changes toolDocument
+
+  // Reactions, pins, receipts, typing and who is here: the same for agents and channels, which
+  // `store.messaging` serves from its own endpoints.
+  state reactionFailure: { key: Int, message: String }?
+  mutation reactionAdd(agentId: String, messageId: String, emoji: String) via api.conversations.addMessageReaction(agentId, messageId, emoji) {
+    optimistic: messages(agentId, ..)
+    changes: reactionFailure
+  }
+  mutation reactionRemove(agentId: String, messageId: String, emoji: String) via api.conversations.removeMessageReaction(agentId, messageId, emoji) {
+    optimistic: messages(agentId, ..)
+    changes: reactionFailure
+  }
+  lazy pins(agentId: String): [api.conversations.MessagePin] from api.conversations.listConversationPins(agentId) {
+    key: messageId
+    live: api.events.ConversationPinsUpdated
+    refetch: api.events.MessageDeleted
+  }
+  state pinFailure: store.shared.Failure?
+  /// Also moves a pinned message, after another or first for null.
+  mutation messagePin(agentId: String, messageId: String, afterMessageId?: String?) via api.conversations.pinMessage(agentId, messageId, body: { afterMessageId: afterMessageId }) {
+    optimistic: pins(agentId)
+    changes: pinFailure
+  }
+  mutation messageUnpin(agentId: String, messageId: String) via api.conversations.unpinMessage(agentId, messageId, body: {}) {
+    optimistic: pins(agentId)
+    changes: pinFailure
+  }
+  /// Receipts of the messages on screen, asked together.
+  lazy receipts(agentId: String, messageIds: String): api.conversations.ReceiptStates from api.conversations.getConversationReceipts(agentId, messageIds) {
+    live: [api.events.ReceiptsUpdated, api.events.ConversationSeen, api.events.RunStarted, api.events.RunBoundary]
+    refetch: api.events.ReceiptsReset
+  }
+  lazy messageReaders(agentId: String, messageId: String): api.conversations.MessageReaders from api.conversations.listMessageReaders(agentId, messageId) {
+    refetch: api.events.ConversationSeen
+  }
+  mutation receiptsEnabledUpdate(agentId: String, enabled: Bool) via api.conversations.setConversationReceipts(agentId, body: { enabled: enabled })
+  /// What the person has read, on any device.
+  eager reads: [api.conversations.ConversationRead] from api.conversations.listConversationReads {
+    blocking: false
+    key: agentId
+    page: cursor
+    live: api.events.ConversationReadUpdated
+  }
+  /// Who types where; each one goes a few seconds after their last sign.
+  state typists: Map<String, [String]> = {}
+  /// Sent every 3 s while the person types, and once when they stop.
+  mutation typingUpdate(agentId: String, typing: Bool) via api.conversations.setConversationTyping(agentId, body: { typing: typing })
+  /// Tells the server what is on screen, every 15 s and on a change, and answers who else is there.
+  state viewers: Map<String, [api.viewers.Viewer]> = {}
+  mutation viewersHeartbeat(streamId: String, input: api.viewers.PutViewersRequest) via api.viewers.putViewers(streamId, body: input) {
+    changes: viewers
+  }
+
+  // Links and stickers.
+  /// Asked again once, after 5 minutes, when a page gave nothing.
+  lazy linkPreview(url: String): api.messaging.LinkPreview from api.messaging.getLinkPreview(url)
+  lazy stickers: api.stickers.StickerPicker from api.stickers.listStickers {
+    refetch: [api.events.StickersUpdated, api.events.StickersRecentsUpdated]
+  }
+  lazy stickerPack(id: String): api.stickers.StickerPack from api.stickers.getStickerPack(id)
+  /// Whether the server has stickers, so the button is there from the first frame.
+  state stickersAvailable: Bool = false { persist: true }
+  state stickerPackOpenId: String?
+  state stickerFailure: String?
+  action stickerPackOpen(id?: String) changes stickerPackOpenId
+
+  screen Chat(agentId: String) {
+    needs: [chat(agentId), messages(agentId), mode(agentId)]
+    prefetch: [forms(agentId), question(agentId), pins(agentId), activity(agentId), modelAccount(agentId)]
+  }
+  screen MessageReceipts(agentId: String, messageIds: String) { needs: receipts(agentId, messageIds) }
+  screen MessageReads(agentId: String, messageId: String) { needs: messageReaders(agentId, messageId) }
+  screen Usage(agentId: String) { needs: usage(agentId) }
+  screen ToolDocument(agentId: String, toolCallId: String, index: Int) { needs: toolMedia(agentId, toolCallId, index) }
+  screen LinkPreview(url: String) { needs: linkPreview(url) }
+  screen StickerPicker { needs: stickers }
+  screen StickerPack(id: String) { needs: stickerPack(id) }
+}

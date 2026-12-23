@@ -1,0 +1,1092 @@
+// What a conversation holds: people's messages, agents' messages, their blocks, tool calls and
+// failures.
+
+use "delight/api"
+
+import "agents.delight"
+import "artifacts.delight"
+import "common.delight"
+import "media.delight"
+import "messaging.delight"
+import "usage.delight"
+import "users.delight"
+
+api messages {
+  title: "Messages"
+  auth: bearer
+  serves: [local, cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// History, grouped by run.
+  ///
+  /// `limit` is a lower bound: a page always contains whole runs and may
+  /// overflow well past it, so buffers are sized for the runs received.
+  endpoint getMessages: GET "/v0/agents/{agentId}/messages" {
+    path agentId: String
+    query before?: api.common.Cuid2
+    query after?: api.common.Cuid2
+    query around?: api.common.Cuid2
+    query limit?: Int
+    query omitToolData?: Bool
+    returns MessageHistoryResponse
+  }
+
+  /// The bytes of one item of a
+  /// completed call's `media` presentation, or one range of them; `null` when `ifNoneMatch`
+  /// still matches.
+  endpoint getToolCallMedia: GET "/v0/agents/{agentId}/tool-calls/{toolCallId}/media/{index}" {
+    path agentId: String
+    path toolCallId: String
+    path index: String
+    header "If-None-Match"?: String
+    returns Bytes
+    returns 304
+  }
+
+  /// Runs a failed turn again.
+  endpoint retryFailedTurn: POST "/v0/agents/{agentId}/messages/{messageId}/retry" {
+    path agentId: String
+    path messageId: String
+    body api.agents.RetryFailedTurnRequest
+    returns api.agents.FailureResolutionResponse
+    serves: [local]
+  }
+
+  /// Moves the chat and continues.
+  endpoint switchAndContinue: POST "/v0/agents/{agentId}/messages/{messageId}/switch" {
+    path agentId: String
+    path messageId: String
+    body api.agents.SwitchAndContinueRequest
+    returns api.agents.FailureResolutionResponse
+    serves: [local]
+  }
+
+  /// The bytes of an image block of this message, by its digest.
+  endpoint getMessageImage: GET "/v0/agents/{agentId}/messages/{messageId}/images/{digest}" {
+    path agentId: String
+    path messageId: String
+    path digest: String
+    returns Bytes
+    serves: [cloud]
+  }
+
+  /// Recovers a failed turn: `action` is `retry`, or `switch` to go on with another provider or
+  /// model.
+  endpoint recoverMessage: POST "/v0/agents/{agentId}/messages/{messageId}/{action}" {
+    path agentId: String
+    path messageId: String
+    path action: String
+    body RecoverMessageRequest
+    returns 202 { agent: api.agents.Agent, message: Message, cursor: api.common.EventCursor }
+    serves: [cloud]
+  }
+
+  type ElementKey = String @minLength(1) @maxLength(256)
+
+  type ElementKeys = [ElementKey] @maxLength(4000)
+
+  /// Primitive props belong to the Gen UI catalog; clients render unknown primitives leniently.
+  type GenUiRenderElement {
+    type: String @minLength(1) @maxLength(128)
+    props: Map<String, Json>
+    children?: ElementKeys
+    slots?: Map<String, ElementKeys>
+  }
+
+  /// The compiled envelope. Renderers also enforce byte/traversal bounds and validate used props.
+  type GenUiRenderDocument {
+    genuiRender: 1
+    compiler: String @minLength(1) @maxLength(128)
+    fallback?: String @maxLength(262144)
+    root: ElementKey
+    elements: Map<ElementKey, GenUiRenderElement>
+  }
+
+  /// One picture a card shows: render `image` elements name it by `file` (`media/<n>`), and its
+  /// bytes are `GET /v0/agents/:agentId/tool-calls/:toolCallId/media/:n`.
+  type GenUiImage {
+    file: String @minLength(1) @maxLength(64)
+    digest: String
+    mimeType: String
+    size: Int @min(0)
+    width: Int @min(1)
+    height: Int @min(1)
+    thumbhash: String
+  }
+
+  /// An immutable generated view owned by one tool call, with no artifact or external resources.
+  type GenUiPresentation {
+    type: "gen_ui"
+    document: GenUiRenderDocument
+    /// The pictures the call showed, in their `media/<n>` order.
+    images?: [GenUiImage] @maxLength(10)
+    /// Set when the card is a widget a `widget_present` call showed: `document` and `images` are
+    /// its card when presented, and a client that keeps widgets draws the live one from
+    /// `GET /v0/widgets/:id` instead, falling back to this snapshot once it is deleted.
+    widget?: {
+      id: String @minLength(1) @maxLength(128)
+      name: String @minLength(1) @maxLength(64)
+    }
+  }
+
+  /// One read the exploration performed: a listing, a file read, or a search.
+  type ExplorationOperation =
+    | { kind: "list", target: String }
+    | { kind: "read", name: String }
+    | { command: String, kind: "search", path?: String, query?: String }
+
+  /// Reading around the codebase: listings, file reads, and searches.
+  type ExplorationPresentation {
+    operations: [ExplorationOperation]
+    type: "exploration"
+  }
+
+  /// A shell command; `output` arrives on completion.
+  type ExecCommandPresentation {
+    command: String
+    output?: String?
+    /// Set when the command kept running and became a background terminal.
+    terminalId?: api.common.Cuid2?
+    type: "exec_command"
+  }
+
+  /// Input typed into an existing background terminal.
+  type BackgroundTerminalInteractionPresentation {
+    /// What the terminal is running.
+    command: String
+    /// What was typed into it.
+    input: String
+    terminalId: api.common.Cuid2
+    type: "background_terminal_interaction"
+  }
+
+  /// One line of a hunk.
+  type FileDiffLine {
+    kind: "context" | "add" | "delete"
+    text: String
+  }
+
+  /// A contiguous run of diff lines, numbered against both sides.
+  type FileDiffHunk {
+    lines: [FileDiffLine]
+    newStart: Int @min(0)
+    oldStart: Int @min(0)
+  }
+
+  /// One file's changes inside a diff presentation.
+  type FileDiff {
+    added: Int @min(0)
+    deleted: Int @min(0)
+    hunks: [FileDiffHunk]
+    kind: "add" | "delete" | "update"
+    /// For syntax highlighting, when the daemon could name the language.
+    language?: String
+    /// How many lines this file's hunks left out.
+    omittedLines?: Int @min(0)
+    path: String
+  }
+
+  /// File changes, one or many files per call.
+  type FileDiffPresentation {
+    files: [FileDiff]
+    /// How many files the call changed but the presentation left out.
+    omittedFiles?: Int @min(0)
+    type: "file_diff"
+  }
+
+  /// One source a search drew from.
+  type SearchSource {
+    title: String
+    url: String
+  }
+
+  /// A web or X search; `sources` arrives on completion.
+  type SearchPresentation {
+    query: String
+    sources?: [SearchSource]
+    target: "web" | "x"
+    type: "search"
+  }
+
+  /// The exact model/provider pair resolved by the sub-agent creation path.
+  type AgentSpawnModel {
+    modelId: String @minLength(1) @maxLength(256)
+    providerId: String @minLength(1) @maxLength(256)
+    /// Human-readable catalog name, captured before creation and retained in history.
+    name: String @minLength(1) @maxLength(256)
+  }
+
+  /// Sub-agent creation; the enclosing tool status owns its lifecycle.
+  type AgentSpawnPresentation {
+    type: "agent_spawn"
+    /// Absent until the creation path has resolved and validated the complete identity.
+    model?: AgentSpawnModel
+    /// The child identity, supplied only after creation and initial-task delivery succeed.
+    agentId?: api.common.Cuid2
+  }
+
+  type MediaItemName = String @minLength(1) @maxLength(255)
+
+  type MediaItemMimeType = String @minLength(1) @maxLength(255)
+
+  type MediaItemSize = Int @min(0)
+
+  type MediaItemDimension = Int @min(1)
+
+  type MediaItemThumbhash = String @minLength(1) @maxLength(128)
+
+  /// Where an item came from on the agent's machine: `path` exactly as the agent wrote it, such as
+  /// a
+  /// read's `file_path`, and `absolutePath`, the file it named. A layout block in the agent's text
+  /// names the item by either one.
+  type MediaItemSource {
+    path: String @minLength(1) @maxLength(4096)
+    absolutePath: String @minLength(1) @maxLength(4096)
+  }
+
+  /// A decoded picture, with its measured size and ThumbHash to show until its bytes load.
+  type MediaImageItem {
+    /// Global media ID; absent on older daemons.
+    id?: api.media.MediaId
+    kind: "image"
+    /// The file's base name, for display and downloads only.
+    name: MediaItemName
+    /// The decoded format's media type.
+    mimeType: MediaItemMimeType
+    size: MediaItemSize
+    /// Displayed width in pixels, after EXIF orientation.
+    width: MediaItemDimension
+    /// Displayed height in pixels, after EXIF orientation.
+    height: MediaItemDimension
+    /// Standard base64 encoding of a ThumbHash placeholder.
+    thumbhash: MediaItemThumbhash
+    preview?: api.media.MediaPreview
+    /// Client-playable picture animation; load original, falling back to large on decode failure.
+    animated?: true
+    /// Pixels per point, from the file's density: 2 for a 144 DPI Retina screenshot. Absent means
+    /// 1. An image's natural size is its pixel size divided by this.
+    scale?: Float @max(4)
+    /// The file it was read, presented, or generated as; absent on older daemons.
+    source?: MediaItemSource
+    /// Set when the agent sent the picture as a sticker.
+    sticker?: api.agents.StickerMark
+  }
+
+  /// A video, a PDF document, or any other file; clients render an unknown kind as a file.
+  type MediaFileItem {
+    /// Global media ID; absent on older daemons.
+    id?: api.media.MediaId
+    /// Static kinds stay closed for image narrowing; newer strings render as files at runtime.
+    kind: api.agents.AttachmentKind
+    /// The file's base name, for display and downloads only.
+    name: MediaItemName
+    /// Probed from content, falling back to the supplied type or file extension.
+    mimeType: MediaItemMimeType
+    size: MediaItemSize
+    /// Displayed width after video rotation, when the host can probe it.
+    width?: MediaItemDimension
+    /// Displayed height after video rotation, when the host can probe it.
+    height?: MediaItemDimension
+    durationMs?: Int @min(0)
+    /// The video poster's ThumbHash, when the host can decode its first frame.
+    thumbhash?: MediaItemThumbhash
+    preview?: api.media.MediaPreview
+    scale?: Float @max(4)
+    /// The file it was presented as; absent on older daemons.
+    source?: MediaItemSource
+    /// Sent only on picture items; tolerate and ignore it on other kinds.
+    animated?: true
+  }
+
+  /// One item a call showed inline; its bytes are served by its index.
+  type MediaItem = MediaImageItem | MediaFileItem
+
+  /// The tags a media layout element may have.
+  enum MediaLayoutTag { div, section, figure, figcaption, p, span, strong, em, code }
+
+  /// One node of an agent-authored media layout: an element with children, a presented item placed
+  /// by its index in `items`, plain text, or a line break. Never HTML. An item without a `width`
+  /// shows at its natural size, shrunk to fit and never enlarged.
+  type MediaLayoutNode =
+    | {
+      type: "element"
+      tag: MediaLayoutTag
+      style?: MediaLayoutStyle
+      children: [MediaLayoutNode] @maxLength(500)
+    }
+    | {
+      type: "item"
+      /// Zero-based index into the presentation's `items`.
+      index: Int @min(0) @max(9)
+      alt?: String @maxLength(1000)
+      style?: MediaLayoutStyle
+    }
+    | { type: "text", text: String @minLength(1) @maxLength(8000) }
+    | { type: "break" }
+
+  /// How a media presentation arranges its items: a fixed number of columns, or a layout tree an
+  /// agent wrote. Absent means the client's automatic layout, and so does a layout a client does
+  /// not
+  /// recognize.
+  type MediaLayout =
+    | { type: "columns", columns: 1 | 2 }
+    | { type: "tree", root: [MediaLayoutNode] @minLength(1) @maxLength(500) }
+
+  /// Images, videos, documents, and files a completed call showed the person inline: a generated
+  /// image, an image the agent read, or files presented with `present_files`. Each item's bytes are
+  /// `GET /v0/agents/:agentId/tool-calls/:toolCallId/media/:index`.
+  type MediaPresentation {
+    type: "media"
+    /// One to ten items, in the order presented; the position is the item's media index.
+    items: [MediaItem] @minLength(1) @maxLength(10)
+    /// How to arrange the items; absent on older daemons and for the automatic layout.
+    layout?: MediaLayout
+  }
+
+  /// Which version an artifact presentation shows: `"latest"` follows the artifact as it changes
+  /// and is
+  /// where an HTML artifact is shown inline; `"version"` is exactly the presented one. Absent, or a
+  /// value this client does not know, means `"version"`.
+  enum ArtifactPresentationShows { latest, version }
+
+  /// An artifact a completed call created, changed, or took up for editing, shown in the chat.
+  type ArtifactPresentation {
+    type: "artifact"
+    artifactId: api.common.Cuid2
+    /// The artifact's latest version when the call completed.
+    version: Int @min(1)
+    artifactType: api.artifacts.ArtifactType
+    /// The artifact's title at that version.
+    title: api.artifacts.ArtifactTitle
+    /// Which version the chat shows; absent on older daemons, meaning `"version"`.
+    shows?: ArtifactPresentationShows
+  }
+
+  /// A web page a completed call asked the chat to show inline, at a URL as the agent's own machine
+  /// reaches it. `display` is an artifact display preference, or `null` for the client's choice.
+  /// Legacy history and older daemons only: the daemon no longer has `show_page`, and live pages
+  /// are
+  /// HTML artifacts with a URL, presented as `artifact` with `shows: "latest"`.
+  type PagePresentation {
+    type: "page"
+    url: String @minLength(1) @maxLength(4096)
+    title: String @minLength(1) @maxLength(256)
+    display: api.artifacts.ArtifactDisplay?
+  }
+
+  /// One question a `request_user_input` call asked, as the person was shown it.
+  type UserInputPresentationQuestion {
+    id: String @minLength(1) @maxLength(128)
+    header: String @minLength(1) @maxLength(64)
+    question: String @minLength(1) @maxLength(4000)
+    multiSelect: Bool
+    /// Possibly empty, and then the question was answered in free text.
+    options: [{
+      label: String @minLength(1) @maxLength(256)
+      description: String @maxLength(2000)
+    }] @maxLength(32)
+  }
+
+  /// The questions a completed `request_user_input` call asked and the answers the person gave, so
+  /// a conversation keeps both where the call was made.
+  type UserInputPresentation {
+    type: "user_input"
+    /// The shared Markdown background the question gave for all its prompts, 1–100,000 characters.
+    /// Absent when it gave none, and from daemons that predate it.
+    context?: String @minLength(1) @maxLength(100000)
+    questions: [UserInputPresentationQuestion] @minLength(1) @maxLength(4)
+    /// Each question ID mapped to the person's values, in the shape a question's `answers` take:
+    /// a value matching an option label is a selection, and any other is free text.
+    answers: Map<String, [String]>
+  }
+
+  /// Known presentations and passive payloads retained on historical tool calls.
+  type ToolPresentation =
+    | ExplorationPresentation
+    | ExecCommandPresentation
+    | BackgroundTerminalInteractionPresentation
+    | FileDiffPresentation
+    | SearchPresentation
+    | AgentSpawnPresentation
+    | MediaPresentation
+    | GenUiPresentation
+    | ArtifactPresentation
+    | PagePresentation
+    | UserInputPresentation
+    | LegacyToolPresentation
+
+  /// Stable provenance carried with a message without exposing internal module metadata.
+  type MessageMetadata {
+    /// The provider that produced this message, when it came from inference.
+    providerId?: String
+    /// The model that produced this message, when it came from inference.
+    modelId?: String
+    /// The agent that sent this system-generated message, when one identified itself.
+    senderAgentId?: api.common.Cuid2
+    /// The message said in far fewer words by the agent that sent it, at most 4 lines and 250
+    /// characters, for a client to show with the sender, line by line. Present only when the sender
+    /// gave one.
+    senderAgentTextShort?: String @minLength(1) @maxLength(250) @pattern("^[^\\u0000\\r\\n]+(\\n[^\\u0000\\r\\n]+){0,3}$")
+    senderAgentExplanation?: String @minLength(1) @maxLength(120)
+    /// The local Happy user ID of the person who wrote a user message: the authenticated team
+    /// member
+    /// who submitted it, or the exported-bot guest who wrote it. On a Happy Cloud server, an
+    /// external
+    /// user's ID instead, with `external`.
+    userId?: api.users.UserId | api.users.ExternalUserId
+    /// `true` when `userId` is an external user's: a person of another system, such as Telegram,
+    /// whose message a plugin delivered into the task acting for them. Absent otherwise.
+    external?: true
+  }
+
+  /// A story a person's message replies to, kept with the message after the story ends. The author
+  /// is `userId` when the story is that person's repost, and otherwise the story's agent.
+  type StoryQuote {
+    kind: "story"
+    storyId: api.common.Cuid2
+    /// The story's agent, which is also the agent of this conversation.
+    agentId: api.common.Cuid2
+    /// The person who reposted it, when the story is a repost; otherwise `null`.
+    userId: api.users.UserId?
+    caption: String? @minLength(1) @maxLength(200)
+    /// When the story ends, in epoch milliseconds; afterwards it cannot be opened.
+    expiresAt: Int
+    /// Always null on current daemons; older daemons may serve a still via `storyQuoteFrameUrl`.
+    frame: { mimeType: String, thumbhash?: String }?
+  }
+
+  /// What a user message quotes. Clients ignore kinds they do not recognize.
+  type MessageQuote = StoryQuote
+
+  /// One JSON value inside opaque client-owned message metadata.
+  type ClientMetadataValue = (String | Int | Bool | [ClientMetadataValue] | Map<String, ClientMetadataValue>)?
+
+  /// Freeform JSON supplied by a client and durably attached to one user message.
+  type ClientMetadata = Map<String, ClientMetadataValue>
+
+  /// One execution configuration transition, anchored or kept in its chronological append position.
+  type ConfigurationBlock {
+    type: "configuration"
+    /// Null establishes the initial baseline and is not displayed as a change.
+    before: api.common.MessageMode?
+    after: api.common.MessageMode
+    /// Null when there is no suitable message anchor, such as a mid-run account switch.
+    beforeMessageId: api.common.Cuid2?
+  }
+
+  /// Source kinds with understood semantics; unknown wire kinds are still readable.
+  enum KnownCredentialSourceKind { native_login, configuration, environment }
+
+  /// A safe description of the actual source, never credential values or file paths.
+  type CredentialSource {
+    /// Extensible wire value. Unknown kinds never imply a known source-specific remedy.
+    kind: String @minLength(1) @maxLength(64)
+    location: String @minLength(1) @maxLength(256)
+    /// Human-readable host label; null when unavailable or not authorized.
+    host: String? @minLength(1) @maxLength(256)
+  }
+
+  /// Closed allowlist of actions this client knows how to offer; every one requires a click.
+  type KnownErrorRecoveryAction = "ask_chief"
+
+  /// Extensible wire value. Ignore unrecognized actions instead of executing or guessing them.
+  type ErrorRecoveryAction = String @minLength(1) @maxLength(64)
+
+  /// A daemon-curated manual command to display and copy, never execute automatically.
+  type ErrorRecoveryCommand {
+    label: String @minLength(1) @maxLength(128)
+    command: String @minLength(1) @maxLength(2048)
+  }
+
+  /// Bounded, source-specific manual guidance alongside the existing full error text.
+  type ErrorRecovery {
+    steps: [String] @maxLength(8)
+    actions: [ErrorRecoveryAction] @maxLength(8)
+    commands?: [ErrorRecoveryCommand] @maxLength(8)
+  }
+
+  /// Optional diagnostic data on an ordinary error service message.
+  type MessageError {
+    /// Stable and extensible; never classify failures by matching display text.
+    code: String @minLength(1) @maxLength(128)
+    /// The actual failed attempt, not a later route or current composer selection.
+    mode: api.common.MessageMode?
+    credentialSource: CredentialSource?
+    recovery: ErrorRecovery
+  }
+
+  /// Failure kinds with understood remedies; unknown wire kinds are still readable.
+  enum KnownMessageFailureKind {
+    signin_missing,
+    usage_limit,
+    no_account_available,
+    rate_limited,
+    provider_unavailable,
+    network,
+    context_too_long,
+    provider_disabled,
+    internal,
+  }
+
+  /// The provider entry a failure is about. Display text is daemon-supplied, never inferred.
+  type MessageFailureProvider {
+    id: String @minLength(1) @maxLength(256)
+    /// Canonical family such as `claude`, `codex`, `grok`, or `bedrock`; extensible.
+    type: String @minLength(1) @maxLength(128)
+    /// The vendor as people say it in a sentence: "Claude", "Codex", "Grok", "Bedrock".
+    vendorName: String @minLength(1) @maxLength(128)
+    /// The configured provider entry's display label, such as "claude_work".
+    label: String @minLength(1) @maxLength(256)
+  }
+
+  /// Ranking groups with understood labels; unknown wire values are still readable.
+  enum KnownFallbackGroup { same_model, same_family, other_provider }
+
+  /// One account and model to switch to, as daemons before protocol 32 ranked them. From protocol
+  /// 32
+  /// failures carry none; clients take switch targets from the live model catalog and usage.
+  type MessageFailureFallback {
+    providerId: String @minLength(1) @maxLength(256)
+    /// The provider entry's display label, such as "claude_work".
+    providerLabel: String @minLength(1) @maxLength(256)
+    /// Clients name the model from the model catalog.
+    modelId: String @minLength(1) @maxLength(256)
+    /// Percentage of one usage window already used; null without a fresh reading.
+    usedPercent: Float? @min(0) @max(100)
+    /// Lowercase name of the window `usedPercent` comes from, such as "weekly" or "5h".
+    usageWindow: String? @minLength(1) @maxLength(64)
+    /// Ranking group; menus label groups only when more than one is present.
+    group: String @minLength(1) @maxLength(64)
+  }
+
+  /// The failed turn was sent again on the same route.
+  type RetriedResolution {
+    at: api.common.Timestamp
+    action: "retried"
+  }
+
+  /// The chat moved to another route and the turn continued there.
+  type SwitchedResolution {
+    at: api.common.Timestamp
+    action: "switched"
+    providerId: String @minLength(1) @maxLength(256)
+    modelId: String @minLength(1) @maxLength(256)
+  }
+
+  type MessageFailureResolution = RetriedResolution | SwitchedResolution | { at: api.common.Timestamp, action: String }
+
+  /// When the spent limit resets, Unix milliseconds; clients format it in the viewer's local time.
+  type ResetsAt = api.common.Timestamp?
+
+  type SigninMissingFailure {
+    /// One user-safe sentence without a clock time, for agents and unknown kinds.
+    message: String @minLength(1) @maxLength(512)
+    /// Always empty from protocol 32, whose clients take switch targets from the live model catalog
+    /// and usage. Older daemons send ranked alternatives and accept only those on `switch`.
+    fallbackProviders: [MessageFailureFallback] @maxLength(16)
+    /// Absent until the person retries or switches.
+    resolution?: MessageFailureResolution
+    kind: "signin_missing"
+    provider: MessageFailureProvider
+    /// The native assistant to sign in to, such as "Claude Code"; null for other sources.
+    product: String? @minLength(1) @maxLength(128)
+    /// The vendor's own sign-in command for a default native login; null for other sources.
+    command: String? @minLength(1) @maxLength(256)
+  }
+
+  type UsageLimitFailure {
+    /// One user-safe sentence without a clock time, for agents and unknown kinds.
+    message: String @minLength(1) @maxLength(512)
+    /// Always empty from protocol 32, whose clients take switch targets from the live model catalog
+    /// and usage. Older daemons send ranked alternatives and accept only those on `switch`.
+    fallbackProviders: [MessageFailureFallback] @maxLength(16)
+    /// Absent until the person retries or switches.
+    resolution?: MessageFailureResolution
+    kind: "usage_limit"
+    provider: MessageFailureProvider
+    resetsAt: ResetsAt
+    /// True when the team's prepaid Happy credits ran out, which adding credit in Billing lifts.
+    creditsSpent?: true
+  }
+
+  /// Why a pool set one of its accounts aside; unknown wire values are still readable.
+  enum KnownPoolMemberFailureReason {
+    signin_missing,
+    usage_limit,
+    rate_limited,
+    provider_unavailable,
+    network,
+  }
+
+  /// One account a pool tried and set aside since the person's last message or retry.
+  type PoolMemberFailure {
+    provider: MessageFailureProvider
+    /// The kind of this account's own failure; extensible.
+    reason: String @minLength(1) @maxLength(64)
+    /// As on `signin_missing`; always null unless `reason` is `signin_missing`.
+    command: String? @minLength(1) @maxLength(256)
+    /// As on `usage_limit`; always null unless `reason` is `usage_limit`.
+    resetsAt: ResetsAt
+  }
+
+  type NoAccountAvailableFailure {
+    /// One user-safe sentence without a clock time, for agents and unknown kinds.
+    message: String @minLength(1) @maxLength(512)
+    /// Always empty from protocol 32, whose clients take switch targets from the live model catalog
+    /// and usage. Older daemons send ranked alternatives and accept only those on `switch`.
+    fallbackProviders: [MessageFailureFallback] @maxLength(16)
+    /// Absent until the person retries or switches.
+    resolution?: MessageFailureResolution
+    kind: "no_account_available"
+    /// Display name of the routing pool every account of which is spent.
+    poolName: String @minLength(1) @maxLength(256)
+    resetsAt: ResetsAt
+    /// The accounts the pool set aside, in configured order, turned-off accounts left out. Older
+    /// daemons and failures stored before it omit it.
+    members?: [PoolMemberFailure] @maxLength(64)
+  }
+
+  type RateLimitedFailure {
+    /// One user-safe sentence without a clock time, for agents and unknown kinds.
+    message: String @minLength(1) @maxLength(512)
+    /// Always empty from protocol 32, whose clients take switch targets from the live model catalog
+    /// and usage. Older daemons send ranked alternatives and accept only those on `switch`.
+    fallbackProviders: [MessageFailureFallback] @maxLength(16)
+    /// Absent until the person retries or switches.
+    resolution?: MessageFailureResolution
+    kind: "rate_limited"
+    provider: MessageFailureProvider
+  }
+
+  type ProviderUnavailableFailure {
+    /// One user-safe sentence without a clock time, for agents and unknown kinds.
+    message: String @minLength(1) @maxLength(512)
+    /// Always empty from protocol 32, whose clients take switch targets from the live model catalog
+    /// and usage. Older daemons send ranked alternatives and accept only those on `switch`.
+    fallbackProviders: [MessageFailureFallback] @maxLength(16)
+    /// Absent until the person retries or switches.
+    resolution?: MessageFailureResolution
+    kind: "provider_unavailable"
+    provider: MessageFailureProvider
+  }
+
+  type NetworkFailure {
+    /// One user-safe sentence without a clock time, for agents and unknown kinds.
+    message: String @minLength(1) @maxLength(512)
+    /// Always empty from protocol 32, whose clients take switch targets from the live model catalog
+    /// and usage. Older daemons send ranked alternatives and accept only those on `switch`.
+    fallbackProviders: [MessageFailureFallback] @maxLength(16)
+    /// Absent until the person retries or switches.
+    resolution?: MessageFailureResolution
+    kind: "network"
+    provider: MessageFailureProvider
+  }
+
+  type ProviderDisabledFailure {
+    /// One user-safe sentence without a clock time, for agents and unknown kinds.
+    message: String @minLength(1) @maxLength(512)
+    /// Always empty from protocol 32, whose clients take switch targets from the live model catalog
+    /// and usage. Older daemons send ranked alternatives and accept only those on `switch`.
+    fallbackProviders: [MessageFailureFallback] @maxLength(16)
+    /// Absent until the person retries or switches.
+    resolution?: MessageFailureResolution
+    kind: "provider_disabled"
+    provider: MessageFailureProvider
+  }
+
+  type ContextTooLongFailure {
+    /// One user-safe sentence without a clock time, for agents and unknown kinds.
+    message: String @minLength(1) @maxLength(512)
+    /// Always empty from protocol 32, whose clients take switch targets from the live model catalog
+    /// and usage. Older daemons send ranked alternatives and accept only those on `switch`.
+    fallbackProviders: [MessageFailureFallback] @maxLength(16)
+    /// Absent until the person retries or switches.
+    resolution?: MessageFailureResolution
+    kind: "context_too_long"
+    /// The model whose window the conversation no longer fits; clients name it from the catalog.
+    modelId: String @minLength(1) @maxLength(256)
+  }
+
+  type InternalFailure {
+    /// One user-safe sentence without a clock time, for agents and unknown kinds.
+    message: String @minLength(1) @maxLength(512)
+    /// Always empty from protocol 32, whose clients take switch targets from the live model catalog
+    /// and usage. Older daemons send ranked alternatives and accept only those on `switch`.
+    fallbackProviders: [MessageFailureFallback] @maxLength(16)
+    /// Absent until the person retries or switches.
+    resolution?: MessageFailureResolution
+    kind: "internal"
+    /// One sanitized sentence describing what failed.
+    detail: String @minLength(1) @maxLength(512)
+  }
+
+  /// A kind this client does not know: render `message` with Retry and Ask Chief of Staff.
+  type OtherFailure {
+    /// One user-safe sentence without a clock time, for agents and unknown kinds.
+    message: String @minLength(1) @maxLength(512)
+    /// Always empty from protocol 32, whose clients take switch targets from the live model catalog
+    /// and usage. Older daemons send ranked alternatives and accept only those on `switch`.
+    fallbackProviders: [MessageFailureFallback] @maxLength(16)
+    /// Absent until the person retries or switches.
+    resolution?: MessageFailureResolution
+    kind: String @minLength(1) @maxLength(64)
+  }
+
+  /// Narrow on `kind` with isKnownMessageFailure; anything else is an unknown kind.
+  type MessageFailure = KnownMessageFailure | OtherFailure
+
+  type KnownMessageFailure =
+    | SigninMissingFailure
+    | UsageLimitFailure
+    | NoAccountAvailableFailure
+    | RateLimitedFailure
+    | ProviderUnavailableFailure
+    | NetworkFailure
+    | ProviderDisabledFailure
+    | ContextTooLongFailure
+    | InternalFailure
+
+  /// Service notices that are not failures; unknown kinds render the message text.
+  enum KnownServiceNoticeKind { context_reset, member_left, member_joined }
+
+  /// A typed service notice, protocol 30 or newer.
+  type ServiceNotice {
+    kind: String @minLength(1) @maxLength(64)
+    /// The member who left or joined, on `member_left` and `member_joined` task notices.
+    userId?: api.users.UserId
+  }
+
+  /// An explicit request in a user message for Agent Base to execute one tool before inference.
+  type ToolCallRequestBlock {
+    arguments?: Map<String, ClientMetadataValue>
+    name: String @minLength(1) @maxLength(256)
+    type: "tool_call_request"
+  }
+
+  /// What is in a message, in order. A server asked for image references (`x-happy-image-refs`)
+  /// sends an image as its `blob` digest, whose bytes are fetched separately.
+  type MessageBlock =
+    | SendMessageBlock
+    | {
+      type: "image"
+      mimeType: "image/png" | "image/jpeg" | "image/webp" | "image/gif"
+      blob: String
+    }
+
+  /// Plain text.
+  type TextBlock {
+    type: "text"
+    text: String
+  }
+
+  /// A sticker being sent, the message's only block. The server resolves it to a `file` block with
+  /// `sticker`; send it only to one whose health reports `capabilities.stickers`.
+  type StickerBlock {
+    type: "sticker"
+    stickerId: String
+  }
+
+  /// An image travelling inline with the message.
+  type ImageBlock {
+    type: "image"
+    mimeType: String
+    /// Base64 image bytes, travelling inline.
+    data: String
+  }
+
+  /// The model's thinking summary, when the provider surfaces one.
+  type ReasoningBlock {
+    type: "reasoning"
+    text: String
+  }
+
+  /// Risk assigned by the automatic permission reviewer.
+  enum ToolPermissionRisk { low, medium, high, critical }
+
+  /// How strongly the conversation authorized an automatically reviewed action.
+  enum ToolPermissionUserAuthorization { unknown, low, medium, high }
+
+  /// The bounded result of reviewing one tool call.
+  type ToolPermissionReview =
+    | {
+      outcome: "allowed"
+      reason: String
+      risk: ToolPermissionRisk
+      userAuthorization: ToolPermissionUserAuthorization
+    }
+    | {
+      outcome: "denied"
+      reason: String
+      risk: ToolPermissionRisk
+      userAuthorization: ToolPermissionUserAuthorization
+    }
+    | { outcome: "unproven", kind: "timed_out" | "unavailable", reason: String }
+
+  /// A tool call that did not cross the automatic-review boundary.
+  type UnreviewedToolCallBlock {
+    type: "tool_call"
+    /// Happy Agent Base's stable CUID2 identity for this invocation.
+    id: String
+    name: String
+    status: "running" | "completed" | "failed"
+    /// Raw tool arguments; absent under `omitToolData`.
+    arguments?: Map<String, Json>
+    /// Raw tool result; absent under `omitToolData` and until the call finishes.
+    result?: Map<String, Json>
+    /// A typed rendering of what the call did, when the daemon produced one.
+    presentation?: ToolPresentation
+  }
+
+  /// A reviewed tool call, including whether its eventual execution used temporary Full access.
+  type ReviewedToolCallBlock {
+    type: "tool_call"
+    /// Happy Agent Base's stable CUID2 identity for this invocation.
+    id: String
+    name: String
+    status: "running" | "completed" | "failed"
+    /// Raw tool arguments; absent under `omitToolData`.
+    arguments?: Map<String, Json>
+    /// Raw tool result; absent under `omitToolData` and until the call finishes.
+    result?: Map<String, Json>
+    /// A typed rendering of what the call did, when the daemon produced one.
+    presentation?: ToolPresentation
+    elevated: Bool
+    review: ToolPermissionReview
+  }
+
+  /// One tool invocation. Review metadata is present as one complete, discriminated pair.
+  type ToolCallBlock = UnreviewedToolCallBlock | ReviewedToolCallBlock
+
+  /// What requested a context compaction.
+  enum CompactionTrigger { manual, automatic }
+
+  /// A compaction that has started but has not settled.
+  type RunningCompactionBlock {
+    type: "compaction"
+    trigger: CompactionTrigger
+    /// Exact provider-measured input context before compaction, when available.
+    tokensBefore: Int? @min(0)
+    startedAt: api.common.Timestamp
+    status: "running"
+    tokensAfter: null
+    failureReason: null
+    completedAt: null
+  }
+
+  /// A successfully replaced context, optionally measured by a later inference.
+  type CompletedCompactionBlock {
+    type: "compaction"
+    trigger: CompactionTrigger
+    /// Exact provider-measured input context before compaction, when available.
+    tokensBefore: Int? @min(0)
+    startedAt: api.common.Timestamp
+    status: "completed"
+    tokensAfter: Int? @min(0)
+    failureReason: null
+    completedAt: api.common.Timestamp
+  }
+
+  /// A provider failure, cancellation, or interrupted compaction.
+  type FailedCompactionBlock {
+    type: "compaction"
+    trigger: CompactionTrigger
+    /// Exact provider-measured input context before compaction, when available.
+    tokensBefore: Int? @min(0)
+    startedAt: api.common.Timestamp
+    status: "failed"
+    tokensAfter: null
+    failureReason: String @minLength(1) @maxLength(8192)
+    completedAt: api.common.Timestamp
+  }
+
+  /// One typed context-compaction lifecycle inside a durable service message.
+  type CompactionBlock = RunningCompactionBlock | CompletedCompactionBlock | FailedCompactionBlock
+
+  /// Whether a message waits behind the current run or interrupts it.
+  enum MessageDelivery { queue, steer }
+
+  /// A message, whoever produced it.
+  type Message = UserMessage | AgentMessage | SystemMessage | ServiceMessage
+
+  /// Sent by a person.
+  type UserMessage {
+    id: api.common.Cuid2
+    role: "user"
+    createdAt: api.common.Timestamp
+    content: [MessageBlock]
+    metadata: MessageMetadata
+    /// Opaque client-owned JSON, when the sender supplied it.
+    clientMetadata?: ClientMetadata
+    /// What this message replies to, shown above its content; `content` is only what was written.
+    quote?: MessageQuote
+    /// Passive provenance retained on historical messages.
+    quickReply?: Json
+    /// Opaque request profile; a change resets the model's private conversation context.
+    profile?: String?
+    /// `"pending"` until inference takes the message up.
+    status: "pending" | "accepted"
+    delivery: MessageDelivery
+    mode: api.common.MessageMode
+    /// `null` while pending; assigned at acceptance and the handle for abort.
+    runId: api.common.Cuid2?
+  }
+
+  /// Produced by the model: its text, reasoning, and tool calls.
+  type AgentMessage {
+    id: api.common.Cuid2
+    role: "agent"
+    createdAt: api.common.Timestamp
+    content: [MessageBlock]
+    metadata: MessageMetadata
+  }
+
+  /// Content the daemon injected into the model's context, when worth showing.
+  type SystemMessage {
+    id: api.common.Cuid2
+    role: "system"
+    createdAt: api.common.Timestamp
+    content: [MessageBlock]
+    metadata: MessageMetadata
+  }
+
+  /// Operational records the model never saw: compaction, aborts, housekeeping.
+  type ServiceMessage {
+    id: api.common.Cuid2
+    role: "service"
+    createdAt: api.common.Timestamp
+    content: [MessageBlock]
+    metadata: MessageMetadata
+    /// Supplementary diagnostics; the original full user-safe text remains in content.
+    error?: MessageError
+    /// Typed failure the client renders from, protocol 30 or newer.
+    failure?: MessageFailure
+    /// Typed non-failure notice, such as a context reset; protocol 30 or newer.
+    notice?: ServiceNotice
+  }
+
+  /// The exact durable message shape used for one compaction attempt.
+  type CompactionMessage {
+    id: api.common.Cuid2
+    role: "service"
+    createdAt: api.common.Timestamp
+    metadata: MessageMetadata
+    /// Supplementary diagnostics; the original full user-safe text remains in content.
+    error?: MessageError
+    /// Typed failure the client renders from, protocol 30 or newer.
+    failure?: MessageFailure
+    /// Typed non-failure notice, such as a context reset; protocol 30 or newer.
+    notice?: ServiceNotice
+    content: [CompactionBlock]
+  }
+
+  /// The run's outcome.
+  enum RunStatus { running, completed, aborted, failed }
+
+  /// Why a run ended; status is the outcome, reason is the cause.
+  enum RunReason { completed, steering, abort, error }
+
+  /// What a run is when it is not a turn of the agent. `standalone` is a run stored already
+  /// finished,
+  /// outside any turn: it emits `run.finished` and never
+  /// `run.started`, it never changes whether the agent is working, and it ends no turn.
+  type RunKind = "standalone"
+
+  /// The work an agent did in response to a message, or a run that holds messages outside a turn.
+  type Run {
+    id: api.common.Cuid2
+    status: RunStatus
+    reason: RunReason?
+    startedAt: api.common.Timestamp
+    endedAt: api.common.Timestamp?
+    usage: api.usage.UsageBreakdown
+    costUsd: Float?
+    /// Absent for a turn of the agent; protocol 35 or newer. A client treats a value it does not
+    /// know as absent.
+    kind?: RunKind
+  }
+
+  /// One whole history group, with its messages oldest first.
+  type HistoryRun {
+    id: api.common.Cuid2
+    status: RunStatus
+    reason: RunReason?
+    startedAt: api.common.Timestamp
+    endedAt: api.common.Timestamp?
+    usage: api.usage.UsageBreakdown
+    costUsd: Float?
+    /// Absent for a turn of the agent; protocol 35 or newer. A client treats a value it does not
+    /// know as absent.
+    kind?: RunKind
+    /// Oldest first.
+    messages: [Message]
+  }
+
+  /// `POST /v0/agents/:agentId/send`
+  type SendMessageResponse {
+    message: UserMessage
+    /// The event cursor at send; streaming from it replays everything this causes.
+    cursor: api.common.EventCursor
+  }
+
+  /// `GET /v0/agents/:agentId/messages`
+  type MessageHistoryResponse {
+    /// The event cursor captured before the history read.
+    cursor: api.common.EventCursor
+    hasMore: Bool
+    /// With `around`: whether older runs than these are left.
+    hasMoreBefore?: Bool
+    /// With `around`: whether newer messages than these are left.
+    hasMoreAfter?: Bool
+    /// With `around`: the message is still pending, and these are the newest runs.
+    anchorPending?: Bool
+    /// Oldest first, whole runs only.
+    runs: [HistoryRun]
+    /// Every artifact these runs' calls present, as `GET /v0/artifacts/:artifactId` reads it,
+    /// so a transcript sizes their cards with its first frame; one that no longer exists is
+    /// left out. Absent on older daemons.
+    artifacts?: [api.artifacts.Artifact]
+    /// The previews the server holds of the links people's messages here carry, each as
+    /// `GET /v0/link-previews` answers for it, by its `url`. Absent on older daemons.
+    linkPreviews?: [api.messaging.LinkPreview]
+  }
+
+  type RecoverMessageRequest {
+    providerId?: String?
+    modelId?: String?
+    mutationId?: String
+  }
+
+  /// Layout styling the server parsed from an agent's CSS: camelCase keys of the allowed subset,
+  /// each a normalized value. Clients ignore keys they do not know and drop any value they
+  /// cannot check.
+  type MediaLayoutStyle = Map<String, String>
+
+  /// What a sent message may carry, in order: images travel inline.
+  type SendMessageBlock =
+    | TextBlock
+    | ImageBlock
+    | api.agents.FileBlock
+    | StickerBlock
+    | ToolCallRequestBlock
+    | ReasoningBlock
+    | ToolCallBlock
+    | ConfigurationBlock
+    | CompactionBlock
+    | LegacyMessageBlock
+
+  /// A retired message block, kept as opaque historical data. It may carry any other field.
+  type LegacyMessageBlock {
+    type: "ui" | "action" | "quick_replies"
+  }
+
+  /// A retired presentation kept on historical tool calls. It may carry any other field.
+  type LegacyToolPresentation {
+    type: "ui" | "quick_replies"
+  }
+}

@@ -36,11 +36,33 @@ Base {
   // A comma-separated list that may end with a comma.
   Items<elem> = ListOf<elem, ","> ","?
 
-  // String, Todo?, [Todo], Page<Todo>, Map<String, Int>, api.todos.Todo
-  Type = Type "?"  -- optional
-       | "[" Type "]"  -- list
-       | qualified TypeArgs?  -- named
+  // String, Todo?, [Todo], Page<Todo>, api.todos.Todo, "a" | "b",
+  // { id: String, note?: String }. `null` alone is a value that is always null;
+  // a value that may be null is `T?`.
+  Type = TypeUnion | TypeTerm
+  TypeUnion = "|"? TypeTerm ("|" TypeTerm)+
+  TypeTerm = TypeTerm "?"  -- nullable
+           | "[" Type "]"  -- list
+           | "(" Type ")"  -- group
+           | Fields  -- object
+           | (string | number | boolean | nullLiteral)  -- literal
+           | qualified TypeArgs?  -- named
   TypeArgs = "<" Items<Type> ">"
+
+  // Declarations of types, for grammars that let a block declare its own.
+  TypeDecl = kw<"type"> ident TypeParams? "=" Type Attribute*  -- alias
+           | kw<"type"> ident TypeParams? Fields  -- object
+  TypeParams = "<" Items<TypeParam> ">"
+  TypeParam = ident
+  Fields = "{" Opt<Field>* "}"
+  // `name?: T` may be absent; `name: T?` may be null.
+  Field = (ident | string) "?"? ":" Type Attribute* ("=" Value)?
+  EnumDecl = kw<"enum"> ident "{" Items<Member> "}"
+  // `high`, or `high = "HIGH"` when the JSON value differs.
+  Member = ident ("=" string)?
+
+  // Things in braces are separated by newlines, spaces or commas.
+  Opt<item> = item ","?
 
   // @max(200), @format("ulid"), @deprecated
   Attribute = attributeName AttributeArgs?

@@ -1,0 +1,82 @@
+// What a member lets an artifact or a Space do with the server's memory.
+
+use "delight/api"
+
+import "common.delight"
+
+api apps {
+  title: "App permissions"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// What the member let the app do with memory.
+  endpoint getSpaceMemoryAccess: GET "/v0/spaces/{spaceId}/memory-access" {
+    path spaceId: String
+    returns { grant: MemoryGrant? }
+  }
+
+  /// The member lets the app read memory as them, or read and write it, whatever its version. The
+  /// app itself cannot reach this route.
+  endpoint grantSpaceMemoryAccess: PUT "/v0/spaces/{spaceId}/memory-access" {
+    path spaceId: String
+    body { access: "read" | "write" }
+    returns { grant: MemoryGrant }
+  }
+
+  /// Takes back what the member let the app do.
+  endpoint revokeSpaceMemoryAccess: DELETE "/v0/spaces/{spaceId}/memory-access" {
+    path spaceId: String
+    returns 204
+  }
+
+  /// What the member let the app do with memory.
+  endpoint getPreviewMemoryAccess: GET "/v0/spaces/{spaceId}/preview/memory-access" {
+    path spaceId: String
+    returns { grant: MemoryGrant? }
+  }
+
+  /// The same for the Space's draft.
+  endpoint grantPreviewMemoryAccess: PUT "/v0/spaces/{spaceId}/preview/memory-access" {
+    path spaceId: String
+    body { access: "read" | "write" }
+    returns { grant: MemoryGrant }
+  }
+
+  /// Takes back what the member let the app do.
+  endpoint revokePreviewMemoryAccess: DELETE "/v0/spaces/{spaceId}/preview/memory-access" {
+    path spaceId: String
+    returns 204
+  }
+
+  /// What the member let the app do with memory.
+  endpoint getArtifactMemoryAccess: GET "/v0/artifacts/{artifactId}/memory-access" {
+    path artifactId: String
+    returns { grant: MemoryGrant? }
+  }
+
+  /// The same for an HTML artifact.
+  endpoint grantArtifactMemoryAccess: PUT "/v0/artifacts/{artifactId}/memory-access" {
+    path artifactId: String
+    body { access: "read" | "write" }
+    returns { grant: MemoryGrant }
+  }
+
+  /// Takes back what the member let the app do.
+  endpoint revokeArtifactMemoryAccess: DELETE "/v0/artifacts/{artifactId}/memory-access" {
+    path artifactId: String
+    returns 204
+  }
+
+  /// A member's grant to an app: what it may do.
+  type MemoryGrant {
+    access: "read" | "write"
+    grantedAt: api.common.Timestamp
+  }
+}

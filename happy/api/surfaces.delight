@@ -1,0 +1,1188 @@
+// Shared places of a team, such as chats and vaults, and the system monitor.
+
+use "delight/api"
+
+import "agents.delight"
+import "common.delight"
+import "users.delight"
+import "vaults.delight"
+
+api surfaces {
+  title: "Surfaces"
+  auth: bearer
+  serves: [local]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// Shared catalog, with members nested in each Surface.
+  endpoint listSurfaces: GET "/v0/surfaces" {
+    returns SurfaceListResponse
+    serves: [local, cloud]
+  }
+
+  endpoint createSurface: POST "/v0/surfaces" {
+    body CreateSurfaceRequest
+    returns 201 SurfaceResponse
+    serves: [local, cloud]
+  }
+
+  endpoint getSurfaceImage: GET "/v0/surfaces/{surfaceId}/image" {
+    path surfaceId: String
+    header "If-None-Match"?: String
+    returns Bytes
+    returns 304
+    serves: [local, cloud]
+  }
+
+  /// Renames a Surface or replaces its image; `image: null` removes it. Requires
+  /// `capabilities.surfaceEditing`. No `If-Match`: the latest edit wins.
+  endpoint updateSurface: PATCH "/v0/surfaces/{surfaceId}" {
+    path surfaceId: String
+    body UpdateSurfaceRequest
+    returns SurfaceResponse
+    serves: [local, cloud]
+  }
+
+  /// Joining appends to the caller's sidebar. It never changes Surface data.
+  endpoint joinSurface: POST "/v0/surfaces/{surfaceId}/join" {
+    path surfaceId: String
+    body { mutationId?: String }
+    returns SurfaceResponse
+    serves: [local, cloud]
+  }
+
+  endpoint leaveSurface: POST "/v0/surfaces/{surfaceId}/leave" {
+    path surfaceId: String
+    body { mutationId?: String }
+    returns SurfaceResponse
+    serves: [local, cloud]
+  }
+
+  /// Moves only the caller's member record; `afterId: null` means first.
+  endpoint reorderSurface: POST "/v0/surfaces/{surfaceId}/reorder" {
+    path surfaceId: String
+    body ReorderSurfaceRequest
+    returns SurfaceResponse
+    serves: [local, cloud]
+  }
+
+  /// Idempotently opens the Surface's shared chat without joining the caller or sending a message.
+  endpoint ensureSurfaceChat: POST "/v0/surfaces/{surfaceId}/chat" {
+    path surfaceId: String
+    body { mutationId?: String }
+    returns SurfaceChatResponse
+    serves: [local, cloud]
+  }
+
+  /// Loads every active todo by default, with a snapshot cursor for following changes.
+  endpoint listTodos: GET "/v0/surfaces/todo/{surfaceId}" {
+    path surfaceId: String
+    query scope?: TodoListScope
+    returns TodoListResponse
+  }
+
+  /// Adds at the top; a supplied ID safely resolves an uncertain creation outcome.
+  endpoint createTodo: POST "/v0/surfaces/todo/{surfaceId}" {
+    path surfaceId: String
+    body CreateTodoRequest
+    returns TodoResponse
+  }
+
+  /// Deleted tombstones remain readable by ID.
+  endpoint getTodo: GET "/v0/surfaces/todo/{surfaceId}/{todoId}" {
+    path surfaceId: String
+    path todoId: String
+    returns TodoResponse
+  }
+
+  endpoint updateTodo: PATCH "/v0/surfaces/todo/{surfaceId}/{todoId}" {
+    path surfaceId: String
+    path todoId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body UpdateTodoRequest
+    returns TodoResponse
+  }
+
+  /// Only active todos can move; completed and deleted targets reject reordering.
+  endpoint reorderTodo: POST "/v0/surfaces/todo/{surfaceId}/{todoId}/reorder" {
+    path surfaceId: String
+    path todoId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body ReorderTodoRequest
+    returns TodoResponse
+  }
+
+  /// Deletion retains the text and every immutable revision.
+  endpoint deleteTodo: DELETE "/v0/surfaces/todo/{surfaceId}/{todoId}" {
+    path surfaceId: String
+    path todoId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body { mutationId?: String }
+    returns TodoResponse
+  }
+
+  /// Permanent revisions, oldest first; the cursor belongs to this todo's version history.
+  endpoint listTodoVersions: GET "/v0/surfaces/todo/{surfaceId}/{todoId}/versions" {
+    path surfaceId: String
+    path todoId: String
+    query afterVersion?: String
+    query limit?: Int
+    returns TodoVersionListResponse
+  }
+
+  endpoint getTodoVersion: GET "/v0/surfaces/todo/{surfaceId}/{todoId}/versions/{version}" {
+    path surfaceId: String
+    path todoId: String
+    path version: String
+    returns TodoVersionResponse
+  }
+
+  /// Current daemon-host telemetry, shared by every System Monitor Surface.
+  endpoint getSystemMonitor: GET "/v0/surfaces/system-monitor/{surfaceId}" {
+    path surfaceId: String
+    returns SystemMonitorSnapshot
+  }
+
+  /// Current telemetry of the machine running the daemon, read without a System Monitor Surface.
+  /// Daemons with `capabilities.hostSystemMonitor`.
+  endpoint getHostSystemMonitor: GET "/v0/system-monitor" {
+    returns SystemMonitorSnapshot
+  }
+
+  /// Occurrences overlapping `[from, to)`, expanded by the daemon in `timeZone`.
+  endpoint listCalendarEvents: GET "/v0/surfaces/calendar/{surfaceId}" {
+    path surfaceId: String
+    query from: Int
+    query to: Int
+    query timeZone: String
+    returns CalendarRangeResponse
+  }
+
+  /// A supplied ID safely resolves an uncertain creation outcome.
+  endpoint createCalendarEvent: POST "/v0/surfaces/calendar/{surfaceId}" {
+    path surfaceId: String
+    body CreateCalendarEventRequest
+    returns CalendarEventResponse
+  }
+
+  /// Deleted tombstones remain readable by ID.
+  endpoint getCalendarEvent: GET "/v0/surfaces/calendar/{surfaceId}/{eventId}" {
+    path surfaceId: String
+    path eventId: String
+    returns CalendarEventResponse
+  }
+
+  /// Changes the whole series; applying a revision's fields restores that state.
+  endpoint updateCalendarEvent: PATCH "/v0/surfaces/calendar/{surfaceId}/{eventId}" {
+    path surfaceId: String
+    path eventId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body UpdateCalendarEventRequest
+    returns CalendarEventResponse
+  }
+
+  /// Deletion tombstones the whole series and keeps every immutable revision.
+  endpoint deleteCalendarEvent: DELETE "/v0/surfaces/calendar/{surfaceId}/{eventId}" {
+    path surfaceId: String
+    path eventId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body { mutationId?: String }
+    returns CalendarEventResponse
+  }
+
+  /// Permanent revisions, oldest first; the cursor belongs to this event's version history.
+  endpoint listCalendarEventVersions: GET "/v0/surfaces/calendar/{surfaceId}/{eventId}/versions" {
+    path surfaceId: String
+    path eventId: String
+    query afterVersion?: String
+    query limit?: Int
+    returns CalendarEventVersionListResponse
+  }
+
+  endpoint getCalendarEventVersion: GET "/v0/surfaces/calendar/{surfaceId}/{eventId}/versions/{version}" {
+    path surfaceId: String
+    path eventId: String
+    path version: String
+    returns CalendarEventVersionResponse
+  }
+
+  /// One page of a chat Surface's messages, oldest first. Without `afterSeq` it is the newest
+  /// page below `beforeSeq`; with `afterSeq` it reads forward. These are people's messages,
+  /// never the Surface's shared agent chat.
+  endpoint listSurfaceMessages: GET "/v0/surfaces/chat/{surfaceId}/messages" {
+    path surfaceId: String
+    query beforeSeq?: Int
+    query afterSeq?: Int
+    query limit?: Int
+    returns SurfaceMessagePageResponse
+  }
+
+  /// A client-generated ID safely resolves an uncertain post; a retry never posts twice.
+  endpoint sendSurfaceMessage: POST "/v0/surfaces/chat/{surfaceId}/messages" {
+    path surfaceId: String
+    body SendSurfaceMessageRequest
+    returns SurfaceMessageResponse
+  }
+
+  /// Deleted tombstones remain readable by ID.
+  endpoint getSurfaceMessage: GET "/v0/surfaces/chat/{surfaceId}/messages/{messageId}" {
+    path surfaceId: String
+    path messageId: String
+    returns SurfaceMessageResponse
+  }
+
+  /// Only the message's author may edit it.
+  endpoint editSurfaceMessage: PATCH "/v0/surfaces/chat/{surfaceId}/messages/{messageId}" {
+    path surfaceId: String
+    path messageId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body EditSurfaceMessageRequest
+    returns SurfaceMessageResponse
+  }
+
+  /// Only the author may delete; the tombstone keeps every immutable revision.
+  endpoint deleteSurfaceMessage: DELETE "/v0/surfaces/chat/{surfaceId}/messages/{messageId}" {
+    path surfaceId: String
+    path messageId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body { mutationId?: String }
+    returns SurfaceMessageResponse
+  }
+
+  /// Permanent revisions, oldest first; the cursor belongs to this message's version history.
+  endpoint listSurfaceMessageVersions: GET "/v0/surfaces/chat/{surfaceId}/messages/{messageId}/versions" {
+    path surfaceId: String
+    path messageId: String
+    query afterVersion?: String
+    query limit?: Int
+    returns SurfaceMessageVersionListResponse
+  }
+
+  endpoint getSurfaceMessageVersion: GET "/v0/surfaces/chat/{surfaceId}/messages/{messageId}/versions/{version}" {
+    path surfaceId: String
+    path messageId: String
+    path version: String
+    returns SurfaceMessageVersionResponse
+  }
+
+  /// The read-only Markdown projection and the shared cursor captured before it was read;
+  /// `seq` reads the document as of that change.
+  endpoint getSurfaceDocument: GET "/v0/surfaces/document/{surfaceId}" {
+    path surfaceId: String
+    query seq?: Int
+    returns SurfaceDocumentSnapshotResponse
+  }
+
+  /// The collaborative document as one Yjs update: only what `stateVector` lacks, the whole
+  /// document, or the whole document as of `seq`.
+  endpoint getSurfaceDocumentState: GET "/v0/surfaces/document/{surfaceId}/state" {
+    path surfaceId: String
+    query stateVector?: String
+    query seq?: Int
+    returns SurfaceDocumentStateResponse
+  }
+
+  /// Stores one change before answering; repeating its mutation ID returns the original seq.
+  endpoint sendSurfaceDocumentUpdate: POST "/v0/surfaces/document/{surfaceId}/updates" {
+    path surfaceId: String
+    body SendSurfaceDocumentUpdateRequest
+    returns SurfaceDocumentSeqResponse
+  }
+
+  /// The permanent change log, oldest first, without change bytes.
+  endpoint listSurfaceDocumentUpdates: GET "/v0/surfaces/document/{surfaceId}/updates" {
+    path surfaceId: String
+    query afterSeq?: Int
+    query limit?: Int
+    returns SurfaceDocumentChangeListResponse
+  }
+
+  /// Sends this document's live frames to the event stream named by its hello `streamId`.
+  endpoint subscribeSurfaceDocument: POST "/v0/surfaces/document/{surfaceId}/subscribe" {
+    path surfaceId: String
+    body SurfaceDocumentSubscriptionRequest
+    returns SurfaceDocumentSeqResponse
+  }
+
+  /// Stops this document's live frames on that stream and ends its presence there.
+  endpoint unsubscribeSurfaceDocument: POST "/v0/surfaces/document/{surfaceId}/unsubscribe" {
+    path surfaceId: String
+    body SurfaceDocumentSubscriptionRequest
+    returns {}
+  }
+
+  /// Relays an awareness update to the document's other subscribed streams; never stored.
+  endpoint sendSurfaceDocumentPresence: POST "/v0/surfaces/document/{surfaceId}/presence" {
+    path surfaceId: String
+    body SendSurfaceDocumentPresenceRequest
+    returns {}
+  }
+
+  /// Markdown revisions frozen before a document became collaborative, oldest first.
+  endpoint listSurfaceDocumentVersions: GET "/v0/surfaces/document/{surfaceId}/versions" {
+    path surfaceId: String
+    query afterVersion?: String
+    query limit?: Int
+    returns SurfaceDocumentVersionListResponse
+  }
+
+  endpoint getSurfaceDocumentVersion: GET "/v0/surfaces/document/{surfaceId}/versions/{version}" {
+    path surfaceId: String
+    path version: String
+    returns SurfaceDocumentVersionResponse
+  }
+
+  /// Each list uses the daemon generator's exact 24-character CUID2 format.
+  type SurfaceId = String @minLength(24) @maxLength(24) @pattern("^[a-z][a-z0-9]{23}$")
+
+  /// The same decimal fractional keys used by other installation catalogs.
+  type SurfaceOrderKey = String @pattern("^[0-9]*[1-9]$")
+
+  /// Nested in its Surface; the key orders that Surface only in this person's sidebar.
+  type SurfaceMember {
+    joinedAt: api.common.Timestamp
+    orderKey: SurfaceOrderKey
+    /// Existing standalone identity convention; the member itself is never null.
+    userId: api.users.UserId?
+  }
+
+  type SurfaceName = String @minLength(1) @maxLength(256) @pattern("^(?=.*\\S)[^\\x00-\\x1f\\x7f]+$")
+
+  /// A caller-relative projection; unavailable targets disclose no target identity or metadata.
+  type SurfaceTarget =
+    | {
+      state: "available"
+      name: SurfaceName
+      hasImage: Bool
+      version: api.common.ResourceVersion
+      type: "artifact"
+      artifactId: api.common.Cuid2
+    }
+    | {
+      state: "available"
+      name: SurfaceName
+      hasImage: Bool
+      version: api.common.ResourceVersion
+      type: "bot"
+      botId: api.common.Cuid2
+    }
+    | {
+      state: "available"
+      name: SurfaceName
+      version: api.common.ResourceVersion
+      type: "task"
+      taskId: api.common.Cuid2
+      hasImage: false
+    }
+    | { type: "artifact" | "bot" | "task", state: "unavailable" }
+
+  /// A document Surface's place among the installation's important documents: the admin's
+  /// description, and the display name agents see when the admin gave one.
+  type SurfacePromptDocument {
+    description: String @minLength(1) @maxLength(1024) @pattern("\\S")
+    name?: SurfaceName
+  }
+
+  type Surface {
+    /// One persistent contextual chat, or null before first open; older daemons omit it.
+    chatAgentId?: api.common.Cuid2?
+    /// Immutable creator; null means unattributed or standalone. Older daemons omit it.
+    creatorUserId?: api.users.UserId?
+    id: SurfaceId
+    image: { thumbhash: String }?
+    type: String @minLength(1)
+    members: [SurfaceMember]
+    name: SurfaceName
+    /// Document Surfaces only: null when not an important document. Resolved on read, so events
+    /// omit it; older daemons omit it too.
+    promptDocument?: SurfacePromptDocument?
+    target?: SurfaceTarget
+    updatedAt: api.common.Timestamp
+    version: api.common.ResourceVersion
+  }
+
+  type SurfaceListResponse {
+    cursor: api.common.EventCursor
+    surfaces: [Surface]
+  }
+
+  type SurfaceResponse {
+    surface: Surface
+  }
+
+  type SurfaceImageInput {
+    data: String @minLength(1) @maxLength(11184812)
+  }
+
+  /// Markdown is preserved verbatim, including an empty document; length is in UTF-16 units.
+  type SurfaceDocumentText = String @maxLength(262144) @pattern("^[^\\u0000]*$")
+
+  type CreateTodoSurfaceRequest {
+    id?: SurfaceId
+    name: SurfaceName
+    mutationId?: api.common.MutationId
+    image?: SurfaceImageInput
+    type: "todo"
+  }
+
+  type CreateDocumentSurfaceRequest {
+    id?: SurfaceId
+    name: SurfaceName
+    mutationId?: api.common.MutationId
+    image?: SurfaceImageInput
+    text?: SurfaceDocumentText
+    type: "document"
+  }
+
+  type CreateCalendarSurfaceRequest {
+    id?: SurfaceId
+    name: SurfaceName
+    mutationId?: api.common.MutationId
+    image?: SurfaceImageInput
+    type: "calendar"
+  }
+
+  /// A conversation among people; unrelated to the Surface's shared agent chat.
+  type CreateChatSurfaceRequest {
+    id?: SurfaceId
+    name: SurfaceName
+    mutationId?: api.common.MutationId
+    image?: SurfaceImageInput
+    type: "chat"
+  }
+
+  /// A shared file tree; `retention` defaults to `DEFAULT_VAULT_RETENTION`.
+  type CreateVaultSurfaceRequest {
+    id?: SurfaceId
+    name: SurfaceName
+    mutationId?: api.common.MutationId
+    image?: SurfaceImageInput
+    retention?: api.vaults.VaultRetention
+    type: "vault"
+  }
+
+  type CreateArtifactSurfaceRequest {
+    id?: SurfaceId
+    name: SurfaceName
+    mutationId?: api.common.MutationId
+    image?: SurfaceImageInput
+    type: "artifact"
+    artifactId: api.common.Cuid2
+  }
+
+  type CreateSystemMonitorSurfaceRequest {
+    id?: SurfaceId
+    name: SurfaceName
+    mutationId?: api.common.MutationId
+    image?: SurfaceImageInput
+    type: "system_monitor"
+  }
+
+  type CreateBotSurfaceRequest {
+    id?: SurfaceId
+    name: SurfaceName
+    mutationId?: api.common.MutationId
+    image?: SurfaceImageInput
+    type: "bot"
+    botId: api.common.Cuid2
+  }
+
+  type CreateTaskSurfaceRequest {
+    id?: SurfaceId
+    name: SurfaceName
+    mutationId?: api.common.MutationId
+    image?: SurfaceImageInput
+    type: "task"
+    taskId: api.common.Cuid2
+  }
+
+  type CreateSurfaceRequest =
+    | CreateTodoSurfaceRequest
+    | CreateDocumentSurfaceRequest
+    | CreateCalendarSurfaceRequest
+    | CreateSystemMonitorSurfaceRequest
+    | CreateChatSurfaceRequest
+    | CreateVaultSurfaceRequest
+    | CreateArtifactSurfaceRequest
+    | CreateBotSurfaceRequest
+    | CreateTaskSurfaceRequest
+
+  /// A successful ensure always has a ready agent and a non-null association.
+  type SurfaceChatResponse {
+    agent: api.agents.Agent
+    surface: {
+      /// Immutable creator; null means unattributed or standalone. Older daemons omit it.
+      creatorUserId?: api.users.UserId?
+      id: SurfaceId
+      image: { thumbhash: String }?
+      type: String @minLength(1)
+      members: [SurfaceMember]
+      name: SurfaceName
+      /// Document Surfaces only: null when not an important document. Resolved on read, so events
+      /// omit it; older daemons omit it too.
+      promptDocument?: SurfacePromptDocument?
+      target?: SurfaceTarget
+      updatedAt: api.common.Timestamp
+      version: api.common.ResourceVersion
+      chatAgentId: api.common.Cuid2
+    }
+  }
+
+  type ReorderSurfaceRequest {
+    afterId: SurfaceId?
+    mutationId?: api.common.MutationId
+  }
+
+  /// At least one of name and image; `image: null` removes the picture. The latest edit wins.
+  type UpdateSurfaceRequest =
+    | {
+      image?: SurfaceImageInput?
+      mutationId?: api.common.MutationId
+      name: SurfaceName
+    }
+    | {
+      image: SurfaceImageInput?
+      mutationId?: api.common.MutationId
+      name?: SurfaceName
+    }
+
+  /// Active text starting with exact `# ` is a section heading; stored text is never trimmed.
+  type TodoText = String @minLength(1) @maxLength(10000) @pattern("^(?=[\\s\\S]*\\S)[^\\x00-\\x08\\x0b-\\x1f\\x7f]+$")
+
+  /// Active items alone have an order key. Deletions retain their completion timestamp.
+  type Todo =
+    | {
+      /// The collaborative artifact holding it, equal to `surfaceId`; older daemons omit it.
+      artifactId?: api.common.Cuid2
+      /// Immutable author, distinct from revision actors. Older daemons omit it.
+      authorUserId?: api.users.UserId?
+      createdAt: api.common.Timestamp
+      id: api.common.Cuid2
+      surfaceId: SurfaceId
+      text: TodoText
+      updatedAt: api.common.Timestamp
+      version: api.common.ResourceVersion
+      completedAt: null
+      deletedAt: null
+      orderKey: SurfaceOrderKey
+      status: "active"
+    }
+    | {
+      /// The collaborative artifact holding it, equal to `surfaceId`; older daemons omit it.
+      artifactId?: api.common.Cuid2
+      /// Immutable author, distinct from revision actors. Older daemons omit it.
+      authorUserId?: api.users.UserId?
+      createdAt: api.common.Timestamp
+      id: api.common.Cuid2
+      surfaceId: SurfaceId
+      text: TodoText
+      updatedAt: api.common.Timestamp
+      version: api.common.ResourceVersion
+      completedAt: api.common.Timestamp
+      deletedAt: null
+      orderKey: null
+      status: "completed"
+    }
+    | {
+      /// The collaborative artifact holding it, equal to `surfaceId`; older daemons omit it.
+      artifactId?: api.common.Cuid2
+      /// Immutable author, distinct from revision actors. Older daemons omit it.
+      authorUserId?: api.users.UserId?
+      createdAt: api.common.Timestamp
+      id: api.common.Cuid2
+      surfaceId: SurfaceId
+      text: TodoText
+      updatedAt: api.common.Timestamp
+      version: api.common.ResourceVersion
+      completedAt: api.common.Timestamp?
+      deletedAt: api.common.Timestamp
+      orderKey: null
+      status: "deleted"
+    }
+
+  enum TodoStatus { active, completed, deleted }
+
+  enum TodoListScope { active, completed, deleted, all }
+
+  type TodoListResponse {
+    cursor: api.common.EventCursor
+    todos: [Todo]
+  }
+
+  type TodoResponse {
+    todo: Todo
+  }
+
+  /// Audit identity comes from trusted API or tool execution context, never the body.
+  type SurfaceRevisionActor {
+    agentId: api.common.Cuid2?
+    userId: api.users.UserId?
+  }
+
+  enum SurfaceRevisionSource { api, tool }
+
+  type TodoRevision {
+    actor: SurfaceRevisionActor
+    source: SurfaceRevisionSource
+    todo: Todo
+  }
+
+  type TodoVersionListResponse {
+    nextAfterVersion: api.common.ResourceVersion?
+    versions: [TodoRevision]
+  }
+
+  type TodoVersionResponse {
+    revision: TodoRevision
+  }
+
+  type CreateTodoRequest {
+    id?: api.common.Cuid2
+    mutationId?: api.common.MutationId
+    text: TodoText
+  }
+
+  /// At least one editable field must be present; a mutation echo alone is not an edit.
+  type UpdateTodoRequest =
+    | { status?: TodoStatus, mutationId?: api.common.MutationId, text: TodoText }
+    | { status: TodoStatus, mutationId?: api.common.MutationId, text?: TodoText }
+
+  type ReorderTodoRequest {
+    afterId: api.common.Cuid2?
+    mutationId?: api.common.MutationId
+  }
+
+  /// A position in a document's permanent change log; 0 before its first change.
+  type SurfaceDocumentSeq = Int @min(0)
+
+  /// A document's read-only Markdown projection. Its content version is independent of its catalog
+  /// Surface version; `seq` is absent on daemons without collaborative documents and on revisions
+  /// frozen before a document became collaborative.
+  type SurfaceDocument {
+    /// The collaborative artifact holding it, equal to `surfaceId`; older daemons omit it.
+    artifactId?: api.common.Cuid2
+    authorUserId: api.users.UserId?
+    createdAt: api.common.Timestamp
+    lastEditorUserId: api.users.UserId?
+    seq?: SurfaceDocumentSeq
+    surfaceId: SurfaceId
+    text: SurfaceDocumentText
+    updatedAt: api.common.Timestamp
+    version: api.common.ResourceVersion
+  }
+
+  type SurfaceDocumentSnapshotResponse {
+    cursor: api.common.EventCursor
+    document: SurfaceDocument
+  }
+
+  type SurfaceDocumentRevision {
+    actor: SurfaceRevisionActor
+    document: SurfaceDocument
+    /// Immutable request correlation; null when not supplied, absent on older daemons.
+    mutationId?: api.common.MutationId?
+    source: SurfaceRevisionSource
+  }
+
+  /// History pages carry only immutable metadata; fetch one revision to read its text.
+  type SurfaceDocumentVersionSummary {
+    actor: SurfaceRevisionActor
+    /// Identifies a committed save after a lost response; never a deduplication key.
+    mutationId?: api.common.MutationId?
+    source: SurfaceRevisionSource
+    updatedAt: api.common.Timestamp
+    version: api.common.ResourceVersion
+  }
+
+  type SurfaceDocumentVersionListResponse {
+    nextAfterVersion: api.common.ResourceVersion?
+    versions: [SurfaceDocumentVersionSummary]
+  }
+
+  type SurfaceDocumentVersionResponse {
+    revision: SurfaceDocumentRevision
+  }
+
+  /// Standard base64 for Yjs updates, state vectors, and awareness updates.
+  type SurfaceDocumentBytes = String @pattern("^[A-Za-z0-9+/]*={0,2}$")
+
+  /// One change: a Yjs update of at most 1 MiB decoded.
+  type SurfaceDocumentUpdateBytes = String @pattern("^[A-Za-z0-9+/]*={0,2}$") @maxLength(1398104)
+
+  /// Where a change came from. Conversion is the one-time import of an older Markdown document.
+  enum SurfaceDocumentChangeSource { api, tool, conversion }
+
+  /// One permanent log entry, without the change bytes.
+  type SurfaceDocumentChange {
+    actor: SurfaceRevisionActor
+    createdAt: api.common.Timestamp
+    mutationId: api.common.MutationId?
+    seq: Int @min(1)
+    size: Int @min(0)
+    source: SurfaceDocumentChangeSource
+  }
+
+  type SurfaceDocumentChangeListResponse {
+    nextAfterSeq: SurfaceDocumentSeq?
+    updates: [SurfaceDocumentChange]
+  }
+
+  /// `GET /state`: the document, or only what a supplied state vector lacks, as one Yjs update.
+  type SurfaceDocumentStateResponse {
+    seq: SurfaceDocumentSeq
+    stateVector: SurfaceDocumentBytes
+    update: SurfaceDocumentBytes
+  }
+
+  /// A mutation ID names one change; repeating it returns that change's original `seq`.
+  type SendSurfaceDocumentUpdateRequest {
+    mutationId: api.common.MutationId
+    update: SurfaceDocumentUpdateBytes
+  }
+
+  type SurfaceDocumentSeqResponse {
+    seq: SurfaceDocumentSeq
+  }
+
+  /// Subscribes or unsubscribes one event stream, named by its hello `streamId`.
+  type SurfaceDocumentSubscriptionRequest {
+    streamId: api.common.Cuid2
+  }
+
+  /// Relayed to the document's other subscribed streams; never stored.
+  type SendSurfaceDocumentPresenceRequest {
+    awarenessClientId: Int @min(0)
+    streamId: api.common.Cuid2
+    update: SurfaceDocumentUpdateBytes
+  }
+
+  /// The data of a live `document.update` frame on a subscribed event stream.
+  type SurfaceDocumentUpdateFrame {
+    actor: SurfaceRevisionActor
+    /// The collaborative artifact holding it, equal to `surfaceId`; older daemons omit it.
+    artifactId?: api.common.Cuid2
+    mutationId: api.common.MutationId?
+    seq: Int @min(1)
+    source: SurfaceDocumentChangeSource
+    surfaceId: SurfaceId
+    update: SurfaceDocumentUpdateBytes
+  }
+
+  /// The data of a live `document.presence` frame; inactive frames carry no awareness update.
+  type SurfaceDocumentPresenceFrame {
+    active: Bool
+    /// The collaborative artifact holding it, equal to `surfaceId`; older daemons omit it.
+    artifactId?: api.common.Cuid2
+    awarenessClientId?: Int @min(0)
+    clientKey: String @minLength(1) @maxLength(128)
+    revision: Int @min(0)
+    surfaceId: SurfaceId
+    update?: SurfaceDocumentUpdateBytes
+  }
+
+  /// One live frame from a subscribed event stream: never journaled, never replayed.
+  type SurfaceDocumentLiveFrame =
+    | { type: "document.update", data: SurfaceDocumentUpdateFrame }
+    | { type: "document.presence", data: SurfaceDocumentPresenceFrame }
+
+  /// An instant in epoch milliseconds, through the end of year 9999 UTC.
+  type CalendarInstant = Int @min(0) @max(253402300799999)
+
+  /// A `YYYY-MM-DD` Gregorian date from 1970 through 9999; the daemon rejects impossible days.
+  type CalendarDate = String @pattern("^(?:19[7-9][0-9]|[2-9][0-9]{3})-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$")
+
+  /// An IANA time zone name; the daemon accepts only names its time zone database recognizes.
+  type CalendarTimeZone = String @minLength(1) @maxLength(64) @pattern("^[A-Za-z][A-Za-z0-9_+-]*(?:/[A-Za-z0-9_+-]+)*$")
+
+  /// May be empty or blank; clients show their own placeholder. Stored without trimming.
+  type CalendarEventTitle = String @maxLength(1024) @pattern("^[^\\x00-\\x1f\\x7f]*$")
+
+  type CalendarEventNotes = String @minLength(1) @maxLength(10000) @pattern("^[^\\x00-\\x08\\x0b-\\x1f\\x7f]+$")
+
+  type CalendarEventLocation = String @minLength(1) @maxLength(1024) @pattern("^(?=[\\s\\S]*\\S)[^\\x00-\\x1f\\x7f]+$")
+
+  /// Timed events are instants with the zone that gives them wall-clock time; all-day ends exclude.
+  type CalendarTiming =
+    | {
+      end: CalendarInstant
+      kind: "timed"
+      start: CalendarInstant
+      timeZone: CalendarTimeZone
+    }
+    | { endDate: CalendarDate, kind: "allDay", startDate: CalendarDate }
+
+  type CalendarTimingInput =
+    | {
+      end: CalendarInstant
+      kind: "timed"
+      start: CalendarInstant
+      timeZone: CalendarTimeZone
+    }
+    | { endDate: CalendarDate, kind: "allDay", startDate: CalendarDate }
+
+  enum CalendarWeekday { monday, tuesday, wednesday, thursday, friday, saturday, sunday }
+
+  type CalendarInterval = Int @min(1) @max(1000)
+
+  type CalendarCount = Int @min(1) @max(10000)
+
+  type CalendarWeekdays = [CalendarWeekday] @minLength(1) @maxLength(7)
+
+  enum OtherFrequency { daily, monthly, yearly }
+
+  /// Responses carry every field, so a stored rule can be sent back verbatim. Weekly `weekdays:
+  /// null`
+  /// means the start's weekday. At most one of `until` and `count` is non-null.
+  type CalendarRecurrence =
+    | {
+      count: CalendarCount?
+      frequency: "weekly"
+      interval: CalendarInterval
+      until: CalendarDate?
+      weekdays: CalendarWeekdays?
+    }
+    | {
+      count: CalendarCount?
+      frequency: OtherFrequency
+      interval: CalendarInterval
+      until: CalendarDate?
+    }
+
+  /// Requests may omit the defaults: interval 1, weekdays, until, and count null.
+  type CalendarRecurrenceInput =
+    | {
+      count?: CalendarCount?
+      frequency: "weekly"
+      interval?: CalendarInterval
+      until?: CalendarDate?
+      weekdays?: CalendarWeekdays?
+    }
+    | {
+      count?: CalendarCount?
+      frequency: OtherFrequency
+      interval?: CalendarInterval
+      until?: CalendarDate?
+    }
+
+  enum CalendarEventStatus { active, deleted }
+
+  /// One series record. A deleted event is a tombstone that keeps every other field.
+  type CalendarEvent =
+    | {
+      /// The collaborative artifact holding it, equal to `surfaceId`; older daemons omit it.
+      artifactId?: api.common.Cuid2
+      /// Immutable author, distinct from revision actors.
+      authorUserId: api.users.UserId?
+      createdAt: api.common.Timestamp
+      id: api.common.Cuid2
+      location: CalendarEventLocation?
+      notes: CalendarEventNotes?
+      recurrence: CalendarRecurrence?
+      surfaceId: SurfaceId
+      timing: CalendarTiming
+      title: CalendarEventTitle
+      updatedAt: api.common.Timestamp
+      version: api.common.ResourceVersion
+      deletedAt: null
+      status: "active"
+    }
+    | {
+      /// The collaborative artifact holding it, equal to `surfaceId`; older daemons omit it.
+      artifactId?: api.common.Cuid2
+      /// Immutable author, distinct from revision actors.
+      authorUserId: api.users.UserId?
+      createdAt: api.common.Timestamp
+      id: api.common.Cuid2
+      location: CalendarEventLocation?
+      notes: CalendarEventNotes?
+      recurrence: CalendarRecurrence?
+      surfaceId: SurfaceId
+      timing: CalendarTiming
+      title: CalendarEventTitle
+      updatedAt: api.common.Timestamp
+      version: api.common.ResourceVersion
+      deletedAt: api.common.Timestamp
+      status: "deleted"
+    }
+
+  /// One expanded occurrence; its identity is `eventId` with `index` at the event version read.
+  type CalendarOccurrence {
+    eventId: api.common.Cuid2
+    index: Int @min(0)
+    timing: CalendarTiming
+  }
+
+  /// Occurrences overlapping `[from, to)`, with exactly the events they belong to.
+  type CalendarRangeResponse {
+    cursor: api.common.EventCursor
+    events: [CalendarEvent]
+    occurrences: [CalendarOccurrence]
+    truncated: Bool
+  }
+
+  type CalendarEventResponse {
+    event: CalendarEvent
+  }
+
+  type CalendarEventRevision {
+    actor: SurfaceRevisionActor
+    event: CalendarEvent
+    source: SurfaceRevisionSource
+  }
+
+  type CalendarEventVersionListResponse {
+    nextAfterVersion: api.common.ResourceVersion?
+    versions: [CalendarEventRevision]
+  }
+
+  type CalendarEventVersionResponse {
+    revision: CalendarEventRevision
+  }
+
+  type CreateCalendarEventRequest {
+    id?: api.common.Cuid2
+    location?: CalendarEventLocation?
+    mutationId?: api.common.MutationId
+    notes?: CalendarEventNotes?
+    recurrence?: CalendarRecurrenceInput?
+    timing: CalendarTimingInput
+    title?: CalendarEventTitle
+  }
+
+  /// Any non-empty subset of the editable fields; a mutation echo alone is not an edit. `timing`
+  /// and `recurrence` replace the whole value, so a revision's fields restore it exactly.
+  type UpdateCalendarEventRequest =
+    | {
+      location?: CalendarEventLocation?
+      mutationId?: api.common.MutationId
+      notes?: CalendarEventNotes?
+      recurrence?: CalendarRecurrenceInput?
+      status?: CalendarEventStatus
+      timing?: CalendarTimingInput
+      title: CalendarEventTitle
+    }
+    | {
+      location?: CalendarEventLocation?
+      mutationId?: api.common.MutationId
+      recurrence?: CalendarRecurrenceInput?
+      status?: CalendarEventStatus
+      timing?: CalendarTimingInput
+      title?: CalendarEventTitle
+      notes: CalendarEventNotes?
+    }
+    | {
+      mutationId?: api.common.MutationId
+      notes?: CalendarEventNotes?
+      recurrence?: CalendarRecurrenceInput?
+      status?: CalendarEventStatus
+      timing?: CalendarTimingInput
+      title?: CalendarEventTitle
+      location: CalendarEventLocation?
+    }
+    | {
+      location?: CalendarEventLocation?
+      mutationId?: api.common.MutationId
+      notes?: CalendarEventNotes?
+      recurrence?: CalendarRecurrenceInput?
+      status?: CalendarEventStatus
+      title?: CalendarEventTitle
+      timing: CalendarTimingInput
+    }
+    | {
+      location?: CalendarEventLocation?
+      mutationId?: api.common.MutationId
+      notes?: CalendarEventNotes?
+      status?: CalendarEventStatus
+      timing?: CalendarTimingInput
+      title?: CalendarEventTitle
+      recurrence: CalendarRecurrenceInput?
+    }
+    | {
+      location?: CalendarEventLocation?
+      mutationId?: api.common.MutationId
+      notes?: CalendarEventNotes?
+      recurrence?: CalendarRecurrenceInput?
+      timing?: CalendarTimingInput
+      title?: CalendarEventTitle
+      status: CalendarEventStatus
+    }
+
+  /// Markdown a person posted to a chat Surface, stored verbatim; length is in UTF-16 units. These
+  /// messages are people's conversation, never the Surface's shared agent chat.
+  type SurfaceMessageText = String @minLength(1) @maxLength(20000) @pattern("^(?=[\\s\\S]*\\S)[^\\x00-\\x08\\x0b-\\x1f\\x7f]+$")
+
+  /// A message's position in its Surface: contiguous from 1, in creation order, never reused.
+  type SurfaceMessageSeq = Int @min(1)
+
+  enum SurfaceMessageStatus { active, deleted }
+
+  /// A deleted message is a tombstone that keeps its last text; clients show a placeholder.
+  type SurfaceMessage =
+    | {
+      /// The poster, from the authenticated caller; null in standalone mode. Immutable.
+      authorUserId: api.users.UserId?
+      createdAt: api.common.Timestamp
+      /// Time of the latest text change, or null when never edited.
+      editedAt: api.common.Timestamp?
+      id: api.common.Cuid2
+      seq: SurfaceMessageSeq
+      surfaceId: SurfaceId
+      text: SurfaceMessageText
+      updatedAt: api.common.Timestamp
+      version: api.common.ResourceVersion
+      deletedAt: null
+      status: "active"
+    }
+    | {
+      /// The poster, from the authenticated caller; null in standalone mode. Immutable.
+      authorUserId: api.users.UserId?
+      createdAt: api.common.Timestamp
+      /// Time of the latest text change, or null when never edited.
+      editedAt: api.common.Timestamp?
+      id: api.common.Cuid2
+      seq: SurfaceMessageSeq
+      surfaceId: SurfaceId
+      text: SurfaceMessageText
+      updatedAt: api.common.Timestamp
+      version: api.common.ResourceVersion
+      deletedAt: api.common.Timestamp
+      status: "deleted"
+    }
+
+  /// Oldest first, tombstones included; each cursor is null when nothing lies beyond the page.
+  type SurfaceMessagePageResponse {
+    cursor: api.common.EventCursor
+    messages: [SurfaceMessage]
+    nextAfterSeq: SurfaceMessageSeq?
+    nextBeforeSeq: SurfaceMessageSeq?
+  }
+
+  type SurfaceMessageResponse {
+    message: SurfaceMessage
+  }
+
+  /// Agents never change messages, so every revision comes from a person through the API.
+  type SurfaceMessageRevision {
+    actor: SurfaceRevisionActor
+    message: SurfaceMessage
+    source: SurfaceRevisionSource
+  }
+
+  type SurfaceMessageVersionListResponse {
+    nextAfterVersion: api.common.ResourceVersion?
+    versions: [SurfaceMessageRevision]
+  }
+
+  type SurfaceMessageVersionResponse {
+    revision: SurfaceMessageRevision
+  }
+
+  /// A client-generated `id` is the creation retry key, so a lost response never posts twice.
+  type SendSurfaceMessageRequest {
+    id?: api.common.Cuid2
+    mutationId?: api.common.MutationId
+    text: SurfaceMessageText
+  }
+
+  type EditSurfaceMessageRequest {
+    mutationId?: api.common.MutationId
+    text: SurfaceMessageText
+  }
+
+  type SystemMonitorGpu {
+    name: String
+    vendor: "nvidia" | "amd" | "apple" | "intel" | "other"
+    usagePercent: Float? @min(0) @max(100)
+    memoryTotalBytes: Int? @min(0)
+    memoryUsedBytes: Int? @min(0)
+    temperatureCelsius: Float?
+    powerWatts: Float? @min(0)
+  }
+
+  type SystemMonitorDisk {
+    mountPoint: String
+    device: String
+    fileSystem: String?
+    totalBytes: Int @min(0)
+    usedBytes: Int @min(0)
+    availableBytes: Int @min(0)
+  }
+
+  type SystemMonitorHistoryPoint {
+    sampledAt: api.common.Timestamp
+    cpuPercent: Float? @min(0) @max(100)
+    memoryUsedBytes: Int @min(0)
+    gpuPercent: Float? @min(0) @max(100)
+    diskReadBytesPerSecond: Int? @min(0)
+    diskWriteBytesPerSecond: Int? @min(0)
+  }
+
+  /// Process identity and resource usage; command-line arguments and environments are never
+  /// exposed.
+  type SystemMonitorProcess {
+    pid: Int @min(0)
+    parentPid: Int? @min(0)
+    name: String
+    user: String?
+    state: ("running" | "sleeping" | "stopped" | "zombie" | "idle" | "other")?
+    /// Share of the entire machine, not a single core; null before a CPU baseline exists.
+    cpuPercent: Float? @min(0) @max(100)
+    memoryBytes: Int @min(0)
+    threads: Int? @min(0)
+    startedAt: api.common.Timestamp?
+  }
+
+  type SystemMonitorProcesses {
+    total: Int @min(0)
+    threads: Int? @min(0)
+    /// Union of the top 50 by CPU and top 50 by resident memory, sorted by CPU descending.
+    items: [SystemMonitorProcess] @maxLength(100)
+  }
+
+  /// Ephemeral host telemetry; returned directly, without an envelope or journal cursor.
+  type SystemMonitorSnapshot {
+    sampledAt: api.common.Timestamp
+    intervalMs: Int @min(1)
+    host: {
+      hostname: String
+      platform: String
+      arch: String
+      osName: String
+      uptimeSeconds: Int @min(0)
+    }
+    cpu: {
+      model: String
+      logicalCores: Int @min(0)
+      usagePercent: Float? @min(0) @max(100)
+      perCoreUsagePercent: [Float]?
+      loadAverage: [Float]?
+      speedMhz: Int? @min(0)
+      temperatureCelsius: Float?
+    }
+    memory: {
+      totalBytes: Int @min(0)
+      usedBytes: Int @min(0)
+      availableBytes: Int @min(0)
+      cachedBytes: Int? @min(0)
+      swapTotalBytes: Int? @min(0)
+      swapUsedBytes: Int? @min(0)
+    }
+    gpus: [SystemMonitorGpu]
+    disks: [SystemMonitorDisk]
+    diskIo: { readBytesPerSecond: Int @min(0), writeBytesPerSecond: Int @min(0) }?
+    processes: SystemMonitorProcesses?
+    history: [SystemMonitorHistoryPoint] @maxLength(300)
+  }
+}

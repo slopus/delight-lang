@@ -9,6 +9,8 @@ type Obj = Record<string, unknown>;
 export interface Condition {
   field?: string;
   exists?: boolean;
+  /** Whether the value is missing or null; unlike `exists`, `[]` is a value. */
+  missing?: boolean;
   equals?: unknown;
   in?: unknown[];
   matches?: string;
@@ -42,7 +44,20 @@ export interface RefCheck extends Common {
   ref: string;
   to: string | string[];
   builtins?: Record<string, number>;
-  arguments?: { ref: string; decl: string; compare?: 'names' | 'count'; message?: string; code?: string };
+  arguments?: {
+    ref: string;
+    decl: string;
+    /** Names that may be given but need not be (`compare: names`). */
+    optional?: string;
+    /** Fields of the declaration that are arguments themselves when set, such as `body`; one whose
+     * type is nullable may be left out. */
+    fields?: string[];
+    /** A field of the reference that, when true, lets it leave arguments out. */
+    partial?: string;
+    compare?: 'names' | 'count';
+    message?: string;
+    code?: string;
+  };
   target?: (Common & { when: Condition })[];
 }
 
@@ -105,7 +120,8 @@ export class BlockChecker {
   readonly exports: Symbol[] = [];
   private readonly nodes: { node: Obj; ancestors: Obj[] }[] = [];
   private readonly ancestorsOf = new WeakMap<Obj, Obj[]>();
-  private readonly scopes = new Map<object, Symbol[]>();
+  /** What each enclosing node, or the block, declares, by name. */
+  private readonly scopes = new Map<object, Map<string, Symbol[]>>();
   private readonly pending: Pending[] = [];
   private readonly checks: Check[];
   private readonly usages: Usages;
@@ -192,7 +208,9 @@ export class BlockChecker {
         const owner = within ? ancestors.find((a) => within.includes(String(a['kind']))) : BLOCK;
         if (!owner) continue;
         for (const { v, origin } of get(node, check.unique)) {
-          if (typeof v === 'string') candidates.push({ check, namespace, node, owner, v, origin });
+          if (typeof v === 'string' || typeof v === 'number') {
+            candidates.push({ check, namespace, node, owner, v: String(v), origin });
+          }
         }
       }
     });
@@ -211,9 +229,9 @@ export class BlockChecker {
       names.add(v);
       if (check.declare === undefined) continue;
       const symbol: Symbol = { name: v, kind: check.declare, node, owner: this };
-      const scope = this.scopes.get(owner) ?? [];
-      scope.push(symbol);
+      const scope = this.scopes.get(owner) ?? new Map<string, Symbol[]>();
       this.scopes.set(owner, scope);
+      scope.set(v, [...(scope.get(v) ?? []), symbol]);
       if (owner === BLOCK && check.export !== false) this.exports.push(symbol);
     }
   }
@@ -228,11 +246,10 @@ export class BlockChecker {
           continue;
         }
         const owners: object[] = [...ancestors, BLOCK];
-        let symbol: Symbol | null = null;
-        for (const owner of owners) {
-          symbol = this.scopes.get(owner)?.find((s) => s.name === v) ?? null;
-          if (symbol) break;
-        }
+        // The innermost declaration of an expected kind; otherwise the innermost of any kind.
+        const found = owners.flatMap((o) => this.scopes.get(o)?.get(v) ?? []);
+        const to = list(check.to);
+        const symbol = found.find((s) => to.includes(s.kind)) ?? found[0] ?? null;
         if (!symbol && check.builtins && Object.hasOwn(check.builtins, v)) {
           const expected = check.builtins[v]!;
           if (check.arguments) {
@@ -252,7 +269,7 @@ export class BlockChecker {
     const { check, name, node, span } = p;
     const to = list(check.to);
     if (!symbol) {
-      const where = name.includes('.') ? 'by any block in this file' : 'here';
+      const where = name.includes('.') ? 'by any block of this file or its imports' : 'here';
       this.report(check, span, 'unresolved', `\`${name}\` is not declared ${where}`, node, { value: name });
       return;
     }
@@ -275,10 +292,18 @@ export class BlockChecker {
       const a = check.arguments;
       const given = get(node, a.ref).map((x) => String(x.v));
       const expected = get(symbol.node, a.decl).map((x) => String(x.v));
+      const optional = a.optional === undefined ? [] : get(symbol.node, a.optional).map((x) => String(x.v));
+      for (const field of a.fields ?? []) {
+        const value = symbol.node[field];
+        if (value === null || value === undefined) continue;
+        const nullable = typeof value === 'object' && (value as Obj)['kind'] === 'nullable';
+        (nullable ? optional : expected).push(field);
+      }
       const same =
         a.compare === 'count'
           ? given.length === expected.length
-          : given.length === expected.length && [...given].sort().join('\0') === [...expected].sort().join('\0');
+          : (expected.every((n) => given.includes(n)) || (a.partial !== undefined && node[a.partial] === true)) &&
+            given.every((n) => expected.includes(n) || optional.includes(n));
       if (!same) {
         const show = (xs: string[]) => (a.compare === 'count' ? `${xs.length}` : `(${[...xs].sort().join(', ')})`);
         this.argumentsMismatch(check, node, spanOf(node), name, show(expected), show(given));
@@ -413,6 +438,7 @@ export function test(node: Obj, cond: Condition): boolean {
   if (cond.not) return !test(node, cond.not);
   const values = cond.field === undefined ? [{ v: node, origin: metaOf(node)! }] : get(node, cond.field);
   const present = values.filter((x) => x.v !== null && x.v !== undefined && !(Array.isArray(x.v) && x.v.length === 0));
+  if (cond.missing !== undefined && cond.missing !== values.every((x) => x.v === null || x.v === undefined)) return false;
   if (cond.exists !== undefined && cond.exists !== present.length > 0) return false;
   const valueTests = ['equals', 'in', 'matches', 'min', 'max', 'rule'].some((k) => Object.hasOwn(cond, k));
   if (valueTests && present.length === 0) return false;

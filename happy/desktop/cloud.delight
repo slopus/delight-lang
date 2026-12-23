@@ -1,0 +1,49 @@
+use "delight/store"
+
+import "../api/cloud.delight"
+import "../api/events.delight"
+import "shared.delight"
+
+/// The person's Happy Cloud account on a local daemon, and their servers there.
+///
+/// Replicates `happyAgentCloudStore`, `happyAgentTeamsStore`.
+store cloud {
+  scope: server
+  idempotencyKey: mutationId
+
+  eager account: api.cloud.Cloud from api.cloud.getCloud {
+    blocking: false
+    refetch: api.events.CloudUpdated
+  }
+  derived status: "loading" | "disconnected" | "authorizing" | "connected" | "unavailable" from account
+  state authorizationCompleting: Bool = false
+  state error: store.shared.Failure?
+
+  /// Answers with a page to open in the browser; the host hands the callback back.
+  mutation accountConnect(environment: api.cloud.CloudEnvironment, redirectUri: String) via api.cloud.startCloudAuthorization(body: { environment: environment, redirectUri: redirectUri }) {
+    changes: [account, error]
+  }
+  mutation accountConnectComplete(callbackUrl: String) via api.cloud.completeCloudAuthorization(body: { callbackUrl: callbackUrl }) {
+    changes: [account, authorizationCompleting, error]
+  }
+  mutation accountDisconnect via api.cloud.disconnectCloud(body: {}) {
+    changes: [account, error]
+  }
+
+  /// Servers of the account ("teams"), read again while the page is open: nothing announces them.
+  lazy teams: [api.cloud.CloudOrganization] from api.cloud.listCloudOrganizations {
+    key: id
+    refresh: 10s
+  }
+  state teamCreateOpen: Bool = false
+  state teamName: String = ""
+  state teamCreateError: store.shared.Failure?
+  action teamCreateToggle(open: Bool) changes [teamCreateOpen, teamName, teamCreateError]
+  action teamNameUpdate(value: String) changes teamName
+  mutation teamCreate(name: String) via api.cloud.createCloudOrganization(body: { name: name }) {
+    invalidates: teams
+    changes: [teamCreateOpen, teamCreateError]
+  }
+
+  screen CloudAccount { needs: teams }
+}

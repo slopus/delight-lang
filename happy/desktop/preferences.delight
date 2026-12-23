@@ -1,0 +1,130 @@
+use "delight/store"
+
+import "../api/common.delight"
+import "tasks.delight"
+
+/// Choices kept on this device, the same for every server.
+///
+/// Replicates `appearanceStore`, `localeStore`, `desktopNotificationsStore`, `experimentsStore`,
+/// `statusBarStore`, `titleShimmerStore`, `usageAnalyticsStore`, `welcomeStore`, `keepAwakeStore`,
+/// `mobilePairingMethodStore`, `happyAgentChangeTiersStore`, `happyAgentNavigationOrderStore`,
+/// `happyAgentSettingsStore`, `happyAgentSidebarCollapseStore`,
+/// `happyAgentSidebarVisibilityStore`, `happyAgentSplitFocusStore`, `happyAgentModelUsesStore`.
+store preferences {
+  scope: device
+
+  /// `dark`, `light`, `midnight`, `system`, or `custom:` and a theme's ID.
+  type ThemeMode = String
+  type LinkOpenPlacement = "panel" | "browser"
+  type KeepAwakeMode = "on" | "agent" | "off"
+
+  /// Files of a change shown together, matched by glob, such as tests or generated code.
+  type ChangeTier {
+    id: String
+    name: String
+    patterns: [String]
+    collapsed: Bool
+  }
+
+  type ModelUse {
+    providerId: String
+    modelId: String
+    effort?: api.common.Effort
+    /// Decays by half every three days.
+    score: Float
+    at: Timestamp
+  }
+
+  // Appearance.
+  state themeMode: ThemeMode = "system" { persist: true }
+  /// A theme under the pointer, shown until it leaves.
+  state themePreview: ThemeMode?
+  /// Keeps this device's theme when the person's theme changes elsewhere.
+  state themeDeviceOnly: Bool = false { persist: true }
+  /// Custom themes to pick from, the team's and the person's.
+  state themes: [{ mode: ThemeMode, label: String }] = []
+  /// Set when the team or an agent chose the theme, not the person.
+  state themeDecision: { level: String, defaultLabel: String }?
+  state scrollbarVisibility: "always" | "automatic" = "automatic" { persist: true }
+  state avatarsAnimated: Bool = true { persist: true }
+  state toolCallsGrouped: Bool = false { persist: true }
+  state titleShimmerEnabled: Bool = false { persist: true }
+  state statusBarThemeShown: Bool = true { persist: true }
+  state statusBarKeepAwakeShown: Bool = false { persist: true }
+
+  action themeSelect(mode: ThemeMode) changes [themeMode, themePreview]
+  action themePreviewUpdate(mode: ThemeMode?) changes themePreview
+  action appearanceToggle changes themeMode
+  action themeDeviceOnlyUpdate(deviceOnly: Bool) changes themeDeviceOnly
+  action scrollbarVisibilitySelect(visibility: String) changes scrollbarVisibility
+  action avatarsAnimatedUpdate(animated: Bool) changes avatarsAnimated
+  action toolCallsGroupedUpdate(grouped: Bool) changes toolCallsGrouped
+  action titleShimmerUpdate(enabled: Bool) changes titleShimmerEnabled
+  action statusBarUpdate(themeShown?: Bool, keepAwakeShown?: Bool) changes [statusBarThemeShown, statusBarKeepAwakeShown]
+
+  // Language.
+  /// `system` or a locale the app is translated to.
+  state language: String = "system" { persist: true }
+  state systemLocale: String = "en"
+  derived locale: String from [language, systemLocale]
+  action languageSelect(preference: String) changes language
+
+  // Notifications and privacy.
+  state dockBadgeShown: Bool = true { persist: true }
+  state subtaskUnreadShown: Bool = false { persist: true }
+  state usageAnalyticsEnabled: Bool = true { persist: true }
+  state usageAnalyticsSaveFailed: Bool = false
+  state welcomeAcknowledged: Bool = false { persist: true }
+  action dockBadgeShownUpdate(shown: Bool) changes dockBadgeShown
+  action subtaskUnreadShownUpdate(shown: Bool) changes subtaskUnreadShown
+  action usageAnalyticsUpdate(enabled: Bool) changes [usageAnalyticsEnabled, usageAnalyticsSaveFailed]
+  action welcomeAcknowledge changes welcomeAcknowledged
+
+  // Behaviour.
+  state experiments: { inbox: Bool, voice: Bool, genuiFormsPreview: Bool } = {
+    inbox: false,
+    voice: false,
+    genuiFormsPreview: false
+  } { persist: true }
+  /// `agent` keeps the computer awake only while one of the person's agents works.
+  state keepAwakeMode: KeepAwakeMode = "agent" { persist: true }
+  derived keepAwakeActive: Bool from [keepAwakeMode, store.tasks.agentWorking]
+  state linkOpenPlacement: LinkOpenPlacement = "panel" { persist: true }
+  state previewUpdatesEnabled: Bool = false { persist: true }
+  /// Pairing a phone through Happy Cloud, or directly on the local network.
+  state mobilePairingMethod: "relay" | "direct" = "direct"
+  state changeTiers: [ChangeTier] = [] { persist: true }
+  action experimentUpdate(feature: String, enabled: Bool) changes experiments
+  action keepAwakeModeSelect(mode: KeepAwakeMode) changes keepAwakeMode
+  action linkOpenPlacementUpdate(placement: LinkOpenPlacement) changes linkOpenPlacement
+  action previewUpdatesUpdate(enabled: Bool) changes previewUpdatesEnabled
+  action mobilePairingMethodSelect(method: String) changes mobilePairingMethod
+  action changeTierAdd changes changeTiers
+  action changeTierRemove(tierId: String) changes changeTiers
+  action changeTierUpdate(tierId: String, name?: String, patterns?: [String], collapsed?: Bool) changes changeTiers
+  action changeTierMove(tierId: String, direction: "earlier" | "later") changes changeTiers
+
+  // Models.
+  /// `provider:model` keys the person turned off in the model picker.
+  state disabledModels: [String] = [] { persist: true }
+  /// What was used lately, so the picker offers it first.
+  state modelUses: [ModelUse] = [] { persist: true }
+  action modelEnabledUpdate(key: String, enabled: Bool) changes disabledModels
+  action modelUseRecord(providerId: String, modelId: String, effort?: api.common.Effort) changes modelUses
+
+  // Sidebar and window layout.
+  state navigationOrder: [String] = [] { persist: true }
+  state sidebarCollapsed: [String] = [] { persist: true }
+  /// A row to scroll to and flash; `serial` makes the same row reveal again.
+  state sidebarReveal: { rowId: String, serial: Int }?
+  state sidebarHidden: Bool = false
+  state sidebarWidth: Int?
+  /// The pane that takes keyboard shortcuts when two are side by side.
+  state splitFocus: "window" | "beside" = "window"
+  action navigationItemReorder(itemId: String, afterId: String?) changes navigationOrder
+  action sidebarRowCollapseToggle(rowId: String) changes sidebarCollapsed
+  action sidebarRowReveal(rowId: String) changes [sidebarReveal, sidebarCollapsed]
+  action sidebarHiddenUpdate(hidden: Bool) changes sidebarHidden
+  action sidebarWidthUpdate(width: Int) changes sidebarWidth
+  action splitFocusUpdate(pane: "window" | "beside") changes splitFocus
+}

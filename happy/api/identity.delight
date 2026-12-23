@@ -1,0 +1,40 @@
+// The issuer an outside service trusts for the short-lived tokens of a server's agents.
+
+use "delight/api"
+
+import "common.delight"
+
+api identity {
+  title: "OIDC tokens"
+  auth: none
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// The OIDC discovery document of the issuer an outside service trusts for agents' tokens.
+  endpoint getOidcConfiguration: GET "/oidc/{issuer}/.well-known/openid-configuration" {
+    path issuer: String
+    returns OidcConfiguration
+  }
+
+  /// The public keys the issuer's tokens are checked with.
+  endpoint getOidcKeys: GET "/oidc/{issuer}/jwks" {
+    path issuer: String
+    returns { keys: [api.common.JsonWebKey] }
+  }
+
+  type OidcConfiguration {
+    issuer: String?
+    jwks_uri: String
+    response_types_supported: ["id_token"]
+    subject_types_supported: ["public"]
+    id_token_signing_alg_values_supported: ["ES256" | "RS256"]
+    scopes_supported: ["openid"]
+    claims_supported: [String]
+  }
+}

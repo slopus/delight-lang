@@ -1,0 +1,183 @@
+// The server's MCP servers and the credentials its egress proxy presents for them.
+
+use "delight/api"
+
+import "common.delight"
+import "compute.delight"
+
+api mcp {
+  title: "MCP servers"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// The credentials the egress proxy presents to hosts for the server's MCP servers, never their
+  /// values.
+  endpoint listHostSecrets: GET "/v0/compute/host-secrets" {
+    returns { hostSecrets: [HostSecret] }
+  }
+
+  /// The server's MCP servers. `mcpDiscovery` says, by name, what each server's tools were last
+  /// found to be.
+  endpoint listMcpServers: GET "/v0/mcp/servers" {
+    returns { mcpServers: [McpServer], mcpDiscovery: Map<String, Json> }
+  }
+
+  /// A new revision of the same configuration, which revokes running sessions and discovers the
+  /// server again.
+  endpoint refreshMcpServer: POST "/v0/mcp/servers/{name}/refresh" {
+    path name: String
+    returns { mcpServer: McpServer? }
+  }
+
+  /// Defines or replaces an MCP server at the revision the caller saw.
+  endpoint putMcpServer: PUT "/v0/mcp/servers/{name}" {
+    path name: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body PutMcpServerRequest
+    returns { mcpServer: McpServer? }
+  }
+
+  /// Turns an MCP server on or off.
+  endpoint switchMcpServer: PATCH "/v0/mcp/servers/{name}" {
+    path name: String
+    body SwitchMcpServerRequest
+    returns { mcpServer: McpServer? }
+  }
+
+  /// Removes an MCP server.
+  endpoint deleteMcpServer: DELETE "/v0/mcp/servers/{name}" {
+    path name: String
+    returns { mcpServer: McpServer? }
+  }
+
+  /// Stores or replaces one.
+  endpoint putHostSecret: PUT "/v0/compute/host-secrets/{id}" {
+    path id: String
+    body PutHostSecretRequest
+    returns { hostSecret: HostSecret }
+  }
+
+  /// Deletes one.
+  endpoint deleteHostSecret: DELETE "/v0/compute/host-secrets/{id}" {
+    path id: String
+    returns { hostSecret: HostSecret? }
+  }
+
+  type PutMcpServerRequest {
+    enabled?: Bool
+    transport?: "stdio"
+    command: String
+    args?: [String]
+    /// Only for credentials that cannot be injected into HTTP by the egress proxy. Omitted, the
+    /// values already set are kept (narrowed to `env_names` when that is given).
+    secret_environment?: Map<String, String>
+    env_names?: [String]
+    host_secret_ids?: [String]
+    proxy_environment?: Map<String, String>
+    egress?: EgressPolicy
+    limits?: api.compute.ResourceLimits
+    acceptLaunchRevision?: String
+  }
+
+  type EgressPolicy {
+    allow: [HostPattern]
+    approved: [HostPattern]
+  }
+
+  /// An exact host or a DNS subtree. A wildcard covers subdomains, never the apex or another
+  /// suffix.
+  type HostPattern {
+    host: String
+    subdomains: Bool
+  }
+
+  type SwitchMcpServerRequest {
+    enabled: Bool
+  }
+
+  type PutHostSecretRequest {
+    host: String
+    port?: Int
+    authentication:
+      | { kind: "header", name: String, prefix: String }
+      | { kind: "basic" }
+      | {
+        /// A routed binding's headers, each `name: prefix + value`; none for a route that adds no
+        /// credential. Only with a `Route`.
+        kind: "headers"
+        headers: [RouteHeader]
+      }
+    value: String
+  }
+
+  /// One header a route sets: `<name>: <prefix><value>`, its value under `name` in the grant.
+  type RouteHeader {
+    /// Lower case.
+    name: String
+    prefix: String
+  }
+
+  type HostSecret {
+    id: String
+    version: String
+    host: String
+    port: Int
+    authentication:
+      | { kind: "header", name: String, prefix: String }
+      | { kind: "basic" }
+      | {
+        /// A routed binding's headers, each `name: prefix + value`; none for a route that adds no
+        /// credential. Only with a `Route`.
+        kind: "headers"
+        headers: [RouteHeader]
+      }
+    /// Routed through a Happy tunnel. Absent from bindings made before routes, which still parse.
+    route?: HostSecretRoute
+  }
+
+  /// Where a routed binding's admitted requests go: over tunnel `tunnel_id`'s link to `upstream`,
+  /// with `Host: host_header`. `path_prefixes` and `methods` are the endpoint target's: only the
+  /// requests they admit go there.
+  type HostSecretRoute {
+    tunnel_id: String
+    upstream: TunnelUpstream
+    host_header: String
+    path_prefixes?: [String]
+    methods?: [String]
+  }
+
+  /// Where the tunnel connects: a name or address as the tunnel's machine resolves it, and the
+  /// scheme spoken there.
+  type TunnelUpstream {
+    scheme: "http" | "https"
+    host: String
+    port: Int
+  }
+
+  /// An immutable, non-secret launch revision. Environment values never belong here.
+  type McpServer {
+    name: String
+    revision: String
+    enabled: Bool
+    transport: "stdio"
+    command: String
+    args: [String]
+    env_names: [String]
+    /// HTTP credentials stay in the proxy; these select host credentials by ID.
+    host_secret_ids: [String]
+    /// Environment name -> selected host binding ID. The helper sets a public placeholder; the
+    /// associated HTTP credential is injected only by the proxy.
+    proxy_environment: Map<String, String>
+    /// Declared network scope. Auto approval belongs to the Run, never this configuration.
+    egress: EgressPolicy
+    limits: api.compute.ResourceLimits
+  }
+}

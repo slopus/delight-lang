@@ -1,0 +1,98 @@
+use "delight/store"
+
+import "../api/events.delight"
+import "../api/inbox.delight"
+import "../api/search.delight"
+import "../api/shares.delight"
+import "../api/spaces.delight"
+import "../api/users.delight"
+import "shared.delight"
+
+/// People, what concerns the person, sharing and search.
+///
+/// Replicates `inboxStore`, `happyAgentSharesStore`, `artifactPeopleStore`,
+/// `happyAgentUserProfileStore`, `commandPaletteStore`, `searchStore`.
+store social {
+  scope: server
+  idempotencyKey: mutationId
+
+  /// Mentions, reactions and pins that concern the person, newest first.
+  eager inbox: [api.inbox.InboxEntry] from api.inbox.listInbox {
+    blocking: false
+    key: id
+    page: cursor
+    live: [api.events.InboxCreated, api.events.InboxUpdated]
+  }
+  state inboxUnread: Int = 0
+  state inboxFailure: store.shared.Failure?
+  action inboxFailureDismiss changes inboxFailure
+  mutation inboxEntriesRead(entryIds: [String]) via api.inbox.markInboxRead(body: { entryIds: entryIds }) {
+    optimistic: [inbox, inboxUnread]
+    changes: inboxFailure
+  }
+  mutation inboxReadAll via api.inbox.markInboxRead(body: { all: true }) {
+    optimistic: [inbox, inboxUnread]
+    changes: inboxFailure
+  }
+
+  /// Names and pictures of people and agents named anywhere, asked together.
+  lazy people(ids: String): [api.users.User] from api.users.getUsers(ids) {
+    key: id
+    refetch: [api.events.ProfileUpdated, api.events.MemberUpdated, api.events.AgentProfilesUpdated]
+  }
+  /// A person's page, read again while it is open.
+  lazy person(userId: String): api.users.UserProfile from api.users.getUserProfile(userId) {
+    refresh: 5s
+  }
+
+  /// Spaces and automata others shared with the person.
+  eager sharedWithMe: [api.shares.IncomingShare] from api.shares.listShares {
+    blocking: false
+    refetch: api.events.SidebarUpdated
+  }
+  /// `item` is `space:<id>` or `automaton:<id>`.
+  state shareDialog: {
+    item: String,
+    title: String,
+    query: String,
+    selected: [String],
+    message: String,
+    phase: "editing" | "sending" | "sent",
+    /// Whom it reached, and who was given access by it.
+    sharedWith: [String],
+    granted: [String],
+    error: store.shared.Failure?,
+  }?
+  action shareOpen(item: String, title: String) changes shareDialog
+  action shareUpdate(query?: String, selected?: [String], message?: String) changes shareDialog
+  action shareClose changes shareDialog
+  mutation shareSubmit(item: String, userIds: [String], message?: String) via api.shares.share(body: { item: item, userIds: userIds, message: message }) {
+    changes: shareDialog
+  }
+  mutation shareSeen(item: String) via api.shares.markShareSeen(body: { item: item }) {
+    optimistic: sharedWithMe
+  }
+
+  // The command palette.
+  state paletteOpen: Bool = false
+  state paletteQuery: String = ""
+  state paletteScope: "everything" | "channels" | "people" | "agents" | "artifacts" = "everything"
+  state paletteActiveIndex: Int = 0
+  action paletteToggle(open?: Bool) changes [paletteOpen, paletteQuery, paletteScope, paletteActiveIndex]
+  action paletteUpdate(query?: String, scope?: "everything" | "channels" | "people" | "agents" | "artifacts", activeIndex?: Int) changes [
+    paletteQuery,
+    paletteScope,
+    paletteActiveIndex,
+  ]
+  /// Asked 120 ms after the last key; the answer to an older query is dropped.
+  lazy search(q: String, types?: [String]): [api.search.SearchResult] from api.search.search(body: { q: q, types: types }) {
+    evict: 1m
+  }
+  lazy searchSpaces(q: String): [api.spaces.Space] from api.spaces.listSpaces(q) {
+    evict: 1m
+  }
+
+  screen People(ids: String) { needs: people(ids) }
+  screen Person(userId: String) { needs: person(userId) }
+  screen CommandPalette(q: String, types?: [String]) { needs: [search(q, types), searchSpaces(q)] }
+}

@@ -1,0 +1,310 @@
+// What happened on the installation that the person has not looked at.
+
+use "delight/api"
+
+import "common.delight"
+
+api feed {
+  title: "Feed"
+  auth: bearer
+  serves: [local, cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// The caller's entries, newest `cursor` first, with their open count. Pass
+  /// the last entry's `cursor` as `before` for the next page. Daemons with `capabilities.feed`.
+  endpoint getFeed: GET "/v0/feed" {
+    query before?: FeedCursor
+    query limit?: Int @min(1) @max(200)
+    query subjects?: String
+    query view?: FeedViewFilter
+    query highlights?: Bool
+    returns FeedResponse
+  }
+
+  /// Closes the caller's open entries for these subjects. With `through`,
+  /// an entry that took in a newer change stays open.
+  endpoint markFeedSeen: POST "/v0/feed/seen" {
+    body FeedSeenRequest
+    returns FeedSeenResponse
+  }
+
+  /// Closes every open entry, or those not newer than `through`, or
+  /// only those about the subject types in `subjects`.
+  endpoint markFeedReadAll: POST "/v0/feed/read-all" {
+    body FeedReadAllRequest
+    returns FeedUnread
+  }
+
+  /// `*`, `team`, then known clusters with the caller's choices.
+  endpoint listFeedClusters: GET "/v0/feed/clusters" {
+    returns FeedClustersResponse
+  }
+
+  /// Subscribes and seeds the cluster as seen history.
+  endpoint subscribeFeedCluster: PUT "/v0/feed/subscriptions/{cluster}" {
+    path cluster: String
+    body FeedSubscriptionRequest
+    returns FeedClusterResponse
+  }
+
+  /// Mutes the cluster; existing entries stay.
+  endpoint muteFeedCluster: DELETE "/v0/feed/subscriptions/{cluster}" {
+    path cluster: String
+    body FeedSubscriptionRequest
+    returns FeedClusterResponse
+  }
+
+  /// The cluster's last 30 days grouped per subject, without
+  /// subscribing or marking anything seen.
+  endpoint peekFeedCluster: GET "/v0/feed/clusters/{cluster}" {
+    path cluster: String
+    query limit?: Int @min(1) @max(200)
+    returns FeedPeekResponse
+  }
+
+  /// What an entry is about. `task`, `bot`, `surface`, and `artifact` today; the set grows.
+  type FeedSubjectType = String @minLength(1) @maxLength(64)
+
+  type FeedSubject {
+    type: FeedSubjectType
+    id: String @minLength(1) @maxLength(96)
+  }
+
+  /// A UUIDv7 position in the Feed's own history: an entry's sort key, never an event cursor.
+  type FeedCursor = String @pattern("^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+
+  /// Who made a change. A person acting directly has `userId` and a `null` `agentId`; an agent's
+  /// change has `agentId`, with `userId` naming the person it worked for when known.
+  type FeedActor {
+    userId: api.common.Cuid2?
+    agentId: api.common.Cuid2?
+  }
+
+  /// What a change was. The set grows; treat an unknown type as a change without detail.
+  type FeedChangeType = String @minLength(1) @maxLength(64)
+
+  /// The newest change folded into an entry, by reference only. An entry never carries its
+  /// subject's
+  /// title, text, or picture: clients read those from the entities they sync, so they stay current.
+  /// `todoId` and `seq` are absent from changes the first Feed daemons recorded. Fields may be
+  /// added.
+  type FeedLatest {
+    type: FeedChangeType
+    /// For `todo.created`: the new todo, in the entry's todo list.
+    todoId?: api.common.Cuid2
+    /// For `document.edited`: the document change that began the edit session.
+    seq?: Int @min(1)
+    /// For `artifact.created` and `artifact.updated`: the version the change made.
+    artifactVersion?: Int @min(1)
+  }
+
+  /// One subject's folded changes, without anyone's seen state: what peeking returns.
+  type FeedEntry {
+    /// The newest change folded in; entries sort newest `cursor` first.
+    cursor: FeedCursor
+    subject: FeedSubject
+    /// The home cluster of the newest change folded in.
+    cluster: String @minLength(1)
+    /// Whether the subject's creation is among the folded changes.
+    created: Bool
+    /// Further changes: new todos, document edit sessions, or artifact versions.
+    updates: Int @min(0)
+    /// The first five distinct actors, in the order they first acted.
+    actors: [FeedActor] @maxLength(5)
+    /// How many distinct actors are folded in.
+    actorCount: Int @min(0)
+    /// The newest change folded in. Current daemons always send it; the first ones did not.
+    latest?: FeedLatest
+    firstAt: api.common.Timestamp
+    lastAt: api.common.Timestamp
+  }
+
+  /// Which view of the reader's feed an entry belongs to: `team` holds other people's tasks, `main`
+  /// everything else. The set may grow; treat an unknown view as `main`.
+  type FeedView = String @minLength(1) @maxLength(64)
+
+  /// The views this client build knows, as `GET /v0/feed` and read-all accept them.
+  enum FeedViewFilter { main, team }
+
+  /// How many of the reader's entries are open in each view; together they make `unread`.
+  type FeedUnreadByView {
+    main: Int @min(0)
+    team: Int @min(0)
+  }
+
+  /// One entry in the caller's feed.
+  type FeedItem {
+    /// A UUIDv7 minted when the entry opened; stable as the entry moves up. Key rows by it.
+    id: String
+    /// Minted at every change to the entry; of two copies, the greater is current.
+    version: api.common.ResourceVersion
+    /// The newest change folded in; entries sort newest `cursor` first.
+    cursor: FeedCursor
+    subject: FeedSubject
+    /// The home cluster of the newest change folded in.
+    cluster: String @minLength(1)
+    /// Whether the subject's creation is among the folded changes.
+    created: Bool
+    /// Further changes: new todos, document edit sessions, or artifact versions.
+    updates: Int @min(0)
+    /// The first five distinct actors, in the order they first acted.
+    actors: [FeedActor] @maxLength(5)
+    /// How many distinct actors are folded in.
+    actorCount: Int @min(0)
+    /// The newest change folded in. Current daemons always send it; the first ones did not.
+    latest?: FeedLatest
+    firstAt: api.common.Timestamp
+    lastAt: api.common.Timestamp
+    /// When the caller saw it; `null` while open.
+    seenAt: api.common.Timestamp?
+    /// The view the entry belongs to; absent on daemons without Feed views.
+    view?: FeedView
+    /// Whether the entry is about an artifact whose newest folded change left it with a cover or
+    /// a summary. Absent on daemons without `capabilities.feedHighlights`.
+    preview?: Bool
+    /// Whether the entry was among the reader's highlights when this copy was written: `preview`,
+    /// and its cluster names a task the reader follows. `feed.highlights.updated` may change it for
+    /// copies already held. Absent on daemons without `capabilities.feedHighlights`.
+    highlight?: Bool
+  }
+
+  /// `everything` is `*`. The set grows; treat an unknown kind as an opaque name.
+  type FeedClusterKind = String
+
+  /// The caller's own choice for a cluster; `null` follows `*`.
+  enum FeedClusterState { subscribed, muted }
+
+  /// A cluster by reference only: clients label `*` and `team` themselves and resolve the thing a
+  /// `<kind>:<id>` cluster names from what they sync.
+  type FeedCluster {
+    /// `*`, `team`, or `<kind>:<id>`, such as `task:t4k8...`.
+    cluster: String @minLength(1)
+    kind: FeedClusterKind
+    /// Never `null` for `*`.
+    state: FeedClusterState?
+    /// The newest retained change the caller may see, or `null`.
+    lastAt: api.common.Timestamp?
+  }
+
+  /// `GET /v0/feed`
+  type FeedResponse {
+    /// Newest `cursor` first.
+    items: [FeedItem]
+    /// How many of the caller's entries are open.
+    unread: Int @min(0)
+    /// Open entries per view, whatever the query filters; absent on daemons without views.
+    unreadByView?: FeedUnreadByView
+    /// Open highlights, whatever the query filters; absent on daemons without
+    /// `capabilities.feedHighlights`.
+    highlightsUnread?: Int @min(0)
+    /// With `subjects`, how many open entries are about those types, within `view` and among the
+    /// highlights when those are asked for; absent without a filter.
+    filteredUnread?: Int @min(0)
+    /// Whether older entries exist beyond this page.
+    hasMore: Bool
+    /// The event cursor captured before reading; follow `feed.*` events from it.
+    cursor: api.common.EventCursor
+  }
+
+  /// One subject to mark seen.
+  type FeedSeenSubject {
+    type: FeedSubjectType
+    id: String @minLength(1) @maxLength(96)
+    /// The entry `cursor` shown; a newer change keeps the entry open.
+    through?: FeedCursor
+  }
+
+  /// `POST /v0/feed/seen`
+  type FeedSeenRequest {
+    subjects: [FeedSeenSubject] @minLength(1) @maxLength(100)
+    mutationId?: api.common.MutationId
+  }
+
+  /// `POST /v0/feed/seen` response: the entries this request closed.
+  type FeedSeenResponse {
+    items: [FeedItem]
+    unread: Int @min(0)
+    unreadByView?: FeedUnreadByView
+    highlightsUnread?: Int @min(0)
+  }
+
+  /// `POST /v0/feed/read-all`
+  type FeedReadAllRequest {
+    /// Only entries whose `cursor` is not newer close.
+    through?: FeedCursor
+    /// Only entries about these subject types close. Daemons with
+    /// `capabilities.feedSubjectFilter`.
+    subjects?: [FeedSubjectType] @maxLength(32)
+    /// Only entries of this view close. Daemons with `capabilities.feedViews`.
+    view?: FeedViewFilter
+    mutationId?: api.common.MutationId
+  }
+
+  /// `POST /v0/feed/read-all` response, and `feed.unread.updated`.
+  type FeedUnread {
+    unread: Int @min(0)
+    /// Open entries per view; absent on daemons without Feed views.
+    unreadByView?: FeedUnreadByView
+    /// Open highlights; absent on daemons without `capabilities.feedHighlights`.
+    highlightsUnread?: Int @min(0)
+  }
+
+  /// `GET /v0/feed/clusters`: `*`, `team`, then newest `lastAt` first.
+  type FeedClustersResponse {
+    clusters: [FeedCluster]
+  }
+
+  /// `PUT` and `DELETE /v0/feed/subscriptions/:cluster`
+  type FeedSubscriptionRequest {
+    mutationId?: api.common.MutationId
+  }
+
+  /// `PUT` and `DELETE /v0/feed/subscriptions/:cluster` response.
+  type FeedClusterResponse {
+    cluster: FeedCluster
+  }
+
+  /// `GET /v0/feed/clusters/:cluster`: the last 30 days, grouped per subject.
+  type FeedPeekResponse {
+    cluster: FeedCluster
+    /// Newest `cursor` first.
+    entries: [FeedEntry]
+  }
+
+  /// `feed.item.created`: an entry opened in the reader's feed. Owner-private.
+  type FeedItemCreatedPayload {
+    item: FeedItem
+    mutationId?: api.common.MutationId
+  }
+
+  /// `feed.item.updated`: an entry took in a change or was seen. A complete replacement; keep the
+  /// greater `version` for its `id` and re-sort by `cursor`.
+  type FeedItemUpdatedPayload = FeedItemCreatedPayload
+
+  /// `feed.item.removed`: the entry's subject was permanently deleted.
+  type FeedItemRemovedPayload {
+    itemId: String
+  }
+
+  /// `feed.unread.updated`: the reader's count of open entries changed.
+  type FeedUnreadUpdatedPayload {
+    unread: Int @min(0)
+    /// Open entries per view; absent on daemons without Feed views.
+    unreadByView?: FeedUnreadByView
+    /// Open highlights; absent on daemons without `capabilities.feedHighlights`.
+    highlightsUnread?: Int @min(0)
+    mutationId?: api.common.MutationId
+  }
+
+  /// `feed.highlights.updated`: the reader's highlights changed without any entry changing — they
+  /// joined or left a task, or a task they are in was archived or unarchived. Read them again.
+  type FeedHighlightsUpdatedPayload {
+    highlightsUnread: Int @min(0)
+  }
+}

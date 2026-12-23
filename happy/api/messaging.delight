@@ -1,0 +1,633 @@
+// Channels and direct messages between people, with files, reactions, pins, receipts and link
+// previews.
+
+use "delight/api"
+
+import "agents.delight"
+import "artifacts.delight"
+import "calls.delight"
+import "common.delight"
+import "conversations.delight"
+import "messages.delight"
+
+api messaging {
+  title: "Happy Messaging"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// The caller's joined, non-archived channels and direct messages, hidden ones included.
+  endpoint listChannels: GET "/v0/messaging/channels" {
+    returns { channels: [ListedChannel], cursor: String }
+  }
+
+  /// Makes a channel; its creator becomes its admin.
+  endpoint createChannel: POST "/v0/messaging/channels" {
+    body CreateChannelRequest
+    returns 201 JoinedChannel
+  }
+
+  /// The public, non-archived channels the caller has not joined.
+  endpoint browseChannels: GET "/v0/messaging/channels/browse" {
+    returns { channels: [Channel] }
+  }
+
+  /// One channel. `membership` and `read` are null when the caller has not joined it.
+  endpoint getChannel: GET "/v0/messaging/channels/{channelId}" {
+    path channelId: String
+    returns ChannelRecord
+  }
+
+  /// Changes what the body names. A direct message has nothing to change.
+  endpoint updateChannel: PATCH "/v0/messaging/channels/{channelId}" {
+    path channelId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body UpdateChannelRequest
+    returns { channel: Channel }
+  }
+
+  /// The bytes of the channel's picture, for whoever sees the channel.
+  endpoint getChannelAvatar: GET "/v0/messaging/channels/{channelId}/avatar" {
+    path channelId: String
+    returns Bytes
+  }
+
+  /// Sets the channel's picture: a PNG, JPEG, WebP or GIF of at most 8 MB. A direct message has
+  /// none.
+  endpoint putChannelAvatar: PUT "/v0/messaging/channels/{channelId}/avatar" {
+    path channelId: String
+    /// The version the change applies to.
+    header "If-Match"?: String
+    body Bytes
+    returns { channel: Channel }
+  }
+
+  /// Removes the channel's picture.
+  endpoint deleteChannelAvatar: DELETE "/v0/messaging/channels/{channelId}/avatar" {
+    path channelId: String
+    /// The version the change applies to.
+    header "If-Match"?: String
+    returns { channel: Channel }
+  }
+
+  /// Who is in the channel.
+  endpoint listChannelMembers: GET "/v0/messaging/channels/{channelId}/members" {
+    path channelId: String
+    returns { members: [ChannelMember] }
+  }
+
+  /// Adds people.
+  endpoint addChannelMembers: POST "/v0/messaging/channels/{channelId}/members" {
+    path channelId: String
+    body AddChannelMembersRequest
+    returns { members: [ChannelMember] }
+  }
+
+  /// Removes someone, or the caller themselves.
+  endpoint removeChannelMember: DELETE "/v0/messaging/channels/{channelId}/members/{userId}" {
+    path channelId: String
+    path userId: String
+    returns 204
+  }
+
+  /// Joins a public channel; one the caller hid comes back.
+  endpoint joinChannel: POST "/v0/messaging/channels/{channelId}/join" {
+    path channelId: String
+    returns JoinedChannel
+  }
+
+  /// Leaves it.
+  endpoint leaveChannel: POST "/v0/messaging/channels/{channelId}/leave" {
+    path channelId: String
+    returns 204
+  }
+
+  /// Sets the caller's `notify`, `hidden` or both in a channel or direct message they are in.
+  endpoint updateChannelMembership: PATCH "/v0/messaging/channels/{channelId}/membership" {
+    path channelId: String
+    body UpdateChannelMembershipRequest
+    returns { membership: ChannelMembership }
+  }
+
+  /// Finds or makes the direct message with exactly the caller and these people.
+  endpoint openDirectMessage: POST "/v0/messaging/dms" {
+    body OpenDirectMessageRequest
+    returns JoinedChannel
+  }
+
+  /// The preview of a web address, resolved now when it is not cached.
+  endpoint getLinkPreview: GET "/v0/link-previews" {
+    query url?: String
+    returns LinkPreview
+  }
+
+  /// The bytes of a preview's picture, by `sha256:<hex>`.
+  endpoint getLinkPreviewImage: GET "/v0/link-previews/images/{digest}" {
+    path digest: String
+    returns Bytes
+  }
+
+  /// Uploads a file, whole up to 25 MiB or in chunks. `digest` is `sha256:<hex>` of the file. An
+  /// empty `bytes */<total>` request asks what has arrived.
+  endpoint uploadChannelFile: PUT "/v0/messaging/channels/{channelId}/uploads/{digest}" {
+    path channelId: String
+    path digest: String
+    query name: String
+    header "Content-Range"?: String
+    body Bytes
+    returns { file: MessagingFile }
+    returns 202 { upload: { digest: String, received: [[Int]], total: Int } }
+  }
+
+  /// Adds a poster, at most 5 MiB, to the caller's unsent video.
+  endpoint uploadVideoPoster: PUT "/v0/messaging/channels/{channelId}/uploads/{digest}/poster" {
+    path channelId: String
+    path digest: String
+    body Bytes
+    returns { file: MessagingFile }
+  }
+
+  /// The bytes of a file a message of the channel carries, or the caller's own unsent one.
+  endpoint getChannelFile: GET "/v0/messaging/channels/{channelId}/files/{digest}" {
+    path channelId: String
+    path digest: String
+    query variant?: String
+    /// `true` serves any file as an `attachment`, for saving it.
+    query download?: Bool
+    returns Bytes
+  }
+
+  /// A page of messages, oldest first: the newest, or before, after or around one.
+  endpoint listChannelMessages: GET "/v0/messaging/channels/{channelId}/messages" {
+    path channelId: String
+    query beforeSeq?: Int
+    query afterSeq?: Int
+    query aroundId?: String
+    query limit?: Int @min(1) @max(200)
+    returns ChannelMessagePage
+  }
+
+  /// Posts the caller's message, a sticker, or with `forward` a message they read elsewhere.
+  endpoint sendChannelMessage: POST "/v0/messaging/channels/{channelId}/messages" {
+    path channelId: String
+    body SendChannelMessageRequest
+    returns 201 ChannelMessageAnswer
+    errors PosterRequired, ReplyDeleted, ServiceMessage
+  }
+
+  /// The caller's own @happy agent there, null until they first summon it.
+  endpoint getChannelAgent: GET "/v0/messaging/channels/{channelId}/agent" {
+    path channelId: String
+    returns { agentId: String? }
+  }
+
+  /// Edits the caller's own message; leaving `mentions` out keeps them.
+  endpoint editChannelMessage: PATCH "/v0/messaging/channels/{channelId}/messages/{messageId}" {
+    path channelId: String
+    path messageId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body EditChannelMessageRequest
+    returns ChannelMessageAnswer
+    errors ServiceMessage, ForwardedError
+  }
+
+  /// Deletes a message, which leaves its placeholder.
+  endpoint deleteChannelMessage: DELETE "/v0/messaging/channels/{channelId}/messages/{messageId}" {
+    path channelId: String
+    path messageId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    returns ChannelMessageAnswer
+  }
+
+  /// The message's reactions as they stand, for a client that missed a revision.
+  endpoint getChannelReactions: GET "/v0/messaging/channels/{channelId}/messages/{messageId}/reactions" {
+    path channelId: String
+    path messageId: String
+    returns api.conversations.Reactions
+  }
+
+  /// Adds the caller's own reaction, idempotently.
+  endpoint addChannelReaction: PUT "/v0/messaging/channels/{channelId}/messages/{messageId}/reactions/{emoji}" {
+    path channelId: String
+    path messageId: String
+    path emoji: String
+    query mutationId?: api.common.MutationId
+    returns api.conversations.Reactions
+  }
+
+  /// Takes the caller's own reaction back, idempotently.
+  endpoint removeChannelReaction: DELETE "/v0/messaging/channels/{channelId}/messages/{messageId}/reactions/{emoji}" {
+    path channelId: String
+    path messageId: String
+    path emoji: String
+    query mutationId?: api.common.MutationId
+    returns api.conversations.Reactions
+  }
+
+  /// Pins the message, or moves its pin.
+  endpoint pinChannelMessage: POST "/v0/messaging/channels/{channelId}/messages/{messageId}/pin" {
+    path channelId: String
+    path messageId: String
+    body api.conversations.PinMessageRequest
+    returns { pins: [api.conversations.MessagePin], pinsRevision: Int }
+  }
+
+  /// Unpins it, idempotently.
+  endpoint unpinChannelMessage: POST "/v0/messaging/channels/{channelId}/messages/{messageId}/unpin" {
+    path channelId: String
+    path messageId: String
+    body api.conversations.UnpinMessageRequest
+    returns { pins: [api.conversations.MessagePin], pinsRevision: Int }
+  }
+
+  /// The channel's pins in their order.
+  endpoint listChannelPins: GET "/v0/messaging/channels/{channelId}/pins" {
+    path channelId: String
+    returns { pins: [api.conversations.MessagePin], pinsRevision: Int, cursor: String }
+  }
+
+  /// Moves the caller's read position up to `seq`, never back.
+  endpoint markChannelRead: POST "/v0/messaging/channels/{channelId}/read" {
+    path channelId: String
+    body MarkChannelReadRequest
+    returns { read: ChannelRead }
+  }
+
+  /// How far each member read, newest first, at most 50.
+  endpoint listChannelReaders: GET "/v0/messaging/channels/{channelId}/reads" {
+    path channelId: String
+    returns { reads: [ChannelReader], cursor: String }
+  }
+
+  /// The read state of up to 100 of the caller's messages, comma-separated.
+  endpoint getChannelReceipts: GET "/v0/messaging/channels/{channelId}/receipts" {
+    path channelId: String
+    query messageIds?: String
+    returns api.conversations.ReceiptStates
+  }
+
+  /// Turns read receipts of the channel on or off.
+  endpoint setChannelReceipts: PUT "/v0/messaging/channels/{channelId}/receipts" {
+    path channelId: String
+    body api.conversations.SwitchReceiptsRequest
+    returns { receipts: api.conversations.ReceiptPolicy }
+  }
+
+  /// Who read the message.
+  endpoint listChannelMessageReaders: GET "/v0/messaging/channels/{channelId}/messages/{messageId}/reads" {
+    path channelId: String
+    path messageId: String
+    returns api.conversations.MessageReaders
+  }
+
+  /// Sets the read position just before `seq`, or without it marks the channel unread where it
+  /// stands.
+  endpoint markChannelUnread: POST "/v0/messaging/channels/{channelId}/unread" {
+    path channelId: String
+    body MarkChannelUnreadRequest
+    returns { read: ChannelRead }
+  }
+
+  /// Says the caller types, or stopped, in the channel.
+  endpoint setChannelTyping: POST "/v0/messaging/channels/{channelId}/typing" {
+    path channelId: String
+    body api.conversations.TypingRequest
+    returns 204
+  }
+
+  /// Starts the channel's call, or joins the one going on there.
+  endpoint startCall: POST "/v0/messaging/channels/{channelId}/call" {
+    path channelId: String
+    body api.calls.CallMutation
+    returns api.calls.JoinedCall
+  }
+
+  /// A channel's calls, newest first: `next` is the `before` of the next page.
+  endpoint listChannelCalls: GET "/v0/messaging/channels/{channelId}/calls" {
+    path channelId: String
+    query before?: String
+    query limit?: Int
+    returns { calls: [api.calls.Call], next: String? }
+  }
+
+  error PosterRequired 409 { code: "poster_required", error: String }
+  error ReplyDeleted 409 { code: "reply_deleted", error: String }
+  error ServiceMessage 409 { code: "service_message", error: String }
+  error ForwardedError 409 { code: "forwarded", error: String }
+
+  type CreateChannelRequest {
+    name: String @minLength(1) @maxLength(80)
+    topic?: String @maxLength(250)
+    visibility: "public" | "private"
+    userIds?: [String]
+    mutationId?: api.common.MutationId
+  }
+
+  /// A channel its member reads: `{ channel, membership, read }`.
+  type JoinedChannel {
+    channel: Channel
+    membership: ChannelMembership
+    read: ChannelRead
+  }
+
+  /// A channel, or a direct message between two to nine people.
+  type Channel {
+    id: String
+    kind: "channel" | "dm"
+    /// Null for a direct message.
+    name: String? @maxLength(80)
+    topic: String @maxLength(250)
+    visibility: "public" | "private"
+    /// Who a direct message is between, sorted; null for a channel.
+    dmUserIds: [String]?
+    createdBy: String
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+    archivedAt: api.common.Timestamp?
+    lastSeq: Int
+    lastMessageAt: api.common.Timestamp?
+    memberCount: Int
+    version: String
+    /// The channel everyone on the server is in.
+    isDefault: Bool
+    defaultNotify: NotifyLevel
+    /// Members' @happy agents at work here.
+    agentsWorking: [{
+      agentId: String
+      ownerUserId: String
+      since: api.common.Timestamp
+      replyToId?: String?
+    }]
+    avatar: api.common.EntityAvatar?
+  }
+
+  /// The caller's own membership, with what they are notified of and whether they hid it.
+  type ChannelMembership {
+    role: "admin" | "member"
+    joinedAt: api.common.Timestamp
+    notify: "all" | "mentions" | "none"
+    notifyInherited: Bool
+    hidden: Bool
+  }
+
+  type ChannelRead {
+    readSeq: Int
+    lastSeq: Int
+    unread: Int
+    mentions: Int
+    markedUnread: Bool
+    updatedAt: api.common.Timestamp
+    firstMentionId: String?
+  }
+
+  type UpdateChannelRequest {
+    name?: String @minLength(1) @maxLength(80)
+    topic?: String @maxLength(250)
+    visibility?: "public" | "private"
+    archived?: Bool
+    defaultNotify?: NotifyLevel
+    mutationId?: api.common.MutationId
+  }
+
+  /// A member as everyone who sees the channel sees them.
+  type ChannelMember {
+    userId: String
+    role: "admin" | "member"
+    joinedAt: api.common.Timestamp
+  }
+
+  type AddChannelMembersRequest {
+    userIds: [String]
+    mutationId?: String
+  }
+
+  /// The caller's own preference; `default` follows the channel again.
+  type UpdateChannelMembershipRequest {
+    notify?: "all" | "mentions" | "none" | "default"
+    hidden?: Bool
+    mutationId?: api.common.MutationId
+  }
+
+  type OpenDirectMessageRequest {
+    userIds: [String]
+  }
+
+  /// A web address as a message shows it.
+  type LinkPreview {
+    url: String
+    kind: "page" | "image" | "video" | "none"
+    resolvedAt: api.common.Timestamp
+    siteName?: String
+    title?: String
+    description?: String
+    image?: { digest: String, width: Int, height: Int, thumbhash: String }
+  }
+
+  type SendChannelMessageRequest {
+    id?: String
+    /// Required but with `forward` and `sticker_id`, beside which it is ignored.
+    text?: String
+    /// Sends a sticker, a message of its own that may answer another (docs/stickers.md).
+    stickerId?: String
+    mentions?: [String]
+    /// `@channel`: mentions every member of the channel.
+    mentionsChannel?: Bool
+    attachments?: [{ digest: String, name?: String }]
+    /// The message of the channel it answers.
+    replyToId?: String
+    /// Forwards this message here, in place of all of the above but `id`.
+    forward?: ForwardedReference
+    mutationId?: String
+  }
+
+  type ForwardedReference {
+    channelId: String
+    messageId: String
+  }
+
+  type EditChannelMessageRequest {
+    text: String
+    mentions?: [String]
+    mutationId?: String
+  }
+
+  type MarkChannelReadRequest {
+    seq: Int
+  }
+
+  type ChannelReader {
+    userId: String
+    readSeq: Int
+    readMessageId: String?
+    readAt: api.common.Timestamp?
+    seenAt: api.common.Timestamp?
+  }
+
+  type MarkChannelUnreadRequest {
+    seq?: Int
+  }
+
+  /// A photo always has its displayed size (EXIF orientation applied), both sides above zero, and a
+  /// non-empty thumbhash: clients lay it out from these before any bytes load. A file that cannot
+  /// be decoded for them is a document, never a photo.
+  type Photo {
+    width: Int
+    height: Int
+    thumbhash: String
+    preview: FileVariant?
+  }
+
+  type FileVariant {
+    digest: String
+    mime: String
+    width: Int
+    height: Int
+    size: Int
+    thumbhash: String
+  }
+
+  /// A video in a message always has its displayed size (rotation applied), both sides above zero,
+  /// and a `poster`, whose thumbhash clients draw until it loads. An unsent upload may lack both:
+  /// its poster sizes a video whose container did not, and posting refuses a video without one.
+  /// Messages sent before that rule may still hold either (`poster: null`, `0`).
+  type Video {
+    width: Int
+    height: Int
+    durationMs: Int
+    codec: String?
+    hasAudio: Bool
+    poster: FileVariant?
+  }
+
+  /// A message forwarded into an agent's conversation: a snapshot, in someone else's words.
+  type Forwarded {
+    from: ForwardedFrom
+    /// The original's text as its author wrote it; empty when it had none.
+    text: String
+    /// How many of the message's first blocks hold it, its files included.
+    blocks: Int
+  }
+
+  type ForwardedFrom {
+    authorUserId: String
+    agent: { agentId: String, ownerUserId: String }?
+    createdAt: api.common.Timestamp
+    /// Null unless the original was in a public channel.
+    origin: { channelId: String, messageId: String }?
+  }
+
+  enum NotifyLevel { all, mentions, none }
+
+  type ListedChannel {
+    channel: Channel
+    membership: ChannelMembership
+    read: ChannelRead
+    /// The message at `lastSeq`.
+    lastMessage: ChannelMessage?
+  }
+
+  type ChannelRecord {
+    channel: Channel
+    membership: ChannelMembership?
+    read: ChannelRead?
+    pins: [api.conversations.MessagePin]
+    pinsRevision: Int
+  }
+
+  type ChannelMessage {
+    id: String
+    channelId: String
+    /// Its place in the channel, from 1.
+    seq: Int
+    kind: "user" | "service" | "agent"
+    /// What a service message says; accept types you do not know and show `text`.
+    service: { type: String, userId: String? }?
+    /// The @happy agent that wrote it, for its member.
+    agent: { agentId: String, ownerUserId: String }?
+    authorUserId: String
+    text: String
+    mentions: [String]
+    /// `@channel`.
+    mentionsChannel: Bool
+    /// It called the author's own agent.
+    summonsHappy: Bool
+    replyToId: String?
+    forwardedFrom: ForwardedFrom?
+    attachments: [MessagingFile]
+    embeds: [ChannelEmbed]
+    /// A deleted message keeps its place with empty text.
+    status: "active" | "deleted"
+    createdAt: api.common.Timestamp
+    editedAt: api.common.Timestamp?
+    deletedAt: api.common.Timestamp?
+    version: String
+    /// Absent until someone reacted.
+    reactions?: [api.conversations.Reaction]
+    myReactions?: [String]
+    reactionsRevision?: Int
+  }
+
+  type ChannelEmbed =
+    | {
+      type: "artifact"
+      artifactId: String
+      version: Int
+      title: String
+      artifactType: api.artifacts.ArtifactType
+    }
+    | { type: "space", spaceId: String, title: String }
+    | {
+      type: "genui"
+      document: api.messages.GenUiRenderDocument
+      media: [{ index: Int, digest: String, width: Int, height: Int }]
+    }
+
+  type ChannelMessageAnswer {
+    message: ChannelMessage
+    /// The messages it answers.
+    referencedMessages: [ChannelMessage]
+  }
+
+  type ChannelMessagePage {
+    /// Oldest first.
+    messages: [ChannelMessage]
+    /// The messages they answer that are not in the page.
+    referencedMessages: [ChannelMessage]
+    nextBeforeSeq: Int?
+    nextAfterSeq: Int?
+    linkPreviews: [LinkPreview]
+    cursor: api.common.EventCursor
+  }
+
+  /// A file of a message, ready to lay out before any byte loads.
+  type MessagingFile =
+    | {
+      kind: "photo"
+      digest: String
+      name: String
+      mime: String
+      size: Int
+      photo: Photo
+      /// The photo is a sticker.
+      sticker?: api.agents.StickerMark
+      animated?: true
+    }
+    | { kind: "video", digest: String, name: String, mime: String, size: Int, video: Video }
+    | {
+      kind: "document"
+      digest: String
+      name: String
+      mime: String
+      size: Int
+      document: { pages: Int? }
+    }
+}

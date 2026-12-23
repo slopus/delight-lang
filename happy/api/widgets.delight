@@ -1,0 +1,67 @@
+// Named cards everyone on the server sees.
+
+use "delight/api"
+
+import "common.delight"
+import "messages.delight"
+
+api widgets {
+  title: "Widgets"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// Every live widget, the most recently updated first.
+  endpoint listWidgets: GET "/v0/widgets" {
+    returns { widgets: [Widget] }
+  }
+
+  /// One live widget.
+  endpoint getWidget: GET "/v0/widgets/{id}" {
+    path id: String
+    returns Widget
+  }
+
+  /// Deletes a widget for everyone, as the member it was made for or a server owner.
+  endpoint deleteWidget: DELETE "/v0/widgets/{id}" {
+    path id: String
+    body DeleteWidgetRequest
+    returns 204
+  }
+
+  /// The bytes of the picture at `index` of a live widget's `images` (its card's `media/<index>`),
+  /// as an activity's are served. Only its latest card's pictures are served; with `digest`, only
+  /// while that picture is still the one there, so a URL naming it never answers another's bytes
+  /// from a cache.
+  endpoint getWidgetMedia: GET "/v0/widgets/{id}/media/{index}" {
+    path id: String
+    path index: String
+    query digest?: String
+    returns Bytes
+  }
+
+  /// A named card of the whole server, which agents keep and every member sees.
+  type Widget {
+    id: String
+    name: String
+    description: String
+    render: api.messages.GenUiRenderDocument
+    /// The pictures `render` shows, served by `getWidgetMedia`.
+    images: [api.messages.GenUiImage]
+    version: String
+    ownerAgentId: String
+    createdByUserId: String?
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+  }
+
+  type DeleteWidgetRequest {
+    mutationId?: String
+  }
+}

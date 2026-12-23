@@ -1,0 +1,286 @@
+// Shareable HTML apps: drafts, versions, sharing, forking and their logs.
+
+use "delight/api"
+
+import "common.delight"
+
+api spaces {
+  title: "Spaces"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// What the app logged in people's browsers, for whoever manages it.
+  endpoint listSpaceLogs: GET "/v0/spaces/{spaceId}/logs" {
+    path spaceId: String
+    query preview?: Bool
+    query level?: "error" | "warn" | "info"
+    query userId?: String
+    query pageCursor?: String
+    query limit?: Int
+    returns { entries: [SpaceLogEntry], nextPageCursor: String? }
+  }
+
+  /// The Spaces the caller may open, or only the ones they joined.
+  endpoint listSpaces: GET "/v0/spaces" {
+    query q?: String @minLength(1) @maxLength(256)
+    query joined?: Bool
+    query pageCursor?: String
+    query limit?: Int @min(1) @max(100)
+    returns { spaces: [Space], nextPageCursor: String?, cursor: String }
+  }
+
+  /// A new Space, a draft until it is published.
+  endpoint createSpace: POST "/v0/spaces" {
+    body CreateSpaceRequest
+    returns 201 { space: Space }
+  }
+
+  /// One Space.
+  endpoint getSpace: GET "/v0/spaces/{spaceId}" {
+    path spaceId: String
+    returns { space: Space }
+  }
+
+  /// Its versions, newest first.
+  endpoint listSpaceVersions: GET "/v0/spaces/{spaceId}/versions" {
+    path spaceId: String
+    query pageCursor?: String
+    query limit?: Int
+    returns { versions: [SpaceVersion], nextPageCursor: String? }
+  }
+
+  /// One version with its files' names, never their bytes.
+  endpoint getSpaceVersion: GET "/v0/spaces/{spaceId}/versions/{number}" {
+    path spaceId: String
+    path number: String
+    returns { space: Space, version: SpaceVersion }
+  }
+
+  /// One file's bytes.
+  endpoint getSpaceFile: GET "/v0/spaces/{spaceId}/versions/{number}/files/{*path}" {
+    path spaceId: String
+    path number: String
+    path path: String
+    returns Bytes
+  }
+
+  /// What changed in the Space this one was forked from, null for one that was not.
+  endpoint getSpaceUpstream: GET "/v0/spaces/{spaceId}/upstream" {
+    path spaceId: String
+    returns { upstream: SpaceUpstream? }
+  }
+
+  /// Changes the draft's title or files.
+  endpoint saveSpaceDraft: PATCH "/v0/spaces/{spaceId}/draft" {
+    path spaceId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body SaveSpaceDraftRequest
+    returns { space: Space }
+  }
+
+  /// Sets who may open it.
+  endpoint shareSpace: PUT "/v0/spaces/{spaceId}/sharing" {
+    path spaceId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body { kind: "server" } | { kind: "users", userIds: [String] }
+    returns { space: Space }
+  }
+
+  /// The bytes of the Space's picture, for whoever reads it.
+  endpoint getSpaceAvatar: GET "/v0/spaces/{spaceId}/avatar" {
+    path spaceId: String
+    returns Bytes
+  }
+
+  /// Sets the Space's picture: a PNG, JPEG, WebP or GIF of at most 8 MB. It makes no version.
+  endpoint putSpaceAvatar: PUT "/v0/spaces/{spaceId}/avatar" {
+    path spaceId: String
+    /// The version the change applies to.
+    header "If-Match"?: String
+    body Bytes
+    returns { space: Space }
+  }
+
+  /// Removes the Space's picture.
+  endpoint deleteSpaceAvatar: DELETE "/v0/spaces/{spaceId}/avatar" {
+    path spaceId: String
+    /// The version the change applies to.
+    header "If-Match"?: String
+    returns { space: Space }
+  }
+
+  /// Makes the draft the caller reviewed the version people open.
+  endpoint publishSpace: POST "/v0/spaces/{spaceId}/publish" {
+    path spaceId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body ReviewedDraft
+    returns { space: Space }
+  }
+
+  /// Throws the draft the caller reviewed away.
+  endpoint discardSpaceDraft: POST "/v0/spaces/{spaceId}/discard" {
+    path spaceId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body ReviewedDraft
+    returns { space: Space }
+  }
+
+  /// Deletes the Space with its data.
+  endpoint deleteSpace: POST "/v0/spaces/{spaceId}/delete" {
+    path spaceId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body {}
+    returns { spaceId: String, deleted: true }
+  }
+
+  /// Copies a version of it into a Space of the caller's own.
+  endpoint forkSpace: POST "/v0/spaces/{spaceId}/fork" {
+    path spaceId: String
+    body ForkSpaceRequest
+    returns 201 { space: Space }
+  }
+
+  /// Adds it to the caller's Spaces.
+  endpoint joinSpace: POST "/v0/spaces/{spaceId}/join" {
+    path spaceId: String
+    body {}
+    returns { spaceId: String, joined: Bool }
+  }
+
+  /// Takes it out of the caller's Spaces.
+  endpoint leaveSpace: POST "/v0/spaces/{spaceId}/leave" {
+    path spaceId: String
+    body {}
+    returns { spaceId: String, joined: Bool }
+  }
+
+  type CreateSpaceRequest {
+    type: "html"
+    title: String
+    sharing?: SpaceSharing
+    files: [SpaceFileInput]
+  }
+
+  type SaveSpaceDraftRequest {
+    title?: String
+    files?: [SpaceFileInput]
+    remove?: [String]
+    replaceAll?: Bool
+  }
+
+  /// One version file as a request names it: its whole text, or an upload.
+  type SpaceFileInput {
+    path: String
+    text?: String
+    uploadId?: String
+  }
+
+  type ReviewedDraft {
+    draftVersion: Int
+  }
+
+  type ForkSpaceRequest {
+    title?: String
+    /// A version number, `latest` or `published` for what people open, or `preview` for the draft.
+    version?: Int | "latest" | "published" | "preview"
+  }
+
+  /// One file of one version. Its bytes are stored once, by `sha256`.
+  type SpaceFile {
+    path: String
+    mimeType: String
+    size: Int
+    sha256: String
+    /// The picture's displayed size, its ThumbHash, and its still preview's size, when the daemon
+    /// measured it. Absent on files nobody measured.
+    width?: Int
+    height?: Int
+    thumbhash?: String
+    preview?: Size
+    /// Whether the picture is an animation clients can play, with more than one frame: an animated
+    /// GIF or WebP, or an APNG. Written only when it is.
+    animated?: Bool
+  }
+
+  /// A pixel size.
+  type Size {
+    width: Int
+    height: Int
+  }
+
+  /// The direct parent and exact version this Space copied. Following these edges recovers the
+  /// lineage. No lookup of the parent is required to open a fork.
+  type SpaceOrigin {
+    spaceId: String
+    version: Int
+  }
+
+  /// An app made of HTML files that people on the server open.
+  type Space {
+    id: String
+    type: "html"
+    title: String
+    ownerUserId: String
+    version: String
+    /// The version people open; null until it is published.
+    publishedVersion: Int?
+    draftVersion: Int?
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+    forkedFrom: SpaceOrigin?
+    /// Whether the caller may manage it: change, share, publish and delete it.
+    canShare: Bool
+    avatar: api.common.EntityAvatar?
+    /// Shown only to who may manage it.
+    sharing?: SpaceSharing
+    joined?: Bool
+  }
+
+  type SpaceSharing = { kind: "server" } | { kind: "users", userIds: [String] }
+
+  type SpaceVersion {
+    spaceId: String
+    number: Int
+    title: String
+    files: [SpaceFile]
+    createdBy: String
+    createdAt: api.common.Timestamp
+    publishedAt: api.common.Timestamp?
+    entryPath: String
+  }
+
+  /// The Space this one was forked from as it is now, and what changed there since.
+  type SpaceUpstream {
+    spaceId: String
+    version: Int
+    available: Bool
+    latestVersion?: Int
+    changes?: { added: [String], modified: [String], removed: [String] }
+  }
+
+  type SpaceLogEntry {
+    userId: String
+    level: "error" | "warn" | "info"
+    source: String
+    message: String
+    /// JSON, cut to its first 1,024 characters over 8 KiB.
+    data: Json?
+    /// By the page's own clock.
+    pageAt: api.common.Timestamp?
+    receivedAt: api.common.Timestamp
+    version: Int?
+    url: String?
+  }
+}

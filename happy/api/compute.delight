@@ -1,0 +1,647 @@
+// The computers agents work on: pools, nodes, runners, joining, approvals and upgrades.
+
+use "delight/api"
+
+import "common.delight"
+import "surfaces.delight"
+
+api compute {
+  title: "Computers"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// The configured runners; older daemons answer `404`.
+  endpoint listRunners: GET "/v0/runners" {
+    returns RunnerListResponse
+    serves: [local, cloud]
+  }
+
+  /// The server's pools of computers, the first the default one.
+  endpoint listPools: GET "/v0/compute/pools" {
+    returns { pools: [PoolView] }
+  }
+
+  /// Adds a pool.
+  endpoint createPool: POST "/v0/compute/pools" {
+    body CreatePoolRequest
+    returns 201 { pool: Pool }
+  }
+
+  /// One pool with its computers.
+  endpoint getPool: GET "/v0/compute/pools/{poolId}" {
+    path poolId: String
+    returns { pool: PoolView, nodes: [NodeView] }
+  }
+
+  /// Changes what the body names.
+  endpoint updatePool: PATCH "/v0/compute/pools/{poolId}" {
+    path poolId: String
+    body UpdatePoolRequest
+    returns { pool: Pool }
+  }
+
+  /// Deletes the pool and revokes its computers.
+  endpoint deletePool: DELETE "/v0/compute/pools/{poolId}" {
+    path poolId: String
+    returns { pool: Pool }
+  }
+
+  /// A single-use join token for the pool, shown once, with the commands that install a node with
+  /// it. The database keeps its SHA-256.
+  endpoint createPoolJoinToken: POST "/v0/compute/pools/{poolId}/join-tokens" {
+    path poolId: String
+    body CreatePoolJoinTokenRequest
+    returns 201 {
+      pool: String
+      token: String
+      expiresAt: Int
+      clusterUrl: String
+      commands: InstallCommands?
+      platforms: [String]
+      notice: String?
+    }
+  }
+
+  /// Asks every computer of a pool that is not revoked to run another supervisor version, each as
+  /// `upgrade` does. One that cannot change its version is listed with why, and the rest go on.
+  endpoint upgradePool: POST "/v0/compute/pools/{poolId}/upgrade" {
+    path poolId: String
+    body UpgradeRequest
+    returns { pool: String, version: String, nodes: [NodeUpgradeAnswer] }
+  }
+
+  /// Every computer the caller sees, or a pool's.
+  endpoint listNodes: GET "/v0/compute/nodes" {
+    query pool?: String
+    returns { nodes: [NodeView] }
+  }
+
+  /// One computer.
+  endpoint getNode: GET "/v0/compute/nodes/{nodeId}" {
+    path nodeId: String
+    returns { node: NodeView }
+  }
+
+  /// Revokes the computer: its token is refused from now on.
+  endpoint revokeNode: DELETE "/v0/compute/nodes/{nodeId}" {
+    path nodeId: String
+    returns { node: Node }
+  }
+
+  /// Lets nothing new onto the computer, and what runs there finish.
+  endpoint drainNode: POST "/v0/compute/nodes/{nodeId}/drain" {
+    path nodeId: String
+    returns { node: Node }
+  }
+
+  /// Takes new work again.
+  endpoint undrainNode: POST "/v0/compute/nodes/{nodeId}/undrain" {
+    path nodeId: String
+    returns { node: Node }
+  }
+
+  /// Asks a computer to run another supervisor version. The process serving it asks its boot
+  /// (`node.upgrade`) once nothing runs there; until then the node's `upgrade` says why it waits.
+  endpoint upgradeNode: POST "/v0/compute/nodes/{nodeId}/upgrade" {
+    path nodeId: String
+    body UpgradeRequest
+    returns { node: Node }
+  }
+
+  /// Withdraws a computer's upgrade; one its boot was already asked for goes on.
+  endpoint cancelNodeUpgrade: DELETE "/v0/compute/nodes/{nodeId}/upgrade" {
+    path nodeId: String
+    returns { node: Node }
+  }
+
+  /// The computers the caller sees: the nodes of `/v0/compute/nodes`, without pools.
+  endpoint listComputers: GET "/v0/computers" {
+    returns { computers: [NodeView] }
+  }
+
+  /// A single-use join token for a computer with `access`, shown once, with the commands that
+  /// install it. Any member who may use compute may join a private computer of their own, which
+  /// they then own; a shared one is the team's and needs `pools.manage`.
+  endpoint createComputerJoinToken: POST "/v0/computers/join-tokens" {
+    body CreateComputerJoinTokenRequest
+    returns 201 ComputerJoinToken
+  }
+
+  /// Connects the desktop app's own computer as a private one of the caller's: found again by its
+  /// installation, or made.
+  endpoint createPersonalConnectToken: POST "/v0/computers/personal/connect-tokens" {
+    body PersonalConnectRequest
+    returns PersonalConnectToken
+    errors ComputerRemoved
+  }
+
+  /// The requests to join the caller's private computers that wait for their answer.
+  endpoint listComputerApprovals: GET "/v0/computers/approvals" {
+    returns { approvals: [PendingComputerApproval] }
+  }
+
+  /// The owner approves or denies an agent's request to join their private computer, or changes
+  /// their answer (denying an approved agent revokes it), and the agent is told and woken (it joins
+  /// when it next calls join_computer). The pending requests of the agents it created are answered
+  /// with it, and each of those is told too. Anyone else's answer, or one to no request, is `404`.
+  /// The approval card `join_computer` shows answers the same way (`routes::genui_actions`).
+  endpoint decideComputerApproval: POST "/v0/computers/approvals/{computerId}/{agentId}" {
+    path computerId: String
+    path agentId: String
+    body DecideComputerApprovalRequest
+    returns { approval: ComputerApproval }
+  }
+
+  /// One computer.
+  endpoint getComputer: GET "/v0/computers/{computerId}" {
+    path computerId: String
+    returns { computer: NodeView }
+  }
+
+  /// Renames a computer, sets its description (`null` clears it), its idle limit (`null` follows
+  /// the team's) or whether it runs commands with `system`: `pools.manage`, or the owner of a
+  /// private computer.
+  endpoint updateComputer: PATCH "/v0/computers/{computerId}" {
+    path computerId: String
+    body UpdateComputerRequest
+    returns { computer: NodeView }
+  }
+
+  /// Deletes a computer for good: `pools.manage`, or the owner of a private computer, as PATCH. In
+  /// one transaction it is revoked, leaves its pool and every list, its calls are refused with
+  /// `computer_deleted`, and the agents on it are detached, each told at its next turn. The process
+  /// holding its link then ends it at once; any other one does at its next read of the node's
+  /// queue.
+  endpoint deleteComputer: DELETE "/v0/computers/{computerId}" {
+    path computerId: String
+    returns 204
+  }
+
+  /// What the last look for AI credentials on the computer found, for its owner.
+  endpoint getInferenceDiscovery: GET "/v0/computers/{computerId}/inference-discovery" {
+    path computerId: String
+    returns InferenceDiscovery
+  }
+
+  /// Asks the computer to look for AI credentials its owner is signed in with, or to import what
+  /// was found. The answer comes at once; the result by `computers.inference_discovery.updated`.
+  endpoint discoverInference: POST "/v0/computers/{computerId}/inference-discovery" {
+    path computerId: String
+    query onboarding?: Bool
+    query automatic?: Bool
+    body InferenceDiscoveryRequest
+    returns 202 InferenceDiscovery
+  }
+
+  /// A live sample of what the computer is doing. A private computer's is its owner's alone: what
+  /// runs on it is theirs, so `404` for anyone else, as for a computer that does not exist. `409`
+  /// when it is not connected.
+  endpoint getComputerMonitor: GET "/v0/computers/{computerId}/monitor" {
+    path computerId: String
+    returns { sample: api.surfaces.SystemMonitorSnapshot }
+  }
+
+  /// Moves an agent off a computer: its commands there stop, and a joined agent is detached until
+  /// it joins again (a private computer's approval stays; the owner denies to revoke it).
+  /// `pools.manage`, or the owner of a private computer; `404` when that agent holds no place
+  /// there.
+  endpoint releaseComputerAgent: DELETE "/v0/computers/{computerId}/agents/{agentId}" {
+    path computerId: String
+    path agentId: String
+    returns { released: String }
+  }
+
+  /// Connects a daemon's runner, a WebSocket.
+  endpoint connectRunner: GET "/v0/runners/connect" {
+    returns 101 Bytes
+    auth: runner
+    serves: [local]
+  }
+
+  error ComputerRemoved 410 { code: "computer_removed", error: String }
+
+  /// What a runner reported when it last connected.
+  type RunnerMachine {
+    version: String
+    platform: String
+    arch: String
+    hostname: String
+    /// Places the home project and bot folders.
+    home: String
+    /// The operating system release, as an agent working there is told it; older runners omit it.
+    osVersion?: String
+    /// The shell the runner's commands run in; older runners omit it.
+    shell?: String
+  }
+
+  /// One configured runner; tokens and transport addresses never appear.
+  type Runner {
+    id: api.common.RunnerId
+    name: String @minLength(1) @maxLength(128)
+    /// Whether this is the configured default runner.
+    default: Bool
+    status: "connected" | "disconnected"
+    /// Kept across daemon restarts; `null` before the runner has ever connected.
+    machine: RunnerMachine?
+    /// The runner protocol version in use, or `null` while disconnected.
+    protocol: Int?
+    /// When the status last changed.
+    since: api.common.Timestamp
+    /// A human-readable reason for the last disconnection.
+    reason: String?
+  }
+
+  /// `GET /v0/runners` — in ascending ID order.
+  type RunnerListResponse {
+    runners: [Runner] @maxLength(32)
+    version: api.common.ResourceVersion
+  }
+
+  /// `commands` for installing from `base` with these `env` assignments (`NAME='value'`), as root
+  /// unless `sudo` is empty.
+  type InstallCommands {
+    unix: String
+    windows: String
+  }
+
+  type PoolView {
+    id: String
+    name: String
+    kind: String
+    default: Bool
+    limits: ResourceLimits?
+    labels: Map<String, String>
+    version: String
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+    nodeCounts: PoolNodeCounts
+    sandboxCapacity: PoolCapacity
+  }
+
+  type ResourceLimits {
+    memory_bytes: Int
+    cpu_millis_per_second: Int
+    /// Not enforced: a command runs with no CPU-time limit. Kept so stored budgets still parse.
+    cpu_time_millis: Int
+    wall_time_millis: Int
+    /// Not enforced: a command on a computer runs with no process budget, bounded by the computer's
+    /// own process table. Kept so stored budgets still parse.
+    processes: Int
+    disk_bytes: Int
+    output_bytes: Int
+    open_files: Int
+    network_connections: Int
+    network_bytes: Int
+    network_time_millis: Int
+  }
+
+  type PoolNodeCounts {
+    total: Int
+    online: Int
+    offline: Int
+    draining: Int
+    enrolling: Int
+    revoked: Int
+  }
+
+  type PoolCapacity {
+    used: Int
+    total: Int?
+  }
+
+  type CreatePoolRequest {
+    id: String
+    name?: String
+    limits?: ResourceLimits
+    labels?: Map<String, String>
+  }
+
+  type Pool {
+    id: String
+    name: String
+    kind: String
+    default: Bool
+    limits: ResourceLimits?
+    labels: Map<String, String>
+    version: String
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+  }
+
+  type UpdatePoolRequest {
+    name?: String
+    limits?: ResourceLimits?
+    labels?: Map<String, String>
+    default?: Bool
+  }
+
+  type CreatePoolJoinTokenRequest {
+    ttlSeconds?: Int
+  }
+
+  type UpgradeRequest {
+    version: String
+  }
+
+  type NodeView {
+    id: String
+    pool: String
+    name: String?
+    status: "enrolling" | "online" | "offline" | "draining" | "revoked"
+    os: String?
+    arch: String?
+    hostname: String?
+    version: String?
+    osVersion: String?
+    shell: String?
+    backend: String?
+    /// Shared, or private to `joinedBy`; fixed when it was installed.
+    access: "shared" | "private"
+    /// Whether it can run restricted commands, and why not.
+    boundary: NodeBoundary
+    /// Whether it runs commands with `system`, as people see it.
+    system:
+      | { state: "unavailable" }
+      | { state: "off", user: String }
+      | {
+        state: "on"
+        user: String
+        enabledBy: String?
+        enabledAt: api.common.Timestamp
+      }
+    /// How many minutes an agent joined to it may go without a command before it is detached: null
+    /// follows the team's setting, 0 never.
+    idleDetachMinutes: Int?
+    features: NodeFeatures
+    host: HostResources?
+    enrolledAt: api.common.Timestamp?
+    lastSeenAt: api.common.Timestamp?
+    revokedAt: api.common.Timestamp?
+    /// When `status` last changed.
+    since: api.common.Timestamp
+    /// What happy-supervisor-boot last reported of its supervisor; null where boot did not start
+    /// it, or before it connected since the cluster learned of boot.
+    boot: NodeBoot?
+    /// The supervisor version a person last asked it to run, and how that goes.
+    upgrade: NodeUpgrade?
+    description: String?
+    /// The member who owns a private computer; `null` for a shared one.
+    owner: String?
+    /// The agents joined to it or placed on it now.
+    agents: [PlacedAgent]
+    /// How many minutes an agent joined to it may go without a command before it is detached: its
+    /// own `idleDetachMinutes`, else the team's; 0 never.
+    effectiveIdleDetachMinutes: Int
+    /// Always the largest integer, for clients that still read it: nothing limits how many agents a
+    /// computer takes.
+    concurrency: Int
+    /// Always `null`, for clients that still read it.
+    maxConcurrency: Int?
+  }
+
+  /// Whether the node can apply one mechanism, and why not when it cannot.
+  type NodeBoundary {
+    available: Bool
+    reason: String?
+  }
+
+  /// What a node can do, as the apps read it. Every happy-supervisor node takes tunnels and
+  /// releases, so those two are always true; MCP over stdio is Linux's alone.
+  type NodeFeatures {
+    webSocketTunnels: Bool
+    mcpStdio: Bool
+    releases: Bool
+  }
+
+  /// Host totals sampled at supervisor startup, not sandbox limits or current usage.
+  type HostResources {
+    cpuCores: Int?
+    totalMemoryBytes: Int?
+    totalDiskBytes: Int?
+  }
+
+  /// What boot reports, as NodeInfo `boot` and the event `node.boot` carry it, with when the
+  /// cluster heard it.
+  type NodeBoot {
+    /// Boot's own version; only an installer replaces it.
+    bootVersion: String
+    /// The supervisor version running, or starting when `state` is `starting`.
+    running: String?
+    /// The version boot keeps to go back to.
+    previous: String?
+    /// The version last asked for, until it runs.
+    target: String?
+    state: "idle" | "downloading" | "verifying" | "starting" | "failed"
+    /// With `failed`, why the last change failed.
+    error: String?
+    /// How many times `running` was restarted after exiting on its own.
+    restarts: Int
+    /// How it last exited.
+    lastExit: String?
+    /// When the cluster heard this, ms.
+    reportedAt: api.common.Timestamp
+  }
+
+  /// A version a person asked a computer to run, and how that goes.
+  type NodeUpgrade {
+    version: String
+    state: "waiting" | "sent" | "done" | "failed" | "refused"
+    /// Why it waits, or why it failed or was refused.
+    reason: ("busy" | "unanswered" | "not_under_boot" | "unsupported" | "boot_failed" | "timed_out")?
+    /// `reason` in a sentence: the supervisor's own words where it gave them.
+    detail: String?
+    requestedBy: String?
+    requestedAt: api.common.Timestamp
+    /// When `state`, `reason` or `detail` last changed.
+    changedAt: api.common.Timestamp
+  }
+
+  type PlacedAgent {
+    id: String
+    title: String?
+    /// When an agent joined to the node joined it or last ran a command there; `null` for one only
+    /// placed on it.
+    lastCommandAt: api.common.Timestamp?
+  }
+
+  type Node {
+    id: String
+    pool: String
+    name: String?
+    status: "enrolling" | "online" | "offline" | "draining" | "revoked"
+    os: String?
+    arch: String?
+    hostname: String?
+    version: String?
+    osVersion: String?
+    shell: String?
+    backend: String?
+    /// Shared, or private to `joinedBy`; fixed when it was installed.
+    access: "shared" | "private"
+    /// Whether it can run restricted commands, and why not.
+    boundary: NodeBoundary
+    /// Whether it runs commands with `system`, as people see it.
+    system:
+      | { state: "unavailable" }
+      | { state: "off", user: String }
+      | {
+        state: "on"
+        user: String
+        enabledBy: String?
+        enabledAt: api.common.Timestamp
+      }
+    /// How many minutes an agent joined to it may go without a command before it is detached: null
+    /// follows the team's setting, 0 never.
+    idleDetachMinutes: Int?
+    features: NodeFeatures
+    host: HostResources?
+    enrolledAt: api.common.Timestamp?
+    lastSeenAt: api.common.Timestamp?
+    revokedAt: api.common.Timestamp?
+    /// When `status` last changed.
+    since: api.common.Timestamp
+    /// What happy-supervisor-boot last reported of its supervisor; null where boot did not start
+    /// it, or before it connected since the cluster learned of boot.
+    boot: NodeBoot?
+    /// The supervisor version a person last asked it to run, and how that goes.
+    upgrade: NodeUpgrade?
+  }
+
+  type CreateComputerJoinTokenRequest {
+    access: "shared" | "private"
+    /// Accepted from older clients and ignored.
+    concurrency?: Int
+    name?: String
+    description?: String
+    ttlSeconds?: Int
+  }
+
+  /// A one-time token that joins a computer, with the commands that install the supervisor.
+  type ComputerJoinToken {
+    access: "shared" | "private"
+    concurrency: Int
+    token: String
+    expiresAt: api.common.Timestamp
+    clusterUrl: String
+    commands: InstallCommands
+    platforms: [String]
+    notice: String?
+  }
+
+  type DecideComputerApprovalRequest {
+    approve: Bool
+  }
+
+  type UpdateComputerRequest {
+    name?: String
+    description?: String?
+    /// Accepted from older clients and ignored.
+    concurrency?: Int
+    idleDetachMinutes?: Int?
+    /// Turns commands with `system` on or off there; a person's alone, never an agent's.
+    system?: Bool
+  }
+
+  /// The desktop app's own computer.
+  type PersonalConnectRequest {
+    /// The supervisor's, from its `ready` event: the same installation is the same computer.
+    installationId: String @minLength(1) @maxLength(128)
+    /// Names the computer when this makes it.
+    name?: String @maxLength(64)
+    /// Makes a computer again after it was removed.
+    reconnect?: Bool
+  }
+
+  /// Good for 5 minutes and one connection.
+  type PersonalConnectToken {
+    memberId: String
+    teamServer: Bool
+    computerId: String
+    nodeId: String
+    endpoint: String
+    token: String
+    expiresAt: Int
+    created: Bool
+  }
+
+  type NodeUpgradeAnswer {
+    id: String
+    /// Why this one cannot change its version; absent when it was asked to.
+    error?: { code: "not_under_boot", message: String }
+  }
+
+  /// A request to join one of the caller's private computers.
+  type PendingComputerApproval {
+    computerId: String
+    computerName: String?
+    agentId: String
+    agentTitle: String?
+    createdAt: api.common.Timestamp
+  }
+
+  type ComputerApproval {
+    computerId: String
+    agentId: String
+    requestedBy: String
+    state: "pending" | "approved" | "denied"
+    createdAt: api.common.Timestamp
+    decidedAt: api.common.Timestamp?
+  }
+
+  /// `{}` searches; `import` stores 1 to 32 of the items found.
+  type InferenceDiscoveryRequest {
+    import?: [{ itemId: String, scope?: "team" | "personal" }] @maxLength(32)
+  }
+
+  /// A look for AI credentials on the caller's personal computer. No secret is ever in it.
+  type InferenceDiscovery {
+    computerId: String
+    mode: ("search" | "import")?
+    /// `waiting` runs once the computer is connected.
+    status: "none" | "waiting" | "running" | "done" | "failed"
+    /// Where this member may import to.
+    scopes: { team: Bool, personal: Bool }
+    startedAt: api.common.Timestamp?
+    finishedAt: api.common.Timestamp?
+    error: { code: String, message: String }?
+    items: [InferenceFinding]
+    /// Picked items an import no longer found.
+    missing: [String]
+  }
+
+  type InferenceFinding {
+    /// Derived from the vendor, kind and place, never the secret: the same from look to look.
+    id: String
+    provider: String
+    providerName: String
+    kind: "api_key" | "oauth_token" | "oauth" | "aws_keys"
+    label: String
+    account: String?
+    name: String?
+    email: String?
+    plan: String?
+    last4: String?
+    source: {
+      kind: "shell_env" | "happy_agent" | "codex" | "claude_code" | "grok" | "aws"
+      detail: String
+    }
+    /// Importing it signs the command-line program out on that computer.
+    signsOut: Bool
+    result: InferenceFindingResult
+  }
+
+  type InferenceFindingResult =
+    | { kind: "checking" }
+    | { kind: "available", reason?: String }
+    | { kind: "imported", scope: "team" | "personal", providerId: String, credentialId: String }
+    | { kind: "duplicate", scope: "team" | "personal", providerId: String, credentialId: String }
+    | { kind: "failed", code: String, message: String }
+    | { kind: "unsupported", reason: String }
+}

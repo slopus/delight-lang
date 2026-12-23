@@ -1,0 +1,91 @@
+// Images, audio and video that messages and tools name by digest.
+
+use "delight/api"
+
+import "agents.delight"
+import "common.delight"
+
+api media {
+  title: "Media"
+  auth: bearer
+  serves: [local]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// Upload whole bytes independently of any conversation.
+  endpoint uploadMedia: PUT "/v0/media" {
+    query name: String
+    body Bytes
+    returns MediaResponse
+  }
+
+  /// Send a chunk, or probe with no `data`.
+  endpoint uploadMediaChunk: PUT "/v0/media/{mediaId}" {
+    path mediaId: String
+    query name: String
+    header "Content-Range": String
+    body Bytes
+    returns MediaChunkResponse
+  }
+
+  /// Original or variant, with Range and conditional reads.
+  /// Non-2xx variant answers throw HappyAgentApiError. Still `503 variant_not_ready` keeps the
+  /// placeholder and retries after Retry-After; other failures may fall back to the original.
+  /// Play falls back on any failure; unavailable variants answer `404 variant_unavailable`.
+  endpoint getMedia: GET "/v0/media/{mediaId}" {
+    path mediaId: String
+    returns Bytes
+  }
+
+  /// Cancel an upload or discard unreferenced uploaded media.
+  endpoint deleteMedia: DELETE "/v0/media/{mediaId}" {
+    path mediaId: String
+    returns 204
+  }
+
+  /// Lowercase hexadecimal SHA-256 of the media's original bytes.
+  type MediaId = api.agents.AttachmentId
+
+  /// Media has no name: each message, tool call, or artifact names its own use.
+  type Media {
+    id: api.agents.AttachmentId
+    mimeType: String @minLength(1) @maxLength(255)
+    size: api.agents.AttachmentSize
+    /// Displayed width in pixels, after image orientation or video rotation.
+    width?: Int @min(1)
+    /// Displayed height in pixels, after image orientation or video rotation.
+    height?: Int @min(1)
+    /// A video's length in whole milliseconds.
+    durationMs?: Int @min(0)
+    /// Standard base64 ThumbHash of the picture or video poster.
+    thumbhash?: String @minLength(1) @maxLength(128)
+    /// Pixels per point from the image's density; absent means 1.
+    scale?: Float @max(4)
+    preview?: MediaPreview
+    /// Client-playable GIF, WebP, APNG, or detected AVIF animation; never video or HEIC/HEIF.
+    animated?: true
+    kind: api.agents.AttachmentKind
+  }
+
+  /// A global upload still missing bytes; the upload retains its initiating name.
+  type MediaUpload = api.agents.AttachmentUpload
+
+  /// `201` from a global upload once the media exists.
+  type MediaResponse {
+    media: Media
+  }
+
+  /// A chunk or probe answers missing ranges or the complete media.
+  type MediaChunkResponse = MediaResponse | { upload: MediaUpload }
+
+  /// Pixel size of the bytes served by a media's preview address.
+  type MediaPreview {
+    width: Int @min(1)
+    height: Int @min(1)
+  }
+}

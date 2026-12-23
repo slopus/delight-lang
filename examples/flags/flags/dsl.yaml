@@ -23,3 +23,7 @@ checks:
     severity: warning
     code: unknown-attribute
     message: "`{attribute}` is not an attribute the app reports"
+
+highlight:
+  Flag: { $1: variable }
+  Rule: { $1: variable.parameter }

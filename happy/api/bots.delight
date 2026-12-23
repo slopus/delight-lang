@@ -1,0 +1,234 @@
+// Persistent agents people talk to, and ones exported to live in another app.
+
+use "delight/api"
+
+import "agents.delight"
+import "common.delight"
+import "members.delight"
+
+api bots {
+  title: "Bots"
+  auth: bearer
+  serves: [local, cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// Every bot, archived ones included.
+  endpoint listBots: GET "/v0/bots" {
+    returns BotListResponse
+  }
+
+  /// Creates the bot, its dedicated workspace, and its one agent.
+  endpoint createBot: POST "/v0/bots" {
+    body CreateBotRequest
+    returns 201 BotResponse
+  }
+
+  endpoint getBot: GET "/v0/bots/{botId}" {
+    path botId: String
+    returns BotResponse
+  }
+
+  /// Updates the display name or Stories switch.
+  endpoint renameBot: PATCH "/v0/bots/{botId}" {
+    path botId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body RenameBotRequest
+    returns BotResponse
+  }
+
+  /// Idempotent; the folder stays on disk.
+  endpoint archiveBot: POST "/v0/bots/{botId}/archive" {
+    path botId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body { mutationId?: String }
+    returns BotResponse
+  }
+
+  /// Restores the workspace and agent.
+  endpoint unarchiveBot: POST "/v0/bots/{botId}/unarchive" {
+    path botId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body { mutationId?: String }
+    returns BotResponse
+  }
+
+  /// Moves it in the bot catalog.
+  endpoint reorderBot: POST "/v0/bots/{botId}/reorder" {
+    path botId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body ReorderBotRequest
+    returns BotResponse
+  }
+
+  /// The picture bytes; `null` when unchanged.
+  endpoint getBotAvatar: GET "/v0/bots/{botId}/avatar" {
+    path botId: String
+    header "If-None-Match"?: String
+    returns Bytes
+    returns 304
+  }
+
+  /// The limit is 8 MB.
+  endpoint setBotAvatar: PUT "/v0/bots/{botId}/avatar" {
+    path botId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    body Bytes
+    returns BotResponse
+  }
+
+  endpoint deleteBotAvatar: DELETE "/v0/bots/{botId}/avatar" {
+    path botId: String
+    /// The version the change applies to.
+    header "If-Match": String
+    returns BotResponse
+  }
+
+  /// Sets a shared bot's own permissions, for its creator or an owner, each holding every
+  /// permission the change adds or removes and an owner-only one an owner alone. Audited.
+  endpoint setBotPermissions: PATCH "/v0/bots/{botId}/permissions" {
+    path botId: String
+    body SetPermissionsRequest
+    returns { bot: api.members.SharedBot }
+    serves: [cloud]
+  }
+
+  /// A WebSocket for a bridge that lends an exported bot a body elsewhere. Its frames are
+  /// happy-agent's `docs/exported-bot-protocol.md`, versioned on its own.
+  endpoint connectExportedBot: GET "/v0/exported-bots/connect" {
+    query protocol?: Int = 1
+    returns 101 Json
+    errors UnsupportedProtocol, ExportedBotUnavailable
+    auth: bridgeToken
+    serves: [local]
+  }
+
+  error UnsupportedProtocol 400 { code: "unsupported_protocol", error: String }
+  /// The export is off, or its bot is archived.
+  error ExportedBotUnavailable 503 { code: "exported_bot_unavailable", error: String }
+
+  /// A bot picture. Its bytes are served separately from the bot resource.
+  type BotAvatar {
+    kind: "image"
+    source: "user" | "generated"
+    thumbhash: String
+  }
+
+  /// A human display name: nonblank, bounded, and free of ASCII control characters.
+  type BotName = String @maxLength(256) @minLength(1) @pattern("^(?=.*\\S)[^\\x00-\\x1f\\x7f]+$")
+
+  /// The immutable local folder name chosen when a bot is created.
+  type BotUsername = String @maxLength(64) @minLength(1) @pattern("^[a-z][a-z0-9_]{0,63}$")
+
+  /// A stable daemon-provided bot kind. Clients must tolerate keys added by newer daemons.
+  type BotSystemKey = String @maxLength(64) @minLength(1) @pattern("^[a-z][a-z0-9_]{0,63}$")
+
+  /// A bot and its one independently versioned agent.
+  type Bot {
+    /// The bot's one agent, embedded in full for list rendering.
+    agent: api.agents.Agent
+    archivedAt: api.common.Timestamp?
+    avatar: BotAvatar?
+    /// Mirrors the dedicated workspace's compute.
+    compute: api.common.Compute
+    createdAt: api.common.Timestamp
+    id: api.common.Cuid2
+    /// Whether this bot has the `admin_bot` tool role. Older compatible daemons omit it.
+    isAdmin?: Bool
+    name: BotName
+    /// A generated label of at most 10 UTF-16 code units, absent until generated, after a rename,
+    /// and on older compatible daemons. Clients fall back to `name`.
+    shortName?: BotName
+    /// An opaque catalog sort key.
+    orderKey: String
+    status: "active" | "archived"
+    /// Built-in bot kind, or null for an ordinary bot. Older compatible daemons omit it.
+    systemKey?: BotSystemKey?
+    updatedAt: api.common.Timestamp
+    /// Immutable local snake_case name and folder name.
+    username: BotUsername
+    version: api.common.ResourceVersion
+    /// The bot's dedicated workspace, distinct from the bot and agent IDs.
+    workspaceId: api.common.Cuid2
+  }
+
+  /// `GET /v0/bots`
+  type BotListResponse {
+    bots: [Bot]
+  }
+
+  /// Every single-bot JSON route answers with this.
+  type BotResponse {
+    bot: Bot
+  }
+
+  /// `POST /v0/bots` — client-chosen child IDs require protocol 25+.
+  type CreateBotRequest {
+    mutationId?: api.common.MutationId
+    id?: api.common.Cuid2
+    workspaceId?: api.common.Cuid2
+    agentId?: api.common.Cuid2
+    /// Protocol 24+: omitted, the bot takes its display name from the first user message.
+    name?: BotName
+    /// Omitted, the daemon derives a unique username from `name`, or from `bot` without a name.
+    username?: BotUsername
+    /// Grants the new bot the `admin_bot` tool role. Omitted means non-admin.
+    isAdmin?: Bool
+  }
+
+  /// `PATCH /v0/bots/:botId` — the immutable username is deliberately absent.
+  type RenameBotRequest {
+    mutationId?: api.common.MutationId
+    name: BotName
+  }
+
+  /// `POST /v0/bots/:botId/reorder`
+  type ReorderBotRequest {
+    /// The bot to place this one after, or `null` to move it first.
+    afterId: api.common.Cuid2?
+    mutationId?: api.common.MutationId
+  }
+
+  /// Some fields of `Bot`: only those that change are present.
+  type BotChanges {
+    /// The bot's one agent, embedded in full for list rendering.
+    agent?: api.agents.Agent
+    archivedAt?: api.common.Timestamp?
+    avatar?: BotAvatar?
+    /// Mirrors the dedicated workspace's compute.
+    compute?: api.common.Compute
+    createdAt?: api.common.Timestamp
+    id?: api.common.Cuid2
+    /// Whether this bot has the `admin_bot` tool role. Older compatible daemons omit it.
+    isAdmin?: Bool
+    name?: BotName
+    /// A generated label of at most 10 UTF-16 code units, absent until generated, after a rename,
+    /// and on older compatible daemons. Clients fall back to `name`.
+    shortName?: BotName
+    /// An opaque catalog sort key.
+    orderKey?: String
+    status?: "active" | "archived"
+    /// Built-in bot kind, or null for an ordinary bot. Older compatible daemons omit it.
+    systemKey?: BotSystemKey?
+    updatedAt?: api.common.Timestamp
+    /// Immutable local snake_case name and folder name.
+    username?: BotUsername
+    version?: api.common.ResourceVersion
+    /// The bot's dedicated workspace, distinct from the bot and agent IDs.
+    workspaceId?: api.common.Cuid2
+  }
+
+  type SetPermissionsRequest {
+    permissions: [String]
+  }
+}

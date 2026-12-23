@@ -1,15 +1,18 @@
 // Loads DSL definitions: a folder with `dsl.yaml`, an Ohm grammar extending
 // Base, an AST mapping and checks. See docs/definitions.md.
 
-import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import * as ohm from 'ohm-js';
 import { parse as parseYaml } from 'yaml';
 
+import { readText, ROOT } from './assets.ts';
 import type { Check } from './checks.ts';
 import { DefinitionError } from './diagnostics.ts';
+import { type Format, readFormat } from './format.ts';
+import { readHighlight, type RuleHighlight } from './highlight.ts';
 import type { Template } from './lower.ts';
+import { type Syntax, type SyntaxSource, toSyntax } from './syntax.ts';
 
 export interface Definition {
   /** What `use` lines name it by, such as `delight/store`. */
@@ -21,36 +24,55 @@ export interface Definition {
   start: string;
   ast: Record<string, Template>;
   checks: Check[];
+  /** Its grammar and colours, for tree-sitter. */
+  syntax: Syntax;
+  /** Spaces around symbols, where they are not the usual ones. */
+  format: Format;
 }
 
 /** The folder holding the definitions that ship with the toolkit. */
-export const BUILTIN_DIR = resolve(import.meta.dirname, '../dsl');
+export const BUILTIN_DIR = join(ROOT, 'dsl');
 
-let base: { namespace: ohm.Namespace; ast: Record<string, Template> } | undefined;
+interface Base {
+  namespace: ohm.Namespace;
+  ast: Record<string, Template>;
+  checks: Check[];
+  highlight: Map<string, RuleHighlight>;
+  format: Format;
+}
+
+let base: Base | undefined;
 
 function loadBase() {
   if (base) return base;
   const dir = join(BUILTIN_DIR, 'base');
   const namespace = grammarsOf(join(dir, 'base.ohm'));
-  const yaml = readYaml(join(dir, 'base.yaml')) as { ast?: Record<string, Template> };
-  base = { namespace, ast: yaml.ast ?? {} };
+  const file = join(dir, 'base.yaml');
+  const yaml = readYaml(file) as { ast: Record<string, Template>; checks: Check[]; highlight: unknown; format: unknown };
+  const format = readFormat(yaml.format, file, namespace['Base']!);
+  base = { namespace, ast: yaml.ast, checks: yaml.checks, highlight: readHighlight(yaml.highlight, file), format };
   return base;
 }
 
+let host: { grammar: ohm.Grammar; ast: Record<string, Template> } | undefined;
+
 /** The host grammar (`src/host.ohm`) with the Base mapping. */
 export function hostGrammar(): { grammar: ohm.Grammar; ast: Record<string, Template> } {
+  if (host) return host;
   const { namespace, ast } = loadBase();
-  const grammar = grammarOf(join(import.meta.dirname, 'host.ohm'), namespace);
-  return {
+  const grammar = grammarOf(join(ROOT, 'src/host.ohm'), namespace);
+  host = {
     grammar,
     ast: {
       ...ast,
       File: '$0',
       Use: { kind: 'use', module: '$1', alias: '$3' },
+      Import: { kind: 'import', path: '$1' },
       Block: { kind: 'block', keyword: '$0', name: '$1', body: '$2', doc: '$doc' },
       body: '$text',
     },
   };
+  return host;
 }
 
 /**
@@ -65,11 +87,11 @@ export function loadDefinition(dir: string): Definition {
   for (const key of ['module', 'grammar', 'start']) {
     if (typeof d[key] !== 'string') throw new DefinitionError(`${file}: \`${key}\` must be a string`);
   }
-  const known = ['module', 'description', 'grammar', 'start', 'ast', 'checks'];
+  const known = ['module', 'description', 'grammar', 'start', 'ast', 'checks', 'highlight', 'format'];
   const unknown = Object.keys(d).filter((k) => !known.includes(k));
   if (unknown.length) throw new DefinitionError(`${file}: unknown keys ${unknown.join(', ')}`);
 
-  const { namespace, ast } = loadBase();
+  const { namespace, ast, checks, highlight, format } = loadBase();
   const grammar = grammarOf(join(dir, d['grammar'] as string), namespace);
   const start = d['start'] as string;
   if (!Object.hasOwn(grammar.rules, start)) {
@@ -85,14 +107,25 @@ export function loadDefinition(dir: string): Definition {
   if (d['checks'] !== undefined && !Array.isArray(d['checks'])) {
     throw new DefinitionError(`${file}: \`checks\` must be a list`);
   }
+  if (d['highlight'] === undefined) {
+    throw new DefinitionError(`${file}: \`highlight\` is missing: say which colour the names of each rule get`);
+  }
+  const merged = { ...ast, ...ownAst };
   return {
     module: d['module'] as string,
     path: dir,
     description: typeof d['description'] === 'string' ? d['description'] : null,
     grammar,
     start,
-    ast: { ...ast, ...ownAst },
-    checks: (d['checks'] ?? []) as Check[],
+    ast: merged,
+    format: new Map([...format, ...readFormat(d['format'], file, grammar)]),
+    checks: [...checks, ...((d['checks'] ?? []) as Check[])],
+    syntax: syntaxOf(file, {
+      grammar,
+      start,
+      ast: merged,
+      highlight: new Map([...highlight, ...readHighlight(d['highlight'], file)]),
+    }),
   };
 }
 
@@ -105,10 +138,32 @@ export function resolveModule(id: string, fromDir: string): string {
   return resolve(fromDir, id);
 }
 
+const loaded = new Map<string, Definition>();
+
+/** Loads module `id` for a file in `fromDir`, once. */
+export function loadModule(id: string, fromDir: string): Definition {
+  const dir = resolveModule(id, fromDir);
+  let definition = loaded.get(dir);
+  if (!definition) {
+    definition = loadDefinition(dir);
+    loaded.set(dir, definition);
+  }
+  return definition;
+}
+
+function syntaxOf(file: string, source: SyntaxSource): Syntax {
+  try {
+    return toSyntax(source);
+  } catch (e) {
+    if (e instanceof DefinitionError) throw new DefinitionError(`${file}: ${e.message}`);
+    throw e;
+  }
+}
+
 function readYaml(file: string): unknown {
   let text: string;
   try {
-    text = readFileSync(file, 'utf8');
+    text = readText(file);
   } catch {
     throw new DefinitionError(`${file}: cannot read`);
   }
@@ -121,7 +176,7 @@ function readYaml(file: string): unknown {
 
 function grammarsOf(file: string, namespace?: ohm.Namespace): ohm.Namespace {
   try {
-    return ohm.grammars(readFileSync(file, 'utf8'), namespace);
+    return ohm.grammars(readText(file), namespace);
   } catch (e) {
     throw new DefinitionError(`${file}: ${(e as Error).message}`);
   }
@@ -129,7 +184,7 @@ function grammarsOf(file: string, namespace?: ohm.Namespace): ohm.Namespace {
 
 function grammarOf(file: string, namespace: ohm.Namespace): ohm.Grammar {
   try {
-    return ohm.grammar(readFileSync(file, 'utf8'), namespace);
+    return ohm.grammar(readText(file), namespace);
   } catch (e) {
     throw new DefinitionError(`${file}: ${(e as Error).message}`);
   }

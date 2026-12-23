@@ -1,0 +1,111 @@
+name: Release
+run-name: Release ${{ github.ref_name }}
+
+# Started by hand only. See docs/releasing.md.
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: What changed, in Markdown. Empty lists the commits.
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Check and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Read the version
+        id: version
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "Releases are made from main." >&2
+            exit 1
+          fi
+          tag="v$(node -p 'require("./package.json").version')"
+          if [[ -n "$(git ls-remote --tags origin "refs/tags/$tag")" ]]; then
+            echo "$tag is already released: set a new version in package.json." >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - run: npm ci
+      - run: npm run check
+      - run: npm run binary -- linux-x64 linux-arm64 darwin-x64 darwin-arm64 win32-x64
+      - name: Checksums
+        working-directory: dist
+        run: |
+          rm -f delight
+          sha256sum delight-* > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: binaries
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  try:
+    name: Try ${{ matrix.binary }}
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, binary: delight-linux-x64 }
+          - { runner: ubuntu-24.04-arm, binary: delight-linux-arm64 }
+          - { runner: macos-15-intel, binary: delight-darwin-x64 }
+          - { runner: macos-15, binary: delight-darwin-arm64 }
+          - { runner: windows-2025, binary: delight-win32-x64.exe }
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: binaries
+          path: dist
+      - shell: bash
+        env:
+          BINARY: dist/${{ matrix.binary }}
+        run: |
+          chmod +x "$BINARY"
+          scripts/smoke.sh "$BINARY"
+
+  publish:
+    name: Publish ${{ needs.build.outputs.tag }}
+    needs: [build, try]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: binaries
+          path: dist
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          (cd dist && sha256sum --check SHA256SUMS)
+          notes=(--generate-notes)
+          if [[ -n "$NOTES" ]]; then notes=(--notes "$NOTES"); fi
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "Delight $TAG" "${notes[@]}"

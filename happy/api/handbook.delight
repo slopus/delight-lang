@@ -1,0 +1,391 @@
+// The server's handbook for its agents: pages edited together as drafts and applied as change sets.
+
+use "delight/api"
+
+import "common.delight"
+
+api handbook {
+  title: "Handbook"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// The team's tree and the caller's own, whose private root is made now if they had none.
+  endpoint listHandbook: GET "/v0/handbook" {
+    returns {
+      folders: [HandbookFolder]
+      items: [HandbookItem]
+      cursor: String
+      access: HandbookRights
+    }
+  }
+
+  /// A new page, never applied yet.
+  endpoint createHandbookItem: POST "/v0/handbook" {
+    body CreateHandbookItemRequest
+    returns 201 { item: HandbookItem }
+  }
+
+  /// Makes the drafts at the sequence numbers the caller reviewed the pages' next revisions: every
+  /// item or none. `changeset` is null when no item changed.
+  endpoint applyHandbook: POST "/v0/handbook/apply" {
+    body ApplyHandbookRequest
+    returns { changeset: HandbookChangeset? }
+    errors Stale, Removed, HandbookBudget, SecurityBudget
+  }
+
+  /// Who applied what, oldest first; `after` is a changeset ID.
+  endpoint listHandbookChangesets: GET "/v0/handbook/changesets" {
+    query after?: String
+    query limit?: Int
+    returns { changesets: [HandbookChangeset], nextAfter: String? }
+  }
+
+  /// A new folder.
+  endpoint createHandbookFolder: POST "/v0/handbook/folders" {
+    body CreateHandbookFolderRequest
+    returns 201 { folder: HandbookFolder }
+  }
+
+  /// Renames or moves the folder.
+  endpoint updateHandbookFolder: PATCH "/v0/handbook/folders/{folderId}" {
+    path folderId: String
+    body UpdateHandbookFolderRequest
+    returns { folder: HandbookFolder }
+  }
+
+  /// Deletes an empty folder.
+  endpoint deleteHandbookFolder: DELETE "/v0/handbook/folders/{folderId}" {
+    path folderId: String
+    query mutationId?: api.common.MutationId
+    returns {}
+  }
+
+  /// One page with its applied Markdown, or an older revision's, or its draft's at `seq`. Not both.
+  endpoint getHandbookItem: GET "/v0/handbook/{itemId}" {
+    path itemId: String
+    query revision?: Int
+    query seq?: Int
+    returns HandbookItemText
+  }
+
+  /// Changes the page's details, or moves it.
+  endpoint updateHandbookItem: PATCH "/v0/handbook/{itemId}" {
+    path itemId: String
+    body UpdateHandbookItemRequest
+    returns { item: HandbookItem }
+  }
+
+  /// The draft as a Yjs update: everything the caller's state vector lacks.
+  endpoint getHandbookState: GET "/v0/handbook/{itemId}/state" {
+    path itemId: String
+    query seq?: Int
+    query stateVector?: String
+    returns HandbookState
+  }
+
+  /// Who changed the draft and when, oldest first, without the changes.
+  endpoint listHandbookUpdates: GET "/v0/handbook/{itemId}/updates" {
+    path itemId: String
+    query afterSeq?: Int
+    query limit?: Int
+    returns { updates: [HandbookUpdate], nextAfterSeq: Int? }
+  }
+
+  /// Applies a Yjs update to the draft.
+  endpoint sendHandbookUpdate: POST "/v0/handbook/{itemId}/updates" {
+    path itemId: String
+    body SendHandbookUpdateRequest
+    returns { seq: Int }
+  }
+
+  /// Sends the draft's live updates and presence to one of the caller's open event streams.
+  endpoint subscribeHandbook: POST "/v0/handbook/{itemId}/subscribe" {
+    path itemId: String
+    body HandbookStreamRequest
+    returns { seq: Int }
+  }
+
+  /// Stops them.
+  endpoint unsubscribeHandbook: POST "/v0/handbook/{itemId}/unsubscribe" {
+    path itemId: String
+    body HandbookStreamRequest
+    returns {}
+  }
+
+  /// Tells the others editing where the caller is.
+  endpoint sendHandbookPresence: POST "/v0/handbook/{itemId}/presence" {
+    path itemId: String
+    body SendHandbookPresenceRequest
+    returns {}
+  }
+
+  /// Puts the draft back to what is applied.
+  endpoint discardHandbookDraft: POST "/v0/handbook/{itemId}/discard" {
+    path itemId: String
+    body DiscardHandbookDraftRequest
+    returns { seq: Int }
+  }
+
+  /// Puts the draft back to an earlier point: `seq` or `revision`.
+  endpoint restoreHandbookItem: POST "/v0/handbook/{itemId}/restore" {
+    path itemId: String
+    body RestoreHandbookItemRequest
+    returns { seq: Int }
+  }
+
+  /// Removes the page for good: agents no longer see it, and it stays readable.
+  endpoint removeHandbookItem: POST "/v0/handbook/{itemId}/remove" {
+    path itemId: String
+    body RemoveHandbookItemRequest
+    returns { changeset: HandbookChangeset }
+  }
+
+  /// The page's applied revisions, oldest first.
+  endpoint listHandbookRevisions: GET "/v0/handbook/{itemId}/revisions" {
+    path itemId: String
+    query afterRevision?: Int
+    query limit?: Int
+    returns { revisions: [HandbookRevision], nextAfterRevision: Int? }
+  }
+
+  /// One revision with its Markdown and changeset.
+  endpoint getHandbookRevision: GET "/v0/handbook/{itemId}/revisions/{revision}" {
+    path itemId: String
+    path revision: String
+    returns HandbookRevisionText
+  }
+
+  /// The draft's changes grouped by who made them, newest first.
+  endpoint listHandbookSessions: GET "/v0/handbook/{itemId}/sessions" {
+    path itemId: String
+    query beforeSeq?: Int
+    query limit?: Int
+    returns { sessions: [HandbookSession], nextBeforeSeq: Int? }
+  }
+
+  error Stale 409 { code: "stale", error: String }
+  error Removed 409 { code: "removed", error: String }
+  error HandbookBudget 409 { code: "handbook_budget", error: String }
+  error SecurityBudget 409 { code: "security_budget", error: String }
+
+  type HandbookFolder {
+    id: String
+    parentId: String?
+    name: String
+    icon: String?
+    order: String
+    private: Bool
+    ownerUserId: String?
+    createdBy: String?
+    createdByAgentId: String?
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+  }
+
+  type HandbookItem {
+    id: String
+    folderId: String?
+    title: String
+    description: String
+    alwaysInContext: Bool
+    security: Bool
+    order: String
+    private: Bool
+    ownerUserId: String?
+    createdBy: String?
+    createdByAgentId: String?
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+    lastEditorUserId: String?
+    draftSeq: Int
+    pending: Bool
+    pendingUserIds: [String]
+    pendingAgentIds: [String]
+    applied: {
+      revision: Int
+      seq: Int
+      appliedBy: String
+      appliedAt: api.common.Timestamp
+      security: Bool
+    }?
+    removedAt: api.common.Timestamp?
+  }
+
+  /// The team tree's rights as the list answers them, so clients show what the caller may do.
+  type HandbookRights {
+    edit: Bool
+    organize: Bool
+    apply: Bool
+    security: Bool
+  }
+
+  type CreateHandbookItemRequest {
+    id?: String
+    folderId?: String
+    title: String
+    description?: String
+    alwaysInContext?: Bool
+    security?: Bool
+    text?: String
+    mutationId: String
+  }
+
+  type ApplyHandbookRequest {
+    mutationId: String
+    note?: String
+    items: [ApplyHandbookItem]
+  }
+
+  type ApplyHandbookItem {
+    id: String
+    baseSeq: Int
+  }
+
+  type CreateHandbookFolderRequest {
+    id?: String
+    parentId?: String
+    name: String
+    icon?: String
+    mutationId: String
+  }
+
+  type UpdateHandbookFolderRequest {
+    name?: String
+    icon?: String?
+    parentId?: String?
+    order?: String
+    mutationId: String
+  }
+
+  type UpdateHandbookItemRequest {
+    title?: String
+    description?: String
+    alwaysInContext?: Bool
+    security?: Bool
+    order?: String
+    folderId?: String?
+    mutationId: String
+  }
+
+  /// `state` with no transaction open around object storage.
+  type HandbookState {
+    seq: Int
+    update: String
+    stateVector: String
+  }
+
+  type SendHandbookUpdateRequest {
+    mutationId: String
+    update: String
+  }
+
+  type HandbookStreamRequest {
+    streamId: String
+  }
+
+  type SendHandbookPresenceRequest {
+    streamId: String
+    awarenessClientId: Int
+    update: String
+  }
+
+  type DiscardHandbookDraftRequest {
+    mutationId: String
+  }
+
+  type RestoreHandbookItemRequest {
+    seq?: Int
+    revision?: Int
+    mutationId: String
+  }
+
+  type RemoveHandbookItemRequest {
+    mutationId: String
+    note?: String
+  }
+
+  type HandbookChangeset {
+    id: String
+    private: Bool
+    ownerUserId: String?
+    appliedBy: String
+    appliedAt: api.common.Timestamp
+    note: String?
+    items: [HandbookChangesetItem]
+  }
+
+  type HandbookChangesetItem {
+    itemId: String
+    revision: Int
+    removed: Bool
+  }
+
+  /// A revision as the API shows it, with its changeset's note.
+  type HandbookRevision {
+    revision: Int
+    seq: Int
+    title: String
+    description: String
+    alwaysInContext: Bool
+    security: Bool
+    appliedBy: String
+    appliedAt: api.common.Timestamp
+    contributors: [String]
+    contributorAgentIds: [String]
+    changesetId: String
+    note: String?
+  }
+
+  /// `revision` with no transaction open around object storage: the revision and its changeset read
+  /// with SQL alone, its Markdown fetched after.
+  type HandbookRevisionText {
+    revision: Int
+    seq: Int
+    title: String
+    description: String
+    alwaysInContext: Bool
+    security: Bool
+    appliedBy: String
+    appliedAt: api.common.Timestamp
+    contributors: [String]
+    contributorAgentIds: [String]
+    changesetId: String
+    note: String?
+    changeset: HandbookChangeset
+    markdown: String
+  }
+
+  type HandbookSession {
+    fromSeq: Int
+    toSeq: Int
+    actor: { userId: String?, agentId: String? }
+    startedAt: api.common.Timestamp
+    endedAt: api.common.Timestamp
+    changes: Int
+    appliedRevision?: Int
+  }
+
+  type HandbookUpdate {
+    seq: Int
+    actor: { userId: String?, agentId: String? }
+    source: String
+    mutationId: String?
+    createdAt: api.common.Timestamp
+    size: Int
+  }
+
+  type HandbookItemText {
+    item: HandbookItem
+    /// Null for a page never applied.
+    markdown: String?
+    revision: Int?
+    seq: Int?
+  }
+}

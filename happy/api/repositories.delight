@@ -1,0 +1,280 @@
+// The git repositories of a server, and what agents checked out of them.
+
+use "delight/api"
+
+import "clusterSecrets.delight"
+import "common.delight"
+
+api repositories {
+  title: "Repositories"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// What a repository at `url` may pin for the caller, oldest first: the team git credentials of
+  /// the secret catalog the caller may use, each for the URL's transport and reading the
+  /// repository.
+  endpoint listPinnableCredentials: GET "/v0/git/pinnable" {
+    query url: String
+    returns { credentials: [{ credentialId: String, secret: api.clusterSecrets.ClusterSecret }] }
+  }
+
+  /// The server's git repositories the caller may see.
+  endpoint listRepositories: GET "/v0/repositories" {
+    returns { repositories: [Repository] }
+  }
+
+  /// Adds one and checks it.
+  endpoint createRepository: POST "/v0/repositories" {
+    body CreateRepositoryRequest
+    returns 201 { repository: Repository }
+    errors NameTaken, RepositoryExists
+  }
+
+  /// Whether a repository can be reached, before it is added.
+  endpoint checkRepositoryUrl: POST "/v0/repositories/check" {
+    body CheckRepositoryUrlRequest
+    returns { check: RepositoryCheck }
+  }
+
+  /// One repository and the agents it is attached to.
+  endpoint getRepository: GET "/v0/repositories/{repositoryId}" {
+    path repositoryId: String
+    returns { repository: Repository, agents: [RepositoryAgent] }
+  }
+
+  /// Changes its name, default branch or credential.
+  endpoint updateRepository: PATCH "/v0/repositories/{repositoryId}" {
+    path repositoryId: String
+    header "If-Match"?: String
+    body UpdateRepositoryRequest
+    returns { repository: Repository }
+    errors NameTaken
+  }
+
+  /// Removes it from the server, with every agent's checkout of it.
+  endpoint deleteRepository: DELETE "/v0/repositories/{repositoryId}" {
+    path repositoryId: String
+    returns { repository: Repository }
+  }
+
+  /// Whether it can be reached now.
+  endpoint checkRepository: POST "/v0/repositories/{repositoryId}/check" {
+    path repositoryId: String
+    returns { check: RepositoryCheck }
+  }
+
+  /// Its branches, as its host lists them now.
+  endpoint listBranches: GET "/v0/repositories/{repositoryId}/branches" {
+    path repositoryId: String
+    returns {
+      branches: [{ name: String, commit: String }]
+      defaultBranch: String?
+      truncated: Bool
+    }
+  }
+
+  endpoint getRepositoryAvatar: GET "/v0/repositories/{repositoryId}/avatar" {
+    path repositoryId: String
+    returns Bytes
+  }
+
+  /// Sets its picture.
+  endpoint putRepositoryAvatar: PUT "/v0/repositories/{repositoryId}/avatar" {
+    path repositoryId: String
+    body Bytes
+    returns { repository: Repository }
+  }
+
+  /// Removes its picture.
+  endpoint deleteRepositoryAvatar: DELETE "/v0/repositories/{repositoryId}/avatar" {
+    path repositoryId: String
+    returns { repository: Repository }
+  }
+
+  /// The repositories checked out in the agent's workspace, by folder.
+  endpoint listAgentCheckouts: GET "/v0/agents/{agentId}/checkouts" {
+    path agentId: String
+    returns { checkouts: [Checkout] }
+  }
+
+  /// The repositories checked out by the agent and every agent below it that is not archived, in
+  /// the order they were first checked out.
+  endpoint listAgentRepositories: GET "/v0/agents/{agentId}/repositories" {
+    path agentId: String
+    returns { repositories: [RepositoryUse] }
+  }
+
+  /// Forgets the checkout. Its folder stays on the computer as plain files.
+  endpoint deleteAgentCheckout: DELETE "/v0/agents/{agentId}/checkouts/{checkoutId}" {
+    path agentId: String
+    path checkoutId: String
+    returns { deleted: true }
+  }
+
+  error NameTaken 409 { code: "name_taken", error: String }
+  error RepositoryExists 409 { code: "repository_exists", error: String }
+
+  type CreateRepositoryRequest {
+    id?: String
+    name?: String
+    url: String
+    defaultBranch?: String
+    credentialId?: String
+    mutationId?: String
+  }
+
+  type CheckRepositoryUrlRequest {
+    url: String
+    credentialId?: String
+  }
+
+  type UpdateRepositoryRequest {
+    name?: String
+    defaultBranch?: String?
+    credentialId?: String?
+    mutationId?: String
+  }
+
+  /// A repository checked out in an agent's workspace. It lives on the computer it was made on.
+  type Checkout {
+    id: String
+    agentId: String
+    /// Null until a computer answered it.
+    computerId: String?
+    folder: String
+    /// The repository as it was checked out.
+    repository: {
+      id: String
+      name: String
+      url: String
+      defaultBranch: String?
+      avatar: RepositoryAvatar?
+    }
+    branch: String
+    sourceRef: String?
+    sourceCommit: String?
+    status: "pending" | "ready" | "failed"
+    error: { code: String, message: String }?
+    head: String?
+    changes: CheckoutChanges?
+    version: String
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+  }
+
+  /// An avatar as clients see it; `digest` keys the bytes at `/v0/repositories/:id/avatar`.
+  type RepositoryAvatar {
+    kind: "image"
+    thumbhash: String
+    source: "user"
+    digest: String
+  }
+
+  /// One of the server's git repositories.
+  type Repository {
+    id: String
+    name: String
+    url: String
+    host: String
+    path: String
+    transport: "https" | "ssh"
+    defaultBranch: String?
+    description: String?
+    visibility: ("public" | "private" | "internal")?
+    /// The git credential it pins.
+    credentialId: String?
+    avatar: RepositoryAvatar?
+    lastCheck: { ok: Bool, error: { code: String, message: String }?, checkedAt: api.common.Timestamp }?
+    createdBy: String
+    version: String
+    createdAt: api.common.Timestamp
+    updatedAt: api.common.Timestamp
+    authentication: RepositoryAuthentication
+    /// What the caller's policies let them do with it.
+    policy?: RepositoryAccess
+  }
+
+  /// How git signs in for it.
+  type RepositoryAuthentication =
+    | { kind: "none" }
+    | { kind: "credential", credentialId: String }
+    | {
+      kind: "plugin"
+      plugin: { id: String, installationId: String }
+      method: ("github_app" | "ssh_key" | "password" | "token")?
+      account: String?
+      status: "active" | "suspended" | "missing"
+    }
+
+  type RepositoryAccess {
+    policies: [String]
+    actions: Map<String, Bool>
+  }
+
+  type RepositoryAgent {
+    id: String?
+    title: String?
+    branch: String?
+    checkout: String?
+  }
+
+  /// Whether a repository answered, and what it advertised.
+  type RepositoryCheck {
+    ok: Bool
+    transport: "https" | "ssh"
+    credentialId: String?
+    defaultBranch: String?
+    head: String?
+    branches: Int?
+    error: { code: String, message: String }?
+    checkedAt: api.common.Timestamp
+  }
+
+  /// What a checkout changed against the commit it started from, as Git counts it.
+  type CheckoutChanges {
+    base?: String?
+    changedFiles: Int
+    insertions: Int
+    deletions: Int
+    /// Counts mean nothing unless it is `ready`.
+    comparison: "ready" | "unavailable"
+    files?: [CheckoutFile]
+  }
+
+  type CheckoutFile {
+    path: String
+    previousPath?: String?
+    status: String
+    binary?: Bool
+    insertions?: Int
+    deletions?: Int
+  }
+
+  /// A repository as an agent's whole tree uses it, shown as it is now.
+  type RepositoryUse {
+    repositoryId: String
+    name: String
+    path: String
+    host: String
+    avatar: api.common.EntityAvatar?
+    avatarUrl: String?
+    checkouts: [{
+      checkoutId: String
+      agentId: String
+      folder: String
+      branch: String
+      status: "pending" | "ready" | "failed"
+      /// The agent is held to this checkout.
+      scoped: Bool
+      computer: { id: String, name: String? }?
+      changes: { changedFiles: Int, insertions: Int, deletions: Int, comparison: "ready" | "unavailable" }?
+    }]
+  }
+}

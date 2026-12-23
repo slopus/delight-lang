@@ -7,22 +7,31 @@ start: Store
 # README.md; every default is written out, so consumers never apply one.
 ast:
   Store:
+    settings: { $object: { $filter: $0, kind: setting } }
+    types: { $filter: $0, kind: type }
+    enums: { $filter: $0, kind: enum }
     state: { $filter: $0, kind: state }
     eager: { $filter: $0, kind: eager }
     lazy: { $filter: $0, kind: lazy }
+    derived: { $filter: $0, kind: derived }
     mutations: { $filter: $0, kind: mutation }
+    actions: { $filter: $0, kind: action }
     screens: { $filter: $0, kind: screen }
-  Opt: $0
+  Setting: { kind: setting, key: $0, value: $2 }
 
   State:
     kind: state
     name: $1
     doc: $doc
-    type: $3
-    default: $5
-    persist: { $or: [{ $get: $6, field: persist }, false] }
+    params: { $or: [$2, []] }
+    type: $4
+    default: $6
+    persist: { $or: [{ $get: $7, field: persist }, false] }
   StateOptions: { $object: $1 }
   StateOption: { key: persist, value: $2 }
+  DefaultList: $1
+  DefaultObject: { $object: $1 }
+  DefaultEntry: { key: $0, value: $2 }
 
   Eager:
     kind: eager
@@ -31,18 +40,16 @@ ast:
     type: $3
     source: $5
     blocking: { $or: [{ $get: $6, field: blocking }, true] }
-    persist: { $or: [{ $get: $6, field: persist }, false] }
     refresh:
       everyMs: { $or: [{ $get: { $get: $6, field: refresh }, field: every }, null] }
       onForeground: { $or: [{ $get: { $get: $6, field: refresh }, field: foreground }, false] }
+    live: { $or: [{ $get: $6, field: live }, []] }
+    refetch: { $or: [{ $get: $6, field: refetch }, []] }
+    key: { $or: [{ $get: $6, field: key }, null] }
+    page: { $or: [{ $get: $6, field: page }, null] }
+    persist: { $or: [{ $get: $6, field: persist }, false] }
   EagerOptions: { $object: $1 }
-  EagerOption_persist: { key: persist, value: $2 }
   EagerOption_blocking: { key: blocking, value: $2 }
-  EagerOption_refresh: { key: refresh, value: $2 }
-  Refresh_list: { $object: $1 }
-  Refresh_one: { $object: [$0] }
-  RefreshWhen_foreground: { key: foreground, value: true }
-  RefreshWhen_every: { key: every, value: $0 }
 
   Lazy:
     kind: lazy
@@ -54,6 +61,11 @@ ast:
     sync: { $or: [{ $get: $7, field: sync }, open] }
     staleMs: { $or: [{ $get: $7, field: stale }, null] }
     evictMs: { $or: [{ $get: $7, field: evict }, null] }
+    refresh:
+      everyMs: { $or: [{ $get: { $get: $7, field: refresh }, field: every }, null] }
+      onForeground: { $or: [{ $get: { $get: $7, field: refresh }, field: foreground }, false] }
+    live: { $or: [{ $get: $7, field: live }, []] }
+    refetch: { $or: [{ $get: $7, field: refetch }, []] }
     key: { $or: [{ $get: $7, field: key }, null] }
     page: { $or: [{ $get: $7, field: page }, null] }
     persist: { $or: [{ $get: $7, field: persist }, false] }
@@ -61,9 +73,25 @@ ast:
   LazyOption_sync: { key: sync, value: $2 }
   LazyOption_stale: { key: stale, value: $2 }
   LazyOption_evict: { key: evict, value: $2 }
-  LazyOption_key: { key: key, value: $2 }
-  LazyOption_page: { key: page, value: $2 }
-  LazyOption_persist: { key: persist, value: $2 }
+
+  SyncOption_persist: { key: persist, value: $2 }
+  SyncOption_refresh: { key: refresh, value: $2 }
+  SyncOption_key: { key: key, value: $2 }
+  SyncOption_page: { key: page, value: $2 }
+  SyncOption_live: { key: live, value: $2 }
+  SyncOption_refetch: { key: refetch, value: $2 }
+  Refresh_list: { $object: $1 }
+  Refresh_one: { $object: [$0] }
+  RefreshWhen_foreground: { key: foreground, value: true }
+  RefreshWhen_every: { key: every, value: $0 }
+
+  Derived:
+    kind: derived
+    name: $1
+    doc: $doc
+    params: { $or: [$2, []] }
+    type: $4
+    from: $6
 
   Mutation:
     kind: mutation
@@ -73,9 +101,18 @@ ast:
     target: $4
     optimistic: { $or: [{ $get: $5, field: optimistic }, []] }
     invalidates: { $or: [{ $get: $5, field: invalidates }, []] }
+    changes: { $or: [{ $get: $5, field: changes }, []] }
   MutationOptions: { $object: $1 }
   MutationOption_optimistic: { key: optimistic, value: $2 }
   MutationOption_invalidates: { key: invalidates, value: $2 }
+  MutationOption_changes: { key: changes, value: $2 }
+
+  Action:
+    kind: action
+    name: $1
+    doc: $doc
+    params: { $or: [$2, []] }
+    changes: $4
 
   Screen:
     kind: screen
@@ -89,7 +126,7 @@ ast:
   ScreenOption_prefetch: { key: prefetch, value: $2 }
 
   Params: $1
-  Param: { kind: param, name: $0, type: $2 }
+  Param: { kind: param, name: $0, optional: { $has: $1 }, type: $3 }
 
   Call: { kind: call, endpoint: $0, args: { $or: [$1, {}] } }
   Args: { $object: $1 }
@@ -103,12 +140,23 @@ ast:
 
   Entries_list: $1
   Entries_one: [$0]
-  EntryRef: { kind: entry, name: $0, args: { $or: [$1, {}] } }
+  EntryRef:
+    kind: entry
+    name: $0
+    args: { $or: [{ $get: $1, field: args }, {}] }
+    every: { $or: [{ $get: $1, field: every }, false] }
+  EntryArgs_every: { args: { $object: $1 }, every: true }
+  EntryArgs_exact: { args: $0, every: false }
+
+  Events_list: $1
+  Events_one: [$0]
+  EventRef: { kind: eventRef, name: $0 }
 
 # What lowering cannot see (docs/definitions.md). Unknown options and values
-# of the wrong form are already syntax errors.
+# of the wrong form are already syntax errors. Types, enums and fields are
+# checked by dsl/base/base.yaml.
 checks:
-  # Names. state, eager, lazy and mutation share one namespace.
+  # Names. Everything but screens and types shares one namespace.
   - unique: name
     on: state
     namespace: entries
@@ -118,46 +166,75 @@ checks:
     namespace: entries
     declare: data
   - unique: name
+    on: derived
+    namespace: entries
+    declare: derived
+  - unique: name
     on: mutation
     namespace: entries
     declare: mutation
+  - unique: name
+    on: action
+    namespace: entries
+    declare: action
   - unique: name
     on: screen
     declare: screen
   - unique: name
     on: param
-    within: [lazy, mutation, screen]
+    within: [state, lazy, derived, mutation, action, screen]
     declare: param
 
-  - assert: { field: default, exists: true }
+  - assert: { field: default, missing: false }
     on: state
-    unless: { field: type.kind, equals: optional }
+    unless: { field: type.kind, equals: nullable }
     at: name
     code: state-default
-    message: "state `{name}` needs a default unless its type is optional (`T?`)"
+    message: "state `{name}` needs a default unless its type is nullable (`T?`)"
 
   # References.
-  - ref: name
-    on: named
-    to: type
-    builtins: { String: 0, Int: 0, Float: 0, Bool: 0, Date: 0, Timestamp: 0, Json: 0, Map: 2 }
-    arguments: { ref: "args[*]", decl: "params[*]", compare: count }
   - ref: endpoint
     on: call
     to: endpoint
+    # What `delight/api` declares: path and query parameters, and the body.
+    arguments:
+      ref: args.@keys
+      decl: "params[optional=false].name"
+      optional: "params[optional=true].name"
+      fields: [body]
+  - ref: name
+    on: eventRef
+    to: event
   - ref: name
     on: ref
-    to: [param, state, data]
+    to: [param, state, data, derived]
   - ref: name
     on: entry
     within: mutation
+    to: [data, state]
+    arguments: &arguments
+      ref: args.@keys
+      decl: "params[optional=false].name"
+      optional: "params[optional=true].name"
+      partial: every
+  - ref: "invalidates[*].name"
+    on: mutation
     to: data
-    arguments: { ref: "args.@keys", decl: "params[*].name" }
+  - ref: name
+    on: entry
+    within: action
+    to: [state, data]
+    arguments: *arguments
+  - ref: name
+    on: entry
+    within: derived
+    to: [state, data, derived]
+    arguments: *arguments
   - ref: name
     on: entry
     within: screen
-    to: data
-    arguments: { ref: "args.@keys", decl: "params[*].name" }
+    to: [data, derived]
+    arguments: *arguments
     target:
       - when: { field: kind, equals: eager }
         severity: warning
@@ -168,10 +245,63 @@ checks:
         code: needs-manual
         message: "`{value}` has `sync: manual`, so opening this screen will not load it"
 
+  - assert: { field: every, equals: false }
+    on: entry
+    within: screen
+    code: arguments
+    message: "a screen names one entry: give `{name}` all its arguments instead of `..`"
+
   - unused: name
     on: lazy
     unless: { field: sync, equals: manual }
-    by: { on: entry, within: screen }
+    by: { on: entry, within: [screen, derived] }
     severity: warning
     code: never-synced
-    message: "`{name}` syncs when a screen opens, but no screen needs or prefetches it; add it to a screen or set `sync: manual`"
+    message: "`{name}` syncs when a screen opens, but no screen or derived entry uses it; add it to one or set `sync: manual`"
+
+# Colours (docs/highlighting.md). Types, fields and literals have theirs from
+# dsl/base/base.yaml.
+highlight:
+  Setting: { $0: property }
+
+  # What is declared.
+  State: { $1: variable }
+  Eager: { $1: variable }
+  Lazy: { $1: variable }
+  Derived: { $1: variable }
+  Mutation: { $1: function }
+  Action: { $1: function }
+  Screen: { $1: type }
+  Param: { $0: variable.parameter }
+
+  # What is used.
+  Call: { $0: function }
+  EntryRef: { $0: variable }
+  EventRef: { $0: type }
+  Ref: { $0: variable }
+  Arg_named: { $0: property }
+  Arg_short: { $0: variable }
+  ExprEntry: { $0: property }
+  DefaultEntry: { $0: property }
+
+  # Options: `key: id`, `sync: manual`.
+  StateOption: { $0: property }
+  EagerOption_blocking: { $0: property }
+  LazyOption_sync: { $0: property, $2: constant.builtin }
+  LazyOption_stale: { $0: property }
+  LazyOption_evict: { $0: property }
+  SyncOption_persist: { $0: property }
+  SyncOption_refresh: { $0: property }
+  SyncOption_key: { $0: property, $2: property }
+  SyncOption_page: { $0: property, $2: constant.builtin }
+  SyncOption_live: { $0: property }
+  SyncOption_refetch: { $0: property }
+  RefreshWhen_foreground: { $0: constant.builtin }
+  MutationOption_optimistic: { $0: property }
+  MutationOption_invalidates: { $0: property }
+  MutationOption_changes: { $0: property }
+  ScreenOption_needs: { $0: property }
+  ScreenOption_prefetch: { $0: property }
+
+format:
+  Param: { $1: attached }

@@ -3,36 +3,26 @@
 
 Api <: Base {
   Api = Decl*
-  Decl = TypeDecl | EnumDecl | ErrorDecl | Endpoint | Setting
+  Decl = TypeDecl | EnumDecl | ErrorDecl | EventDecl | Endpoint | Errors | Setting
 
   // `base: "/v1"`, `auth: bearer`
   Setting = ident ":" Value
 
-  TypeDecl = kw<"type"> ident TypeParams? "=" Type Attribute*  -- alias
-           | kw<"type"> ident TypeParams? Fields  -- object
-  TypeParams = "<" Items<TypeParam> ">"
-  TypeParam = ident
-
-  Fields = "{" Opt<Field>* "}"
-  Field = ident ":" Type Attribute* ("=" Value)?
-
-  EnumDecl = kw<"enum"> ident "{" Items<Member> "}"
-  // `high`, or `high = "HIGH"` when the JSON value differs.
-  Member = ident ("=" string)?
-
   ErrorDecl = kw<"error"> ident number Fields?
+
+  // Something the server announces: its name on the wire and its payload.
+  EventDecl = kw<"event"> ident string ":" Type
 
   Endpoint = kw<"endpoint"> ident ":" method string "{" Part* "}"
   method = kw<"GET"> | kw<"POST"> | kw<"PUT"> | kw<"PATCH"> | kw<"DELETE">
+         | kw<"CONNECT">
 
   Part = Param | Body | Returns | Errors | Setting
-  Param = (kw<"path"> | kw<"query"> | kw<"header">) ident ":" Type Attribute* ("=" Value)?
+  Param = (kw<"path"> | kw<"query"> | kw<"header">) (ident | string) "?"? ":" Type Attribute* ("=" Value)?
   Body = kw<"body"> Type
-  // `returns Todo`, `returns 201 Todo`, `returns 204`
-  Returns = kw<"returns"> number (~partKeyword Type)?  -- status
-          | kw<"returns"> Type  -- type
+  // `returns Todo`, `returns 201 Todo`, `returns 204`, `returns stream Event`
+  Returns = kw<"returns"> number kw<"stream">? (~(partKeyword | Setting) Type)?  -- status
+          | kw<"returns"> kw<"stream">? Type  -- type
   Errors = kw<"errors"> NonemptyListOf<qualified, ",">
   partKeyword = kw<"path"> | kw<"query"> | kw<"header"> | kw<"body"> | kw<"returns"> | kw<"errors">
-
-  Opt<item> = item ","?
 }

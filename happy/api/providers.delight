@@ -1,0 +1,952 @@
+// Connections to AI vendors: containers, credentials, sign-ins, their programs and how much of each
+// account is used.
+
+use "delight/api"
+
+import "common.delight"
+import "server.delight"
+import "workspaces.delight"
+
+api providers {
+  title: "Model providers"
+  auth: bearer
+  serves: [cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// Runs or joins bounded local credential discovery.
+  endpoint scanProviders: POST "/v0/providers/scan" {
+    returns api.server.ProviderScanResponse
+    serves: [local, cloud]
+  }
+
+  /// Checks credentials, auth, or inference.
+  endpoint verifyProvider: POST "/v0/providers/{providerId}/verify" {
+    path providerId: String
+    body api.server.ProviderVerificationRequest
+    returns api.server.ProviderVerificationResponse
+    serves: [local, cloud]
+  }
+
+  /// Every supported assistant's program, refreshed and kept current
+  /// by `provider_cli.updated`.
+  endpoint listProviderClis: GET "/v0/provider-clis" {
+    returns ProviderClisResponse
+    serves: [local, cloud]
+  }
+
+  /// One assistant's program, refreshed.
+  endpoint getProviderCli: GET "/v0/provider-clis/{cliId}" {
+    path cliId: String
+    returns ProviderCliResponse
+    serves: [local, cloud]
+  }
+
+  /// Saves and applies a Claude setup token.
+  endpoint saveClaudeSetupToken: POST "/v0/provider-clis/claude/setup-token" {
+    body ClaudeSetupTokenRequest
+    returns ProviderCliResponse
+    serves: [local]
+  }
+
+  /// One account's sign-in into a credential this
+  /// installation owns, refreshed and kept current by `provider_sign_in.updated`.
+  endpoint getProviderSignIn: GET "/v0/providers/{providerId}/sign-in" {
+    path providerId: String
+    returns ProviderSignInResponse
+    serves: [local]
+  }
+
+  /// Starts, or joins, the vendor's sign-in for one
+  /// account into a private folder of the daemon's, leaving the vendor's global sign-in alone.
+  endpoint startProviderSignIn: POST "/v0/providers/{providerId}/sign-in" {
+    path providerId: String
+    body ProviderSignInStartRequest
+    returns ProviderSignInResponse
+    serves: [local]
+  }
+
+  /// Hands the page's code to the sign-in.
+  endpoint submitProviderSignInCode: POST "/v0/providers/{providerId}/sign-in/code" {
+    path providerId: String
+    body ProviderSignInCodeRequest
+    returns ProviderSignInResponse
+    serves: [local]
+  }
+
+  /// Stops the running sign-in, if any.
+  endpoint cancelProviderSignIn: POST "/v0/providers/{providerId}/sign-in/cancel" {
+    path providerId: String
+    body ProviderSignInCancelRequest
+    returns ProviderSignInResponse
+    serves: [local]
+  }
+
+  /// Saves a Claude setup token for one account.
+  endpoint saveProviderToken: PUT "/v0/providers/{providerId}/token" {
+    path providerId: String
+    body ProviderTokenRequest
+    returns ProviderSignInResponse
+    serves: [local]
+  }
+
+  /// Adds an account, live, under an ID never issued before. One with a
+  /// credential is verified first and saved only when the vendor accepts it; one without signs in
+  /// afterwards through `startProviderSignIn` or, for Claude, `saveProviderToken`.
+  endpoint addProviderAccount: POST "/v0/providers" {
+    body ProviderAccountCreateRequest
+    returns ProviderAccountCreateResponse
+    serves: [local]
+  }
+
+  /// Removes an account from `providers.toml`, live. Only an
+  /// account with `origin: "providers_toml"` can be removed; any other is refused with
+  /// `409 conflict`.
+  endpoint deleteProviderAccount: DELETE "/v0/providers/{providerId}" {
+    path providerId: String
+    body ProviderAccountDeleteRequest
+    returns ProviderAccountDeleteResponse
+    serves: [local, cloud]
+  }
+
+  /// Detects every way this machine can already reach models.
+  endpoint listProviderRoutes: GET "/v0/provider-routes" {
+    returns ProviderRoutesResponse
+    serves: [local]
+  }
+
+  /// Sets one route up as its `use` describes.
+  endpoint useProviderRoute: POST "/v0/provider-routes/{routeId}/use" {
+    path routeId: String
+    body ProviderRouteUseRequest
+    returns ProviderRouteUseResponse
+    serves: [local]
+  }
+
+  /// The models an endpoint lists at `GET <baseUrl>/models`, for the form that defines one of the
+  /// server's own providers. `{ "baseUrl", "apiKey"? }` for an endpoint not saved yet, or `{
+  /// "providerId", "baseUrl"?, "apiKey"? }` for a saved one, whose stored address and key stand in
+  /// for what is left out. Needs `providers.manage`, as `PUT /v0/providers/:id` does; counted as a
+  /// credential check. Stores nothing; the key never comes back.
+  endpoint listEndpointModels: POST "/v0/providers/models" {
+    body EndpointModelsRequest
+    returns { ok: true, models: [{ id: String, contextWindow?: Int }] }
+  }
+
+  /// Installs the vendor's own program on the daemon's computer. Happy Cloud runs the vendors
+  /// itself and refuses.
+  endpoint installProviderCli: POST "/v0/provider-clis/{id}/install" {
+    path id: String
+    body ProviderCliMutation
+    returns { providerCli: ProviderCli }
+    errors AlreadyInstalled
+  }
+
+  /// `{ method?, loopbackPort?, target?, mutationId? }`. ChatGPT in the `browser` needs the port of
+  /// the app's loopback listener, one of `signIn.loopback.ports`; nothing else takes a port.
+  endpoint startProviderCliSignIn: POST "/v0/provider-clis/{id}/sign-in" {
+    path id: String
+    body StartProviderCliSignInRequest
+    returns { providerCli: ProviderCli }
+  }
+
+  /// `{ code, mutationId? }`, the code Claude's page shows. It is never stored in the clear,
+  /// returned or logged.
+  endpoint submitProviderCliCode: POST "/v0/provider-clis/{id}/sign-in/code" {
+    path id: String
+    body SubmitProviderCliCodeRequest
+    returns { providerCli: ProviderCli }
+  }
+
+  /// `{ url, mutationId? }`, the redirect a ChatGPT sign-in in the browser came back with,
+  /// forwarded by the app's loopback listener or pasted. It carries the authorization code: never
+  /// stored in the clear, returned or logged.
+  endpoint submitProviderCliCallback: POST "/v0/provider-clis/{id}/sign-in/callback" {
+    path id: String
+    body SubmitProviderCliCallbackRequest
+    returns { providerCli: ProviderCli }
+  }
+
+  /// Stops the operation under way.
+  endpoint cancelProviderCliOperation: POST "/v0/provider-clis/{id}/cancel" {
+    path id: String
+    body ProviderCliMutation
+    returns { providerCli: ProviderCli }
+  }
+
+  /// Checks a credential with its vendor. Stored nowhere.
+  endpoint checkCredential: POST "/v0/cloud/credentials/check" {
+    body CredentialCheckRequest
+    returns CredentialCheck
+  }
+
+  /// Checks each credential, then stores it on its own.
+  endpoint importCredentials: POST "/v0/cloud/credentials/import" {
+    body { items: [CredentialImport] }
+    returns { results: [CredentialImportResult] }
+  }
+
+  /// The provider containers the caller may use, with what each serves. `members=1`, for
+  /// `providers.manage` alone, adds every other member's private connections, metadata only.
+  endpoint listCloudProviders: GET "/v0/cloud/providers" {
+    query members?: "1"
+    returns CloudProviders
+  }
+
+  /// Adds an empty container for credentials.
+  endpoint createCloudProvider: POST "/v0/cloud/providers" {
+    body { name: String, scope: "team" | "personal" }
+    returns 201 { provider: CloudProvider }
+  }
+
+  /// Chooses which models of an installed plugin's provider the server's picker offers. An empty
+  /// selection removes the provider from the picker and leaves the plugin installed.
+  endpoint setPluginProviderModels: PUT "/v0/cloud/providers/plugins/{id}" {
+    path id: String
+    body SetPluginProviderModelsRequest
+    returns { provider: PluginProvider }
+  }
+
+  /// Renames the container.
+  endpoint renameCloudProvider: PATCH "/v0/cloud/providers/{id}" {
+    path id: String
+    body { name: String }
+    returns { provider: CloudProvider }
+  }
+
+  /// The container. Its credentials are kept: each goes to its default container, the vendor's team
+  /// one or its owner's personal one, at the end of that list.
+  endpoint deleteCloudProvider: DELETE "/v0/cloud/providers/{id}" {
+    path id: String
+    returns { providerId: String, removed: true, moved: [{ vendor: String, credentialId: String, toProviderId: String }] }
+  }
+
+  /// Adds a credential to the container, checked first (at the endpoint, with one).
+  endpoint addCloudCredential: POST "/v0/cloud/providers/{id}/credentials" {
+    path id: String
+    body CloudCredentialRequest
+    returns 201 { providerId: String, credentialId: String, duplicate: Bool }
+  }
+
+  /// Changes what the body names. A new endpoint, auth, headers or key is checked first, where it
+  /// will go.
+  endpoint updateCloudCredential: PATCH "/v0/cloud/providers/{id}/credentials/{credentialId}" {
+    path id: String
+    path credentialId: String
+    body CloudCredentialChanges
+    returns { providerId: String, credentialId: String }
+  }
+
+  /// Removes the credential for good.
+  endpoint deleteCloudCredential: DELETE "/v0/cloud/providers/{id}/credentials/{credentialId}" {
+    path id: String
+    path credentialId: String
+    returns { providerId: String, credentialId: String, removed: true }
+  }
+
+  /// Orders the container's credentials as the apps show them; the ones left out follow in the
+  /// order they had. The order never decides which credential a request uses.
+  endpoint orderCloudCredentials: PUT "/v0/cloud/providers/{id}/credentials/order" {
+    path id: String
+    body { credentialIds: [String] }
+    returns { providerId: String, credentialIds: [String] }
+  }
+
+  /// `{ toProviderId, position? }`. The credential goes to that container with its secret, kind,
+  /// state and usage, at `position` in its list or at the end. A member's private account moves
+  /// only by its owner, to the team or the owner's own containers; the team's moves with
+  /// providers.manage, to the team's or to a member who may keep accounts of their own.
+  endpoint moveCloudCredential: POST "/v0/cloud/providers/{id}/credentials/{credentialId}/move" {
+    path id: String
+    path credentialId: String
+    body { toProviderId: String, position?: Int }
+    returns { providerId: String, credentialId: String, position: Int? }
+  }
+
+  /// One of the server's own providers as `PUT` stored it and answers it, so an editor can send it
+  /// back whole. Never the key.
+  endpoint getOwnProvider: GET "/v0/providers/{providerId}" {
+    path providerId: String
+    returns OwnProvider
+  }
+
+  /// Defines or replaces one of the server's own endpoints. The key, when given, is stored and
+  /// never comes back.
+  endpoint putOwnProvider: PUT "/v0/providers/{providerId}" {
+    path providerId: String
+    body OwnProviderRequest
+    returns OwnProvider
+  }
+
+  /// Stores the server's own credential for the provider.
+  endpoint putProviderCredential: PUT "/v0/providers/{providerId}/credential" {
+    path providerId: String
+    body ProviderSecret
+    returns ProviderCredentialStatus
+  }
+
+  /// Forget it; the operator's applies again.
+  endpoint deleteProviderCredential: DELETE "/v0/providers/{providerId}/credential" {
+    path providerId: String
+    returns ProviderCredentialStatus
+  }
+
+  /// The server's credentials for the provider, never their values.
+  endpoint listProviderCredentials: GET "/v0/providers/{providerId}/credentials" {
+    path providerId: String
+    returns { providerId: String, credentials: [ProviderCredentialView] }
+  }
+
+  /// Adds one.
+  endpoint addProviderCredential: POST "/v0/providers/{providerId}/credentials" {
+    path providerId: String
+    body ProviderCredentialRequest
+    returns { providerId: String, credential: ProviderCredentialView }
+  }
+
+  /// Changes its label, usage, whether it is on, or its secret (which clears a rejection).
+  endpoint updateProviderCredential: PATCH "/v0/providers/{providerId}/credentials/{credentialId}" {
+    path providerId: String
+    path credentialId: String
+    body ProviderCredentialRequest
+    returns { providerId: String, credential: ProviderCredentialView }
+  }
+
+  /// Removes one. Removing a provider's last credential leaves the provider without one: a built-in
+  /// provider falls back to the operator's, one of the server's own needs a new key before its next
+  /// turn.
+  endpoint deleteProviderCredentialById: DELETE "/v0/providers/{providerId}/credentials/{credentialId}" {
+    path providerId: String
+    path credentialId: String
+    returns { providerId: String, credentialId: String, removed: true }
+  }
+
+  /// The connection's accounts now, and their pool. `private` is the member's own connection; a
+  /// team connection needs `providers.manage`; another member's private one reads as empty.
+  endpoint getAccountUsage: GET "/v0/account-usage/{id}" {
+    path id: String
+    returns AccountUsage
+  }
+
+  /// Reads every active subscription account of the connection again, in parallel, then answers as
+  /// `GET`. Each read is one minimal turn on the account whose rate-limit report is recorded as an
+  /// inference's is. An account read in the last minute is not read again, and a refresh already
+  /// running for the connection on this pod is joined. A read that fails leaves its account's
+  /// reading as it was; the call fails (`501`) only when this server can read none of the accounts
+  /// due.
+  endpoint refreshAccountUsage: POST "/v0/account-usage/{id}/refresh" {
+    path id: String
+    body RefreshAccountUsageRequest
+    returns AccountUsage
+  }
+
+  error AlreadyInstalled 409 { code: "already_installed", error: String }
+
+  /// A credential as the daemon reads it: at most 65,536 characters as sent, trimmed of surrounding
+  /// whitespace, and then 1–8,192 characters with no whitespace and no C0, DEL, or C1 control
+  /// character inside.
+  type Credential = String @maxLength(65536) @pattern("^\\s*[^\\s\\x00-\\x1f\\x7f-\\x9f]{1,8192}\\s*$")
+
+  /// Account types `POST /v0/providers` adds without a credential; see Provider accounts.
+  enum ProviderAccountSignInType { codex, claude, grok, antigravity }
+
+  /// Account types that accept a pasted `apiKey`.
+  enum ProviderAccountApiKeyType { codex, claude, grok }
+
+  type Region = String @minLength(1) @maxLength(64) @pattern("^[a-z0-9-]+$")
+
+  /// A Bedrock account's region and either an access key pair or a Bedrock API key.
+  type ProviderAccountBedrock =
+    | { region: Region, accessKeyId: Credential, secretAccessKey: Credential }
+    | { region: Region, bearerToken: Credential }
+
+  /// `POST /v0/providers` request. Without a credential the account signs in on its own afterwards
+  /// through Provider sign-in; with one, the daemon verifies it before saving anything.
+  type ProviderAccountCreateRequest =
+    | { type: ProviderAccountSignInType, mutationId?: api.common.MutationId }
+    | {
+      type: ProviderAccountApiKeyType
+      apiKey: Credential
+      mutationId?: api.common.MutationId
+    }
+    | {
+      type: "bedrock"
+      bedrock: ProviderAccountBedrock
+      mutationId?: api.common.MutationId
+    }
+
+  /// `POST /v0/providers` `201` response.
+  type ProviderAccountCreateResponse {
+    /// The new account's ID, such as `codex_2`.
+    providerId: String @minLength(1)
+    /// The effective configuration after the account was added.
+    config: api.server.DaemonConfig
+    /// The check of the submitted credential; present only when one was submitted.
+    verification?: api.server.ProviderVerificationResponse
+  }
+
+  /// `DELETE /v0/providers/:providerId` request; an empty body is equivalent to `{}`.
+  type ProviderAccountDeleteRequest {
+    mutationId?: api.common.MutationId
+  }
+
+  /// `DELETE /v0/providers/:providerId` response.
+  type ProviderAccountDeleteResponse {
+    /// The effective configuration after the account was removed.
+    config: api.server.DaemonConfig
+  }
+
+  /// An install or sign-in the daemon runs with a vendor's program; see "The operation object"
+  /// under Provider CLIs in API.md. Provider sign-in reports the same object.
+  type ProviderCliOperation {
+    id: String @minLength(1)
+    kind: "install" | "sign_in"
+    status: "running" | "waiting" | "succeeded" | "failed" | "cancelled"
+    message: String @minLength(1)
+    authorization: {
+      method: String
+      url: String @minLength(1)
+      userCode: String?
+      openedByProgram: Bool
+      acceptsCode: Bool
+      expiresAt: Int @min(0)
+    }?
+    output: [String]
+    error: api.workspaces.WorkspaceBridgeReason?
+    startedAt: Int @min(0)
+    finishedAt: Int? @min(0)
+  }
+
+  /// One assistant's command-line program on the daemon's machine; see "Provider CLIs" in API.md.
+  /// Sets that may grow (`id`, `installation.source`, the sign-in `methods`) are open strings.
+  type ProviderCli {
+    /// `claude`, `codex`, `grok`, `antigravity`, or newer; skip IDs you do not know.
+    id: String @minLength(1)
+    name: String @minLength(1)
+    vendor: String @minLength(1)
+    website: String @minLength(1)
+    providerId: String?
+    installation: {
+      status: "installed" | "missing"
+      path: String?
+      version: String?
+      /// `standalone`, `desktop_app`, `package_manager`, `other`, or newer; null when missing.
+      source: String?
+      desktopApp: String?
+    }
+    installer: {
+      command: String @minLength(1)
+      sourceUrl: String @minLength(1)
+      sourceHost: String @minLength(1)
+      vendorSite: String @minLength(1)
+    }?
+    commands: { run: String @minLength(1), signIn: String @minLength(1) }
+    signIn: {
+      status: "signed_in" | "signed_out" | "unknown"
+      account: { email: String?, plan: String? }?
+      /// `browser`, `device`, or newer, in the order the daemon prefers them.
+      methods: [String]
+      /// Whether the daemon accepts a pasted Claude setup token through
+      /// `POST /v0/provider-clis/claude/setup-token`. Absent means `false`.
+      acceptsToken?: Bool
+      /// Whether the program's sign-in can be finished by pasting the vendor page's code into
+      /// `POST /v0/provider-clis/:cliId/sign-in/code`. Absent means `false`; a waiting sign-in's
+      /// `authorization.acceptsCode` still decides for that attempt.
+      acceptsCode?: Bool
+    }
+    operation: ProviderCliOperation?
+    /// UUIDv7; keep the object with the greater one.
+    version: String @minLength(1)
+    updatedAt: Int @min(0)
+  }
+
+  /// `GET /v0/provider-clis`
+  type ProviderClisResponse {
+    providerClis: [ProviderCli]
+  }
+
+  /// `GET /v0/provider-clis/:cliId`
+  type ProviderCliResponse {
+    providerCli: ProviderCli
+  }
+
+  /// `POST /v0/provider-clis/claude/setup-token` request.
+  type ClaudeSetupTokenRequest {
+    /// The daemon removes all whitespace before validating the token's shape and saving it.
+    token: String
+    mutationId?: String @minLength(1) @maxLength(512)
+  }
+
+  /// `provider_cli.updated`: one assistant's complete provider CLI object.
+  type ProviderCliUpdatedPayload {
+    providerCli: ProviderCli
+    mutationId?: String
+  }
+
+  /// One way the daemon's machine can already reach models; see "Provider routes" in API.md.
+  type ProviderRoute {
+    /// Stable across reads; opaque to clients, which percent-encode it in paths.
+    id: String @minLength(1) @maxLength(200)
+    /// `direct`, `desktop_app`, `api_key`, `local_proxy`, `router`, `cloud`, `local_models`, or
+    /// newer.
+    kind: String @minLength(1)
+    name: String @minLength(1)
+    vendors: [String]
+    /// `subscription`, `pay_per_token`, `local`, `unknown`, or newer.
+    billing: String @minLength(1)
+    account: { label: String?, email: String?, plan: String?, count: Int? @min(2) }?
+    /// A `127.0.0.1` base URL for local routes, otherwise null.
+    endpoint: String?
+    /// `ready`, `needs_sign_in`, `not_running`, `unauthorized`, `unknown`, or newer.
+    status: String @minLength(1)
+    models: [{ id: String @minLength(1), vendor: String? }]?
+    /// Other route IDs in the same response that reach the same vendor.
+    overlaps: [String]
+    /// The suggested initial selection.
+    recommended: Bool
+    /// A display sentence when this route quietly changes what another route does.
+    warning: String?
+    providerId: String?
+    use: {
+      providerId: String @minLength(1)
+      type: String @minLength(1)
+      summary: String @minLength(1)
+      restartRequired: Bool
+    }?
+  }
+
+  /// `GET /v0/provider-routes`
+  type ProviderRoutesResponse {
+    routes: [ProviderRoute]
+    detectedAt: api.common.Timestamp
+  }
+
+  /// `POST /v0/provider-routes/:routeId/use` request.
+  type ProviderRouteUseRequest {
+    mutationId?: String @minLength(1) @maxLength(512)
+  }
+
+  /// `POST /v0/provider-routes/:routeId/use` response.
+  type ProviderRouteUseResponse {
+    route: ProviderRoute
+    /// True when the daemon must restart before the new provider is used.
+    restartRequired: Bool
+  }
+
+  /// Where an account's credential comes from and how it can sign in; see "The account's credential
+  /// in `GET /v0/config`" under Provider sign-in in API.md. Present only on `codex`, `claude`,
+  /// `grok`, and `antigravity` accounts, and only from daemons that report
+  /// `capabilities.providerSignIn`.
+  type ProviderCredential {
+    /// `internal` (owned by this installation), `system` (the machine's own sign-in or
+    /// environment), `configured` (named in configuration), or newer; treat unknown values as
+    /// `configured`.
+    source: String @minLength(1)
+    /// `device`, `browser`, or newer, in the order the daemon prefers them.
+    methods: [String]
+    /// Whether `PUT /v0/providers/:providerId/token` accepts a pasted token for the account.
+    acceptsToken: Bool
+  }
+
+  /// One account's sign-in into a credential this installation owns; see Provider sign-in.
+  type ProviderSignIn {
+    providerId: String @minLength(1)
+    /// The assistant whose program signs the account in: `codex`, `claude`, `grok`,
+    /// `antigravity`, or newer.
+    cliId: String @minLength(1)
+    /// Whether that program is installed on the daemon's machine; signing in needs it.
+    installed: Bool
+    credential: ProviderCredential
+    /// The installation's own sign-in, when the source is `internal` and the vendor reveals it.
+    account: { email: String?, plan: String? }?
+    /// The current or most recent sign-in, always of kind `sign_in`.
+    operation: ProviderCliOperation?
+    /// UUIDv7; keep the object with the greater one.
+    version: String @minLength(1)
+    updatedAt: Int @min(0)
+  }
+
+  /// Every `/v0/providers/:providerId/sign-in` route and the token route answer with this.
+  type ProviderSignInResponse {
+    providerSignIn: ProviderSignIn
+  }
+
+  /// `POST /v0/providers/:providerId/sign-in` request.
+  type ProviderSignInStartRequest {
+    /// One of the account's `credential.methods`; omitted, the daemon uses the first.
+    method?: String @minLength(1)
+    mutationId?: api.common.MutationId
+  }
+
+  /// `POST /v0/providers/:providerId/sign-in/code` request.
+  type ProviderSignInCodeRequest {
+    code: String @minLength(1) @maxLength(2048)
+    mutationId?: api.common.MutationId
+  }
+
+  /// `POST /v0/providers/:providerId/sign-in/cancel` request.
+  type ProviderSignInCancelRequest {
+    mutationId?: api.common.MutationId
+  }
+
+  /// `PUT /v0/providers/:providerId/token` request, for Claude accounts.
+  type ProviderTokenRequest {
+    /// The daemon removes all whitespace before validating the token's shape and saving it.
+    token: String
+    mutationId?: api.common.MutationId
+  }
+
+  /// `provider_sign_in.updated`: one account's complete provider sign-in object.
+  type ProviderSignInUpdatedPayload {
+    providerSignIn: ProviderSignIn
+    mutationId?: String
+  }
+
+  type ProviderCliMutation {
+    mutationId?: String
+  }
+
+  type StartProviderCliSignInRequest {
+    method?: "browser" | "device"
+    /// The port of the app's own loopback listener, for a sign-in in the browser.
+    loopbackPort?: Int
+    /// Where the credential goes; the caller's own connection unless given.
+    target?: { providerId: String }
+    mutationId?: api.common.MutationId
+  }
+
+  type SubmitProviderCliCodeRequest {
+    code: String
+    mutationId?: String
+  }
+
+  type SubmitProviderCliCallbackRequest {
+    url: String
+    mutationId?: String
+  }
+
+  type SetPluginProviderModelsRequest {
+    modelIds: [String]
+  }
+
+  /// One of the server's own endpoints, never its key.
+  type OwnProvider {
+    providerId: String
+    type: String
+    protocol: OwnProviderProtocol
+    name: String
+    baseUrl: String
+    models: [OwnProviderModel]
+    promptCacheKey: Bool
+    version: String
+    credentials: "available" | "missing"
+    source: ("operator" | "tenant")?
+  }
+
+  type ProviderCredentialStatus {
+    providerId: String
+    credentials: "available" | "missing"
+    source: String?
+  }
+
+  type AccountUsage {
+    providerId: String
+    sampledAt: api.common.Timestamp?
+    pool: AccountPoolUsage?
+    accounts: [AccountUsageEntry]
+  }
+
+  /// The pool: the active accounts with a reading, each counting the same. null without one.
+  type AccountPoolUsage {
+    accounts: Int
+    utilization: Float
+    windows: [{ id: String, durationMs: Int?, utilization: Float }]
+  }
+
+  /// An account of a connection and how much of its limits is used.
+  type AccountUsageEntry {
+    id: String
+    label: String?
+    vendor: String
+    plan: String?
+    active: Bool
+    metered: Bool
+    /// From 0 to 1, of the fullest window.
+    utilization: Float?
+    windows: [{
+      id: String
+      durationMs: Int?
+      utilization: Float
+      resetsAt: api.common.Timestamp?
+    }]
+    sampledAt: api.common.Timestamp?
+  }
+
+  type RefreshAccountUsageRequest {
+    /// Accepted for the apps' sake; the floor holds regardless.
+    force?: Bool
+  }
+
+  /// `{id, name, kind, image}`: `image` only for a plugin's, else null.
+  type ProviderGroup {
+    id: String
+    name: String
+    kind: "subscription" | "api" | "plugin"
+    image: ProviderGroupImage?
+  }
+
+  /// A plugin's picture, served by `GET /v0/plugins/images/{digest}`.
+  type ProviderGroupImage {
+    digest: String
+    mime: String
+    thumbhash: String
+  }
+
+  /// A field left out takes its default: priority 0, metered, every model, every job.
+  type CredentialUsage {
+    priority?: Int
+    budget?:
+      | { kind: "metered" }
+      | { kind: "subscription" }
+      | {
+        /// At most this many requests or tokens a minute. A missing bound is not enforced.
+        kind: "rate_limited"
+        rpm?: Int
+        tpm?: Int
+      }
+    /// Catalog model IDs it may serve; null serves every model of the provider.
+    models?: [String]
+    /// The jobs it is kept for; null serves every job.
+    reservedFor?: ["turns" | "light" | "verify"]
+  }
+
+  /// An installed plugin's provider as Add provider lists it: its own title and whole catalog, the
+  /// server's selection, its plugin's name and picture, and its picker group. Its connection and
+  /// key never leave the server.
+  type PluginProvider {
+    id: String
+    name: String
+    pluginId: String
+    pluginName: String
+    image: ProviderGroupImage?
+    group: ProviderGroup
+    models: [{ id: String, name: String, contextWindow: Int }]
+    modelIds: [String]
+    canManage: Bool
+  }
+
+  type ProviderCapabilities {
+    apiKeys: Bool
+    claudeSetupToken: Bool
+    codexSignIn: Bool
+    claudeSignIn: Bool
+    /// An OpenAI, Anthropic or xAI key may go to an endpoint of the server's, with its own auth and
+    /// headers (`baseUrl`, `auth`, `headers`).
+    credentialEndpoints: Bool
+  }
+
+  /// An endpoint not saved yet (`baseUrl`), or a saved one whose stored address and key stand in
+  /// for what is left out.
+  type EndpointModelsRequest {
+    providerId?: String
+    baseUrl?: String
+    apiKey?: String
+  }
+
+  enum CredentialAuth { default, bearer, xApiKey = "x-api-key", none }
+
+  type CredentialCheckRequest {
+    vendor: String
+    kind: "api_key" | "aws_keys" | "oauth_token" | "oauth"
+    /// A string, or for AWS keys their JSON text. Left out where an endpoint takes no key.
+    secret?: String
+    baseUrl?: String?
+    auth?: CredentialAuth
+    headers?: Map<String, String>?
+  }
+
+  type CredentialCheck =
+    | { ok: true, vendor: String, models: [String] }
+    | { ok: false, vendor: String, error: CredentialCheckError }
+
+  type CredentialCheckError {
+    kind:
+      | "unauthorized"
+      | "forbidden"
+      | "endpoint_models"
+      | "rate_limited"
+      | "unreachable"
+      | "unsupported"
+      | "invalid"
+    message: String
+  }
+
+  type CredentialImport {
+    vendor: String
+    kind: "api_key" | "aws_keys" | "oauth_token" | "oauth"
+    secret?: String
+    baseUrl?: String?
+    auth?: CredentialAuth
+    headers?: Map<String, String>?
+    label?: String @minLength(1) @maxLength(80)
+    /// The container it goes to.
+    target: String
+  }
+
+  type CredentialImportResult {
+    index: Int
+    ok: Bool
+    error?: { kind: String, message: String }
+    providerId?: String
+    credentialId?: String
+    duplicate?: Bool
+    check?: String
+  }
+
+  type CloudProviders {
+    providers: [CloudProvider]
+    capabilities: ProviderCapabilities
+    pluginProviders?: [PluginProvider]
+    /// Every other member's private connections, asked for with `members=1`.
+    members?: [{ userId: String, providers: [CloudProvider] }]
+  }
+
+  /// A container of credentials, the server's or a member's own, and the models they serve.
+  type CloudProvider {
+    id: String
+    name: String
+    scope: "team" | "personal"
+    source: String
+    vendors: [String]
+    models: [String]
+    enabled: Bool
+    credentialCount: Int
+    version: String?
+    updatedAt: api.common.Timestamp?
+    credentials?: [CloudCredential]
+    /// The tiers beyond Regular each of `models` runs at on this connection for its reader:
+    /// `priority` (Fast) where the catalog offers it, `ultrafast` where one of its ChatGPT
+    /// sign-ins does. A model with none is left out.
+    serviceTiers: Map<String, [String]>
+    /// Where the model picker puts it.
+    group: ProviderGroup?
+  }
+
+  /// A credential in a container, never its value.
+  type CloudCredential {
+    id: String
+    vendor: String
+    label: String
+    /// Its place in its container's list.
+    position?: Int
+    type:
+      | "api_key"
+      | "oauth_token"
+      | "oauth"
+      | "aws_keys"
+      | "imported_oauth"
+    usage: CredentialUsage
+    enabled: Bool
+    state: "ready" | "cooling" | "invalid" | "disabled"
+    reason: String?
+    coolingUntil: api.common.Timestamp?
+    lastUsedAt: api.common.Timestamp?
+    version: String
+    baseUrl: String?
+    auth: CredentialAuth
+    headerNames: [String]
+    /// Where an import read it.
+    imported: {
+      computerId: String?
+      computerName: String?
+      source: { kind: String, detail: String }?
+      importedBy: String
+      importedAt: api.common.Timestamp
+    }?
+    warning?: { code: "imported_sign_in", message: String }
+    signInDirectly?: { link: String, label: String }?
+  }
+
+  type CloudCredentialRequest {
+    vendor: String
+    kind: "api_key" | "aws_keys" | "oauth_token"
+    secret?: String
+    baseUrl?: String?
+    auth?: CredentialAuth
+    headers?: Map<String, String>?
+    label?: String @minLength(1) @maxLength(80)
+    usage?: CredentialUsage
+    enabled?: Bool
+  }
+
+  type CloudCredentialChanges {
+    label?: String @minLength(1) @maxLength(80)
+    enabled?: Bool
+    usage?: CredentialUsage
+    /// Null goes back to the vendor's own API.
+    baseUrl?: String?
+    auth?: CredentialAuth
+    headers?: Map<String, String>?
+    secret?: String
+  }
+
+  enum OwnProviderProtocol { openai_responses, openai_chat, anthropic_messages }
+
+  /// A model an endpoint serves. More of the catalog's fields may be set.
+  type OwnProviderModel {
+    id: String
+    name?: String
+    contextWindow?: Int
+  }
+
+  type OwnProviderRequest {
+    name: String
+    baseUrl: String
+    models: [OwnProviderModel]
+    apiKey?: String
+    promptCacheKey?: Bool
+    type?: String
+    protocol?: OwnProviderProtocol
+    mutationId?: api.common.MutationId
+  }
+
+  /// The server's own credential for a vendor: an API key, or Bedrock's AWS keys and region.
+  type ProviderSecret {
+    apiKey?: String
+    accessKeyId?: String
+    secretAccessKey?: String
+    sessionToken?: String
+    region?: String
+  }
+
+  type ProviderCredentialRequest {
+    label?: String @minLength(1) @maxLength(80)
+    usage?: CredentialUsage
+    enabled?: Bool
+    apiKey?: String
+    accessKeyId?: String
+    secretAccessKey?: String
+    sessionToken?: String
+    region?: String
+  }
+
+  type ProviderCredentialView {
+    id: String
+    label: String
+    usage: CredentialUsage
+    enabled: Bool
+    state: "ready" | "cooling" | "invalid" | "disabled"
+    reason: String?
+    coolingUntil: api.common.Timestamp?
+    lastUsedAt: api.common.Timestamp?
+    version: String
+    baseUrl: String?
+    auth: CredentialAuth
+    headerNames: [String]
+  }
+}

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Delight">
+  <defs>
+    <linearGradient id="brace" gradientUnits="userSpaceOnUse" x1="56" y1="256" x2="456" y2="256">
+      <stop offset="0" stop-color="#ff4d5e"/>
+      <stop offset="1" stop-color="#ffa800"/>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke="url(#brace)" stroke-width="48" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M204 88h-20a56 56 0 0 0-56 56v52c0 34-16 60-48 60 32 0 48 26 48 60v52a56 56 0 0 0 56 56h20"/>
+    <path d="M308 88h20a56 56 0 0 1 56 56v52c0 34 16 60 48 60-32 0-48 26-48 60v52a56 56 0 0 1-56 56h-20"/>
+  </g>
+  <g fill="#8b5cf6" stroke="#8b5cf6">
+    <path d="M204 312 256 200l52 112" fill="none" stroke-width="22" stroke-linejoin="round"/>
+    <circle cx="256" cy="196" r="38" stroke="none"/>
+    <circle cx="202" cy="314" r="38" stroke="none"/>
+    <circle cx="310" cy="314" r="38" stroke="none"/>
+  </g>
+</svg>

@@ -1,0 +1,108 @@
+// Who is looking at what now. Ephemeral.
+
+use "delight/api"
+
+import "common.delight"
+import "settings.delight"
+import "surfaces.delight"
+import "users.delight"
+
+api viewers {
+  title: "Viewers"
+  auth: bearer
+  serves: [local, cloud]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// Says what the event stream named by its hello `streamId` views now, replacing what it viewed,
+  /// and returns who else views each target. Team mode only; `404` elsewhere. Pass `active` and
+  /// `deviceKind` only when health reports `capabilities.viewersPresence`.
+  endpoint putViewers: PUT "/v0/viewers/streams/{streamId}" {
+    path streamId: String
+    body PutViewersRequest
+    returns PutViewersResponse
+  }
+
+  /// An agent session by its agent ID, a Surface of any type by its Surface ID, or an artifact of
+  /// any
+  /// type by its artifact ID; older daemons answer `artifact` like an unknown type. Agent IDs have
+  /// Agent Base's bounds: 2 to 32 lowercase letters and digits, opening with a letter. Other fields
+  /// a
+  /// newer client sends are ignored.
+  type ViewerTarget =
+    | {
+      type: "agent"
+      id: String @minLength(2) @maxLength(32) @pattern("^[a-z][a-z0-9]*$")
+    }
+    | { type: "surface", id: api.surfaces.SurfaceId }
+    | {
+      type: "artifact"
+      id: String @minLength(2) @maxLength(96) @pattern("^[a-z][a-z0-9]+$")
+    }
+
+  /// A target of a type this daemon may not know, such as one a newer client views. Any object with
+  /// a
+  /// string `type` other than the known ones and a string `id`; other fields are ignored.
+  type OtherViewerTarget {
+    type: String
+    id: String
+  }
+
+  /// What a request may name: a known target, or another that is answered with no viewers.
+  type ViewerRequestTarget = ViewerTarget | OtherViewerTarget
+
+  /// One other person and a target. `here` while any of their event streams views it; `lastSeenAt`
+  /// is
+  /// the last moment they were here, the daemon's current time while they are.
+  type Viewer {
+    userId: api.users.UserId
+    here: Bool
+    lastSeenAt: api.common.Timestamp
+  }
+
+  /// Replaces everything one event stream views. `[]` means hidden, unfocused, idle, or closed. The
+  /// daemon also refuses two targets of any type with the same type and ID that differ only in
+  /// ignored
+  /// fields, which `uniqueItems` cannot express.
+  type PutViewersTargets = [ViewerRequestTarget] @maxLength(8)
+
+  /// What one event stream views now, and optionally whether the person is at its device (`active`,
+  /// absent leaves it unchanged) and what kind of device it is. Send `active` and `deviceKind` only
+  /// when health reports `capabilities.viewersPresence`; other servers refuse them. `active: true`
+  /// needs `deviceKind`.
+  type PutViewersRequest =
+    | {
+      targets: PutViewersTargets
+      active?: false
+      deviceKind?: api.settings.UserDeviceKind
+    }
+    | {
+      targets: PutViewersTargets
+      active: true
+      deviceKind: api.settings.UserDeviceKind
+    }
+
+  /// One requested target as it was sent, with here first, then newest `lastSeenAt`; the caller
+  /// left
+  /// out; at most 50 people. A target of another type always has none.
+  type TargetViewers {
+    target: ViewerRequestTarget
+    viewers: [Viewer] @maxLength(50)
+  }
+
+  /// One entry per requested target, in request order; an unreadable target has no viewers.
+  type PutViewersResponse {
+    targets: [TargetViewers] @maxLength(8)
+  }
+
+  /// The data of a live `viewers.updated` frame: one person started or stopped being here.
+  type ViewersUpdatedFrame {
+    target: ViewerTarget
+    viewer: Viewer
+  }
+}

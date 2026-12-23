@@ -1,0 +1,299 @@
+// The local daemon's link to Happy Cloud: signing in, organizations and integrations.
+
+use "delight/api"
+
+import "common.delight"
+
+api cloud {
+  title: "Happy Cloud link"
+  auth: bearer
+  serves: [local]
+
+  /// Every endpoint may answer these. `error` is a sentence for the person, `code` is for the
+  /// client.
+  errors
+    api.common.InvalidRequest, api.common.Unauthorized, api.common.Forbidden, api.common.NotFound,
+    api.common.Conflict, api.common.TooLarge, api.common.RateLimited, api.common.Unsupported,
+    api.common.Unavailable, api.common.Internal
+
+  /// Current Happy Cloud authentication state.
+  endpoint getCloud: GET "/v0/cloud" {
+    returns CloudResponse
+  }
+
+  /// Starts or joins WorkOS PKCE authorization.
+  endpoint startCloudAuthorization: POST "/v0/cloud/auth/start" {
+    body StartCloudAuthorizationRequest
+    returns CloudAuthorizingResponse
+  }
+
+  /// Exchanges and verifies the WorkOS callback.
+  endpoint completeCloudAuthorization: POST "/v0/cloud/auth/complete" {
+    body CompleteCloudAuthorizationRequest
+    returns CloudConnectedResponse
+  }
+
+  /// Removes daemon-owned Cloud credentials.
+  endpoint disconnectCloud: DELETE "/v0/cloud/auth" {
+    body CloudMutationRequest
+    returns CloudDisconnectedResponse
+  }
+
+  /// Refreshes, verifies, and returns one access token.
+  endpoint mintCloudAccessToken: POST "/v0/cloud/access-token" {
+    body CloudMutationRequest
+    returns CloudAccessTokenResponse
+  }
+
+  /// Lists the connected user's WorkOS organizations.
+  endpoint listCloudOrganizations: GET "/v0/cloud/organizations" {
+    returns CloudOrganizationsResponse
+  }
+
+  /// Creates a WorkOS organization for the Cloud user.
+  endpoint createCloudOrganization: POST "/v0/cloud/organizations" {
+    body CreateCloudOrganizationRequest
+    returns CreateCloudOrganizationResponse
+  }
+
+  /// Deletes an administered organization.
+  endpoint deleteCloudOrganization: DELETE "/v0/cloud/organizations/{organizationId}" {
+    path organizationId: String
+    body CloudMutationRequest
+    returns DeleteCloudOrganizationResponse
+  }
+
+  /// Current Happy mobile connection state.
+  endpoint getHappyIntegration: GET "/v0/integrations/happy" {
+    returns HappyIntegrationResponse
+  }
+
+  /// Starts or joins pairing or connection.
+  endpoint startHappyIntegration: POST "/v0/integrations/happy/start" {
+    returns HappyIntegrationResponse
+  }
+
+  /// Cancels active pairing.
+  endpoint cancelHappyIntegration: POST "/v0/integrations/happy/cancel" {
+    returns HappyIntegrationResponse
+  }
+
+  /// Unlinks this daemon from Happy.
+  endpoint disconnectHappyIntegration: DELETE "/v0/integrations/happy" {
+    returns HappyIntegrationResponse
+  }
+
+  /// Unlinks and starts fresh pairing.
+  endpoint rePairHappyIntegration: POST "/v0/integrations/happy/re-pair" {
+    returns HappyIntegrationResponse
+  }
+
+  /// Which fixed Happy Cloud deployment and WorkOS client the daemon uses.
+  enum CloudEnvironment { production, staging }
+
+  /// The verified WorkOS identity associated with the stored refresh token.
+  type CloudUser {
+    email: String
+    firstName: String?
+    id: String
+    lastName: String?
+  }
+
+  /// The public portion of an in-process WorkOS PKCE attempt.
+  type CloudAuthorization {
+    expiresAt: api.common.Timestamp
+    url: String
+  }
+
+  /// A stable machine code and its human-readable presentation.
+  type CloudError {
+    code: String
+    message: String
+  }
+
+  type CloudDisconnected {
+    updatedAt: api.common.Timestamp
+    version: api.common.ResourceVersion
+    authorization: null
+    environment: null
+    error: CloudError?
+    status: "disconnected"
+    user: null
+  }
+
+  /// The clean signed-out state returned by an explicit local disconnect.
+  type CloudCleanDisconnected {
+    updatedAt: api.common.Timestamp
+    version: api.common.ResourceVersion
+    authorization: null
+    environment: null
+    error: null
+    status: "disconnected"
+    user: null
+  }
+
+  type CloudAuthorizing {
+    updatedAt: api.common.Timestamp
+    version: api.common.ResourceVersion
+    authorization: CloudAuthorization
+    environment: CloudEnvironment
+    error: null
+    status: "authorizing"
+    user: null
+  }
+
+  type CloudConnected {
+    updatedAt: api.common.Timestamp
+    version: api.common.ResourceVersion
+    authorization: null
+    environment: CloudEnvironment
+    error: null
+    status: "connected"
+    user: CloudUser
+  }
+
+  /// The complete current Cloud snapshot, narrowed by `status`.
+  type Cloud = CloudDisconnected | CloudAuthorizing | CloudConnected
+
+  /// The current snapshot returned by Cloud status and authentication operations.
+  type CloudResponse {
+    cloud: Cloud
+  }
+
+  /// A successfully started authorization attempt.
+  type CloudAuthorizingResponse {
+    cloud: CloudAuthorizing
+  }
+
+  /// A successfully authenticated Cloud account.
+  type CloudConnectedResponse {
+    cloud: CloudConnected
+  }
+
+  /// The result of explicitly disconnecting Cloud locally.
+  type CloudDisconnectedResponse {
+    cloud: CloudCleanDisconnected
+  }
+
+  /// Starts a WorkOS PKCE authorization attempt.
+  type StartCloudAuthorizationRequest {
+    environment: CloudEnvironment
+    mutationId?: api.common.MutationId
+    redirectUri: String @maxLength(2048)
+  }
+
+  /// Completes the daemon's pending WorkOS PKCE authorization attempt.
+  type CompleteCloudAuthorizationRequest {
+    callbackUrl: String @maxLength(4096)
+    mutationId?: api.common.MutationId
+  }
+
+  /// A Cloud mutation that carries only an optional event echo.
+  type CloudMutationRequest {
+    mutationId?: api.common.MutationId
+  }
+
+  /// A freshly minted access token and the still-current connected snapshot.
+  type CloudAccessTokenResponse {
+    accessToken: String
+    cloud: CloudConnected
+  }
+
+  /// One WorkOS organization associated with the connected Cloud user.
+  type CloudOrganization {
+    id: String @minLength(1) @maxLength(512)
+    name: String @minLength(1) @maxLength(512)
+  }
+
+  /// `GET /v0/cloud/organizations`
+  type CloudOrganizationsResponse {
+    organizations: [CloudOrganization] @maxLength(10000)
+  }
+
+  type CloudOrganizationNameInput = String @minLength(1) @maxLength(255) @pattern("^(?=.*\\S)[^\\x00-\\x1f\\x7f]+$")
+
+  /// Creates a WorkOS organization for the connected Cloud user.
+  type CreateCloudOrganizationRequest {
+    mutationId?: api.common.MutationId
+    name: CloudOrganizationNameInput
+  }
+
+  /// `POST /v0/cloud/organizations`
+  type CreateCloudOrganizationResponse {
+    organization: CloudOrganization
+  }
+
+  /// `DELETE /v0/cloud/organizations/:id`
+  type DeleteCloudOrganizationResponse {
+    deleted: true
+  }
+
+  /// The public payload a client renders as a QR code while Happy pairing is active.
+  type HappyIntegrationAuthorization {
+    data: String
+    expiresAt: api.common.Timestamp
+    kind: "qr"
+  }
+
+  /// A stable machine code and its human-readable presentation.
+  type HappyIntegrationError {
+    code: String
+    message: String
+  }
+
+  /// The complete current Happy integration snapshot, narrowed by `status`.
+  type HappyIntegration =
+    | {
+      updatedAt: api.common.Timestamp
+      version: api.common.ResourceVersion
+      authorization: null
+      configured: Bool
+      error: null
+      status: "disabled"
+    }
+    | {
+      updatedAt: api.common.Timestamp
+      version: api.common.ResourceVersion
+      authorization: null
+      configured: Bool
+      error: HappyIntegrationError?
+      status: "disconnected"
+    }
+    | {
+      updatedAt: api.common.Timestamp
+      version: api.common.ResourceVersion
+      authorization: HappyIntegrationAuthorization
+      configured: false
+      error: null
+      status: "pairing"
+    }
+    | {
+      updatedAt: api.common.Timestamp
+      version: api.common.ResourceVersion
+      authorization: null
+      configured: true
+      error: null
+      status: "connecting"
+    }
+    | {
+      updatedAt: api.common.Timestamp
+      version: api.common.ResourceVersion
+      authorization: null
+      configured: true
+      error: null
+      status: "connected"
+    }
+    | {
+      updatedAt: api.common.Timestamp
+      version: api.common.ResourceVersion
+      authorization: null
+      configured: Bool
+      error: HappyIntegrationError
+      status: "failed"
+    }
+
+  /// The current snapshot returned by every Happy integration operation.
+  type HappyIntegrationResponse {
+    integration: HappyIntegration
+  }
+}

@@ -1,13 +1,17 @@
-delight: 1
-uses:
-  - keyword: api
-    module: delight/api
-  - keyword: store
-    module: delight/store
+delight: 2
+files:
+  - file: app.delight
+    uses:
+      - keyword: api
+        module: delight/api
+      - keyword: store
+        module: delight/store
+    imports: []
 blocks:
   - keyword: api
     module: delight/api
     name: todos
+    file: app.delight
     doc: The todo service.
     ast:
       settings:
@@ -39,6 +43,7 @@ blocks:
             - kind: field
               name: id
               doc: null
+              optional: false
               type:
                 kind: named
                 name: TodoId
@@ -48,6 +53,7 @@ blocks:
             - kind: field
               name: title
               doc: What to do, shown in the list.
+              optional: false
               type:
                 kind: named
                 name: String
@@ -65,6 +71,7 @@ blocks:
             - kind: field
               name: done
               doc: null
+              optional: false
               type:
                 kind: named
                 name: Bool
@@ -74,6 +81,7 @@ blocks:
             - kind: field
               name: priority
               doc: null
+              optional: false
               type:
                 kind: named
                 name: Priority
@@ -83,8 +91,9 @@ blocks:
             - kind: field
               name: due
               doc: When it is due, if ever.
+              optional: true
               type:
-                kind: optional
+                kind: nullable
                 of:
                   kind: named
                   name: Date
@@ -94,6 +103,7 @@ blocks:
             - kind: field
               name: tags
               doc: null
+              optional: false
               type:
                 kind: list
                 of:
@@ -105,6 +115,7 @@ blocks:
             - kind: field
               name: createdAt
               doc: null
+              optional: false
               type:
                 kind: named
                 name: Timestamp
@@ -121,6 +132,7 @@ blocks:
             - kind: field
               name: title
               doc: null
+              optional: false
               type:
                 kind: named
                 name: String
@@ -138,6 +150,7 @@ blocks:
             - kind: field
               name: priority
               doc: null
+              optional: false
               type:
                 kind: named
                 name: Priority
@@ -147,8 +160,9 @@ blocks:
             - kind: field
               name: due
               doc: null
+              optional: true
               type:
-                kind: optional
+                kind: nullable
                 of:
                   kind: named
                   name: Date
@@ -165,41 +179,39 @@ blocks:
             - kind: field
               name: title
               doc: null
+              optional: true
               type:
-                kind: optional
-                of:
-                  kind: named
-                  name: String
-                  args: []
+                kind: named
+                name: String
+                args: []
               attributes: []
               default: null
             - kind: field
               name: done
               doc: null
+              optional: true
               type:
-                kind: optional
-                of:
-                  kind: named
-                  name: Bool
-                  args: []
+                kind: named
+                name: Bool
+                args: []
               attributes: []
               default: null
             - kind: field
               name: priority
               doc: null
+              optional: true
               type:
-                kind: optional
-                of:
-                  kind: named
-                  name: Priority
-                  args: []
+                kind: named
+                name: Priority
+                args: []
               attributes: []
               default: null
             - kind: field
               name: due
               doc: null
+              optional: true
               type:
-                kind: optional
+                kind: nullable
                 of:
                   kind: named
                   name: Date
@@ -218,6 +230,7 @@ blocks:
             - kind: field
               name: items
               doc: null
+              optional: false
               type:
                 kind: list
                 of:
@@ -229,8 +242,9 @@ blocks:
             - kind: field
               name: next
               doc: null
+              optional: false
               type:
-                kind: optional
+                kind: nullable
                 of:
                   kind: named
                   name: String
@@ -247,6 +261,7 @@ blocks:
             - kind: field
               name: id
               doc: null
+              optional: false
               type:
                 kind: named
                 name: String
@@ -256,6 +271,7 @@ blocks:
             - kind: field
               name: name
               doc: null
+              optional: false
               type:
                 kind: named
                 name: String
@@ -265,8 +281,9 @@ blocks:
             - kind: field
               name: avatar
               doc: null
+              optional: false
               type:
-                kind: optional
+                kind: nullable
                 of:
                   kind: named
                   name: String
@@ -304,6 +321,7 @@ blocks:
             - kind: field
               name: message
               doc: null
+              optional: false
               type:
                 kind: named
                 name: String
@@ -318,6 +336,7 @@ blocks:
             - kind: field
               name: message
               doc: null
+              optional: false
               type:
                 kind: named
                 name: String
@@ -332,6 +351,7 @@ blocks:
             - kind: field
               name: message
               doc: null
+              optional: false
               type:
                 kind: named
                 name: String
@@ -341,6 +361,7 @@ blocks:
             - kind: field
               name: fields
               doc: null
+              optional: false
               type:
                 kind: named
                 name: Map
@@ -353,6 +374,10 @@ blocks:
                     args: []
               attributes: []
               default: null
+      events: []
+      commonErrors:
+        kind: errors
+        names: []
       endpoints:
         - kind: endpoint
           name: me
@@ -362,12 +387,14 @@ blocks:
           params: []
           body: null
           returns:
-            kind: returns
-            status: 200
-            type:
-              kind: named
-              name: User
-              args: []
+            - kind: returns
+              doc: null
+              status: 200
+              stream: false
+              type:
+                kind: named
+                name: User
+                args: []
           errors:
             - Unauthorized
           settings: {}
@@ -381,18 +408,18 @@ blocks:
               in: query
               name: cursor
               doc: From the previous page's `next`.
+              optional: true
               type:
-                kind: optional
-                of:
-                  kind: named
-                  name: String
-                  args: []
+                kind: named
+                name: String
+                args: []
               attributes: []
               default: null
             - kind: param
               in: query
               name: limit
               doc: null
+              optional: true
               type:
                 kind: named
                 name: Int
@@ -411,25 +438,26 @@ blocks:
               in: query
               name: done
               doc: null
+              optional: true
               type:
-                kind: optional
-                of:
-                  kind: named
-                  name: Bool
-                  args: []
+                kind: named
+                name: Bool
+                args: []
               attributes: []
               default: null
           body: null
           returns:
-            kind: returns
-            status: 200
-            type:
-              kind: named
-              name: Page
-              args:
-                - kind: named
-                  name: Todo
-                  args: []
+            - kind: returns
+              doc: null
+              status: 200
+              stream: false
+              type:
+                kind: named
+                name: Page
+                args:
+                  - kind: named
+                    name: Todo
+                    args: []
           errors:
             - Unauthorized
           settings: {}
@@ -443,6 +471,7 @@ blocks:
               in: path
               name: id
               doc: null
+              optional: false
               type:
                 kind: named
                 name: TodoId
@@ -451,12 +480,14 @@ blocks:
               default: null
           body: null
           returns:
-            kind: returns
-            status: 200
-            type:
-              kind: named
-              name: Todo
-              args: []
+            - kind: returns
+              doc: null
+              status: 200
+              stream: false
+              type:
+                kind: named
+                name: Todo
+                args: []
           errors:
             - Unauthorized
             - NotFound
@@ -472,12 +503,14 @@ blocks:
             name: NewTodo
             args: []
           returns:
-            kind: returns
-            status: 201
-            type:
-              kind: named
-              name: Todo
-              args: []
+            - kind: returns
+              doc: null
+              status: 201
+              stream: false
+              type:
+                kind: named
+                name: Todo
+                args: []
           errors:
             - Unauthorized
             - Invalid
@@ -492,6 +525,7 @@ blocks:
               in: path
               name: id
               doc: null
+              optional: false
               type:
                 kind: named
                 name: TodoId
@@ -503,12 +537,14 @@ blocks:
             name: TodoPatch
             args: []
           returns:
-            kind: returns
-            status: 200
-            type:
-              kind: named
-              name: Todo
-              args: []
+            - kind: returns
+              doc: null
+              status: 200
+              stream: false
+              type:
+                kind: named
+                name: Todo
+                args: []
           errors:
             - Unauthorized
             - NotFound
@@ -524,6 +560,7 @@ blocks:
               in: path
               name: id
               doc: null
+              optional: false
               type:
                 kind: named
                 name: TodoId
@@ -532,9 +569,11 @@ blocks:
               default: null
           body: null
           returns:
-            kind: returns
-            status: 204
-            type: null
+            - kind: returns
+              doc: null
+              status: 204
+              stream: false
+              type: null
           errors:
             - Unauthorized
             - NotFound
@@ -543,12 +582,17 @@ blocks:
   - keyword: store
     module: delight/store
     name: app
+    file: app.delight
     doc: Everything the app keeps in memory.
     ast:
+      settings: {}
+      types: []
+      enums: []
       state:
         - kind: state
           name: filter
           doc: UI-only state, never sent anywhere.
+          params: []
           type:
             kind: named
             name: String
@@ -558,6 +602,7 @@ blocks:
         - kind: state
           name: draft
           doc: null
+          params: []
           type:
             kind: named
             name: String
@@ -567,8 +612,9 @@ blocks:
         - kind: state
           name: selected
           doc: null
+          params: []
           type:
-            kind: optional
+            kind: nullable
             of:
               kind: named
               name: api.todos.TodoId
@@ -588,10 +634,14 @@ blocks:
             endpoint: api.todos.me
             args: {}
           blocking: true
-          persist: true
           refresh:
             everyMs: 3600000
             onForeground: true
+          live: []
+          refetch: []
+          key: null
+          page: null
+          persist: true
       lazy:
         - kind: lazy
           name: todos
@@ -610,6 +660,11 @@ blocks:
           sync: open
           staleMs: 30000
           evictMs: 600000
+          refresh:
+            everyMs: null
+            onForeground: false
+          live: []
+          refetch: []
           key: id
           page: cursor
           persist: true
@@ -619,6 +674,7 @@ blocks:
           params:
             - kind: param
               name: id
+              optional: false
               type:
                 kind: named
                 name: api.todos.TodoId
@@ -638,6 +694,11 @@ blocks:
           sync: open
           staleMs: 30000
           evictMs: null
+          refresh:
+            everyMs: null
+            onForeground: false
+          live: []
+          refetch: []
           key: null
           page: null
           persist: false
@@ -659,9 +720,15 @@ blocks:
           sync: manual
           staleMs: null
           evictMs: null
+          refresh:
+            everyMs: null
+            onForeground: false
+          live: []
+          refetch: []
           key: id
           page: cursor
           persist: false
+      derived: []
       mutations:
         - kind: mutation
           name: add
@@ -669,6 +736,7 @@ blocks:
           params:
             - kind: param
               name: title
+              optional: false
               type:
                 kind: named
                 name: String
@@ -689,18 +757,22 @@ blocks:
             - kind: entry
               name: todos
               args: {}
+              every: false
+          changes: []
         - kind: mutation
           name: toggle
           doc: null
           params:
             - kind: param
               name: id
+              optional: false
               type:
                 kind: named
                 name: api.todos.TodoId
                 args: []
             - kind: param
               name: done
+              optional: false
               type:
                 kind: named
                 name: Bool
@@ -724,6 +796,7 @@ blocks:
             - kind: entry
               name: todos
               args: {}
+              every: false
             - kind: entry
               name: todo
               args:
@@ -731,13 +804,16 @@ blocks:
                   kind: ref
                   name: id
                   args: {}
+              every: false
           invalidates: []
+          changes: []
         - kind: mutation
           name: remove
           doc: null
           params:
             - kind: param
               name: id
+              optional: false
               type:
                 kind: named
                 name: api.todos.TodoId
@@ -754,10 +830,14 @@ blocks:
             - kind: entry
               name: todos
               args: {}
+              every: false
           invalidates:
             - kind: entry
               name: archive
               args: {}
+              every: false
+          changes: []
+      actions: []
       screens:
         - kind: screen
           name: TodoList
@@ -767,6 +847,7 @@ blocks:
             - kind: entry
               name: todos
               args: {}
+              every: false
           prefetch: []
         - kind: screen
           name: TodoDetail
@@ -774,6 +855,7 @@ blocks:
           params:
             - kind: param
               name: id
+              optional: false
               type:
                 kind: named
                 name: api.todos.TodoId
@@ -786,8 +868,10 @@ blocks:
                   kind: ref
                   name: id
                   args: {}
+              every: false
           prefetch:
             - kind: entry
               name: todos
               args: {}
+              every: false
 diagnostics: []

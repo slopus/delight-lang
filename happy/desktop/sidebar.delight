@@ -1,0 +1,94 @@
+use "delight/store"
+
+import "../api/common.delight"
+import "../api/events.delight"
+import "../api/homeCards.delight"
+import "../api/sidebar.delight"
+import "shared.delight"
+import "tasks.delight"
+
+/// The person's own sidebar: Spaces, the sections in each, the items pinned to them and which
+/// two share a row. The server keeps it, so every device shows the same one.
+///
+/// Replicates `happyAgentSidebarLayoutStore`, `happyAgentHomeCardsStore`.
+store sidebar {
+  scope: server
+  idempotencyKey: mutationId
+
+  eager layout: api.sidebar.SidebarRead from api.sidebar.getSidebar {
+    refetch: api.events.SidebarUpdated
+  }
+  /// The Space in front, on this device.
+  state spaceActiveId: String? { persist: true }
+  /// Changes not answered yet, laid over the layout in order.
+  state queued: [{ mutationId: String, change: Json }] = []
+  state failure: store.shared.Failure?
+
+  derived spaces: [api.sidebar.SidebarSpace] from [layout, queued]
+  derived space: api.sidebar.SidebarSpace from [layout, queued, spaceActiveId]
+
+  action spaceActivate(spaceId: String) changes spaceActiveId
+  action spaceStep(direction: 1 | -1) changes spaceActiveId
+  action failureDismiss changes failure
+
+  mutation spaceCreate(name?: String, afterSpaceId?: String?) via api.sidebar.createSidebarSpace(body: { name: name, afterSpaceId: afterSpaceId }) {
+    optimistic: [layout, queued, spaceActiveId]
+    changes: failure
+  }
+  mutation spaceUpdate(spaceId: String, name?: String, afterSpaceId?: String?) via api.sidebar.updateSidebarSpace(spaceId, body: { name: name, afterSpaceId: afterSpaceId }) {
+    optimistic: [layout, queued]
+    changes: failure
+  }
+  mutation spaceRemove(spaceId: String) via api.sidebar.deleteSidebarSpace(spaceId, body: {}) {
+    optimistic: [layout, queued, spaceActiveId]
+    changes: failure
+  }
+  mutation widgetCreate(spaceId: String, kind: String, afterWidgetId?: String?) via api.sidebar.createSidebarWidget(spaceId, body: { kind: kind, afterWidgetId: afterWidgetId }) {
+    optimistic: [layout, queued]
+    changes: failure
+  }
+  mutation widgetMove(widgetId: String, afterWidgetId?: String) via api.sidebar.moveSidebarWidget(widgetId, body: { afterWidgetId: afterWidgetId }) {
+    optimistic: [layout, queued]
+    changes: failure
+  }
+  mutation widgetRemove(widgetId: String) via api.sidebar.deleteSidebarWidget(widgetId, body: {}) {
+    optimistic: [layout, queued]
+    changes: failure
+  }
+  /// Pins with a section, unpins without one, and orders within it.
+  mutation itemMove(spaceId: String, item: String, widgetId?: String?, afterItem?: String?) via api.sidebar.moveSidebarEntry(body: { spaceId: spaceId, item: item, widgetId: widgetId, afterItem: afterItem }) {
+    optimistic: [layout, queued]
+    changes: failure
+  }
+  mutation itemRemove(spaceId: String, item: String) via api.sidebar.removeSidebarEntry(body: { spaceId: spaceId, item: item }) {
+    optimistic: [layout, queued]
+    changes: failure
+  }
+  /// Brings an item that was removed back when the person opens it.
+  mutation itemOpened(spaceId: String, item: String) via api.sidebar.openSidebarEntry(body: { spaceId: spaceId, item: item }) {
+    optimistic: [layout, queued]
+  }
+  /// Two items on one row, beside or above each other.
+  mutation splitCreate(spaceId: String, item: String, onto: String, side: String) via api.sidebar.createSidebarSplit(body: { spaceId: spaceId, item: item, onto: onto, side: side }) {
+    optimistic: [layout, queued]
+    changes: failure
+  }
+  mutation splitUpdate(splitId: String, ratio?: Float, items?: [String]) via api.sidebar.updateSidebarSplit(splitId, body: { ratio: ratio, items: items }) {
+    optimistic: [layout, queued]
+    changes: failure
+  }
+  mutation splitSeparate(splitId: String) via api.sidebar.deleteSidebarSplit(splitId, body: {}) {
+    optimistic: [layout, queued]
+    changes: failure
+  }
+
+  /// The cards on the home screen, each a task to start.
+  eager homeCards: [api.homeCards.HomeCard] from api.homeCards.listHomeCards {
+    blocking: false
+    key: id
+    refetch: api.events.HomeCardsUpdated
+  }
+  mutation homeCardStart(cardId: String, mode?: api.common.MessageMode) via api.homeCards.startHomeCard(cardId, body: { mode: mode }) {
+    optimistic: store.tasks.tasks
+  }
+}

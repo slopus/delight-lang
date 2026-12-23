@@ -20,3 +20,27 @@ are in the git history.
 
 7. The store DSL (`delight/store`) defines the app's data store: which data is eager (loaded when the app starts) and which is lazy, synced when a screen opens or not synced automatically. See [dsl/store/README.md](dsl/store/README.md).
 8. The API DSL (`delight/api`) defines a typical JSON-based API, with documentation and type definitions. See [dsl/api/README.md](dsl/api/README.md).
+
+## Happy, described in Delight
+
+9. Define every API Happy has with the API DSL. See [happy/README.md](happy/README.md).
+10. Separately, replicate the state management of Happy's desktop app with the store DSL, importing that API. This needs a file to import other files, and the DSLs to say what Happy's API and state need: unions, absent versus null, streams and bytes, live updates, local actions and derived data. See [happy/README.md](happy/README.md).
+
+## Code highlighting
+
+11. Generate a tree-sitter grammar, with highlighting, for every DSL. Defining a DSL includes defining its code highlighting: a definition without it does not load. Ohm stays the grammar people write and the one that makes the AST; the tree-sitter grammar is generated from it. See [docs/highlighting.md](docs/highlighting.md).
+
+## One program
+
+12. Delight compiles to a single binary that does everything, with nothing else installed.
+13. tree-sitter's generator is bundled and linked into it: it runs in the same process, not as another program.
+
+## Commands
+
+14. The program's commands are named for what one does, not for tree-sitter: `delight format`, `delight generate` and `delight verify`. `format` lays out files of any DSL, `generate` makes the AST of a file and the editor grammars of a DSL, `verify` reports every problem. See [docs/formatting.md](docs/formatting.md) and [docs/output.md](docs/output.md).
+
+## Distribution
+
+15. Delight has a logo and a README that shows what it is at a glance.
+16. Delight is downloaded from this repository's GitHub Releases, as one self-contained binary per system. It is not published to npm. A GitHub Actions workflow, started by hand, builds, tries and publishes a release. See [docs/releasing.md](docs/releasing.md).
+17. Delight presents itself positively, in a voice people can rally around: it gives every domain a higher-level language of its own, in which anything can be expressed, and shares the meaning with every platform as data. It does not call itself an "anti-language". The README's first sentence says plainly what Delight does; the rest follows from it.
