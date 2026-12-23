@@ -546,12 +546,15 @@ export class BlockChecker {
   }
 
   private report(check: Common, span: Span, code: string, message: string, node: Obj, vars: Record<string, string>) {
-    this.found.push({
+    const found: Found = {
       span,
       code: check.code ?? code,
       severity: check.severity ?? 'error',
       message: check.message === undefined ? message : interpolate(check.message, node, vars),
-    });
+    };
+    // Two checks may look at one name, such as one for the block and one for what is around it.
+    const again = (f: Found) => f.span.start === span.start && f.code === found.code && f.message === found.message;
+    if (!this.found.some(again)) this.found.push(found);
   }
 }
 
