@@ -1,0 +1,2681 @@
+delight: 2
+files:
+  - file: pier.delight
+    uses:
+      - keyword: defense
+        module: example/defense
+    imports:
+      - game.delight
+  - file: fishmarket.delight
+    uses:
+      - keyword: defense
+        module: example/defense
+    imports:
+      - game.delight
+  - file: breakwater.delight
+    uses:
+      - keyword: defense
+        module: example/defense
+    imports:
+      - game.delight
+  - file: lights.delight
+    uses:
+      - keyword: defense
+        module: example/defense
+    imports:
+      - game.delight
+  - file: harbour.delight
+    uses:
+      - keyword: defense
+        module: example/defense
+    imports:
+      - game.delight
+  - file: enemies.delight
+    uses:
+      - keyword: defense
+        module: example/defense
+    imports:
+      - game.delight
+  - file: effects.delight
+    uses:
+      - keyword: defense
+        module: example/defense
+    imports:
+      - game.delight
+  - file: art.delight
+    uses:
+      - keyword: defense
+        module: example/defense
+    imports:
+      - game.delight
+  - file: game.delight
+    uses:
+      - keyword: defense
+        module: example/defense
+    imports:
+      - pier.delight
+      - fishmarket.delight
+      - breakwater.delight
+      - lights.delight
+      - harbour.delight
+      - enemies.delight
+      - effects.delight
+      - art.delight
+blocks:
+  - keyword: defense
+    module: example/defense
+    name: pier
+    file: pier.delight
+    doc: "The first night: one long way in, and time to learn."
+    ast:
+      kind: defense
+      game:
+        kind: game
+        title: null
+        money: null
+        lives: null
+        maps: []
+        rules: null
+        waveMoney: null
+        interestPercent: null
+        interestMost: null
+        earlyMoney: null
+        sellPercent: null
+        stars: []
+        difficulties: []
+        legend: []
+      level:
+        kind: level
+        map:
+          kind: map
+          name: The Pier
+          rows:
+            - kind: row
+              squares:
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - " "
+                - " "
+                - +
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - kind: entrance
+                  name: A
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - " "
+                - " "
+                - +
+                - " "
+                - " "
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - " "
+                - " "
+                - " "
+                - +
+                - " "
+                - " "
+                - "#"
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - " "
+                - " "
+                - +
+                - " "
+                - " "
+                - " "
+                - "#"
+                - " "
+                - " "
+                - +
+                - " "
+                - " "
+                - +
+                - " "
+                - " "
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - " "
+                - " "
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - "~"
+                - " "
+                - " "
+                - "%"
+                - " "
+                - " "
+                - " "
+                - " "
+                - +
+                - " "
+                - " "
+                - +
+                - " "
+                - " "
+                - " "
+                - "#"
+                - " "
+                - " "
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - "%"
+                - " "
+                - " "
+                - " "
+                - +
+                - " "
+                - " "
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - kind: goal
+                  mark: "*"
+            - kind: row
+              squares:
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+        money: 150
+        offers:
+          - kind: towerUse
+            name: Lamp
+          - kind: towerUse
+            name: Bell
+          - kind: towerUse
+            name: Ice House
+          - kind: towerUse
+            name: Harpoon
+        waves:
+          - kind: wave
+            name: First fog
+            doc: null
+            lines:
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: o...o...o.
+                  - kind: bar
+                    beats: ..o...o...
+                enemy: Wisp
+                from: null
+          - kind: wave
+            name: Thicker
+            doc: null
+            lines:
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: o.o.o.o.o.
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: o.o.o.o.o.
+                enemy: Wisp
+                from: null
+          - kind: wave
+            name: Something quick
+            doc: null
+            lines:
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: o...o...o.
+                  - kind: bar
+                    beats: ..o...o...
+                  - kind: bar
+                    beats: ..........
+                enemy: Wisp
+                from: null
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: o.o.o.o.o.
+                enemy: Skimmer
+                from: null
+          - kind: wave
+            name: Shells
+            doc: null
+            lines:
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: o.........
+                  - kind: bar
+                    beats: o.........
+                  - kind: bar
+                    beats: o.........
+                enemy: Barnacle
+                from: null
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: .....o.o.o
+                  - kind: bar
+                    beats: .....o.o.o
+                  - kind: bar
+                    beats: .....o.o.o
+                enemy: Wisp
+                from: null
+          - kind: wave
+            name: The gulls
+            doc: null
+            lines:
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: oooo......
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: oooo......
+                enemy: Skimmer
+                from: null
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: o..o..o..o
+                  - kind: bar
+                    beats: ..........
+                enemy: Gull Shade
+                from: null
+          - kind: wave
+            name: The barge
+            doc: null
+            lines:
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: o.o.o.o.o.
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: o.o.o.o.o.
+                enemy: Wisp
+                from: null
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: o.........
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: ..........
+                enemy: Barge
+                from: null
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: o...o...o.
+                  - kind: bar
+                    beats: ..........
+                enemy: Barnacle
+                from: null
+      damage: []
+      effects: []
+      abilities: []
+      enemies: []
+      towers: []
+      pictures: []
+      sounds: []
+  - keyword: defense
+    module: example/defense
+    name: fishmarket
+    file: fishmarket.delight
+    doc: Two ways in, which meet just before the light.
+    ast:
+      kind: defense
+      game:
+        kind: game
+        title: null
+        money: null
+        lives: null
+        maps: []
+        rules: null
+        waveMoney: null
+        interestPercent: null
+        interestMost: null
+        earlyMoney: null
+        sellPercent: null
+        stars: []
+        difficulties: []
+        legend: []
+      level:
+        kind: level
+        map:
+          kind: map
+          name: Fishmarket
+          rows:
+            - kind: row
+              squares:
+                - "~"
+                - "~"
+                - " "
+                - kind: entrance
+                  name: A
+                - " "
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - " "
+                - " "
+                - "#"
+                - " "
+                - " "
+                - +
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - "%"
+                - " "
+                - " "
+                - " "
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - " "
+                - +
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - " "
+                - " "
+                - +
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - "#"
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - +
+                - " "
+                - " "
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - " "
+                - " "
+                - "%"
+                - " "
+                - +
+                - " "
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - " "
+                - " "
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - +
+                - " "
+                - " "
+                - " "
+                - +
+                - " "
+                - " "
+                - "#"
+                - " "
+                - " "
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - " "
+                - " "
+                - +
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - " "
+                - " "
+                - " "
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - kind: goal
+                  mark: "*"
+                - " "
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - " "
+                - " "
+                - " "
+                - "#"
+                - " "
+                - " "
+                - +
+                - " "
+                - " "
+                - " "
+                - "#"
+                - " "
+                - +
+                - " "
+                - "#"
+                - " "
+                - " "
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - kind: entrance
+                  name: B
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - " "
+                - " "
+                - +
+                - " "
+                - " "
+                - " "
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - " "
+                - " "
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - "%"
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - +
+                - " "
+                - " "
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+        money: 220
+        offers:
+          - kind: towerUse
+            name: Lamp
+          - kind: towerUse
+            name: Bell
+          - kind: towerUse
+            name: Ice House
+          - kind: towerUse
+            name: Harpoon
+          - kind: towerUse
+            name: Mirror
+          - kind: towerUse
+            name: Fire Pot
+        waves:
+          - kind: wave
+            name: From both sides
+            doc: null
+            lines:
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: o.o.o.o.o.
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: o.o.o.o.o.
+                enemy: Wisp
+                from: A
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: o.o.o.o.o.
+                  - kind: bar
+                    beats: ..........
+                enemy: Wisp
+                from: B
+          - kind: wave
+            name: Question and answer
+            doc: null
+            lines:
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ooo.......
+                  - kind: bar
+                    beats: ooo.......
+                  - kind: bar
+                    beats: ..........
+                enemy: Skimmer
+                from: A
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: .....ooo..
+                  - kind: bar
+                    beats: .....ooo..
+                  - kind: bar
+                    beats: ..........
+                enemy: Skimmer
+                from: B
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: o...o...o.
+                enemy: Barnacle
+                from: A
+          - kind: wave
+            name: What breaks, multiplies
+            doc: null
+            lines:
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: o....o....
+                  - kind: bar
+                    beats: o....o....
+                  - kind: bar
+                    beats: ..........
+                enemy: Murk
+                from: A
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: o....o....
+                enemy: Murk
+                from: B
+          - kind: wave
+            name: Too quiet
+            doc: null
+            lines:
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: o..o..o..o
+                  - kind: bar
+                    beats: ..o..o..o.
+                  - kind: bar
+                    beats: .o..o..o..
+                enemy: Hush
+                from: B
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: o.o.o.o.o.
+                  - kind: bar
+                    beats: o.o.o.o.o.
+                enemy: Wisp
+                from: A
+          - kind: wave
+            name: A kind stranger
+            doc: null
+            lines:
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: o..o..o..o
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: o..o..o..o
+                enemy: Barnacle
+                from: A
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ....o.....
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: ....o.....
+                enemy: Drifter
+                from: A
+          - kind: wave
+            name: Wings over the stalls
+            doc: null
+            lines:
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: oo..oo..oo
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: oo..oo..oo
+                enemy: Gull Shade
+                from: A
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: oo..oo..oo
+                  - kind: bar
+                    beats: ..........
+                enemy: Gull Shade
+                from: B
+          - kind: wave
+            name: Market day
+            doc: null
+            lines:
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: o.........
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: o.........
+                  - kind: bar
+                    beats: ..........
+                enemy: Barge
+                from: A
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ..o..o..o.
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: ..o..o..o.
+                  - kind: bar
+                    beats: ..........
+                enemy: Murk
+                from: B
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: oooooooooo
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: oooooooooo
+                enemy: Skimmer
+                from: A
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: ....o.....
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: ....o.....
+                enemy: Drifter
+                from: B
+      damage: []
+      effects: []
+      abilities: []
+      enemies: []
+      towers: []
+      pictures: []
+      sounds: []
+  - keyword: defense
+    module: example/defense
+    name: breakwater
+    file: breakwater.delight
+    doc: "The last night: a long way round, and a short back door."
+    ast:
+      kind: defense
+      game:
+        kind: game
+        title: null
+        money: null
+        lives: null
+        maps: []
+        rules: null
+        waveMoney: null
+        interestPercent: null
+        interestMost: null
+        earlyMoney: null
+        sellPercent: null
+        stars: []
+        difficulties: []
+        legend: []
+      level:
+        kind: level
+        map:
+          kind: map
+          name: Breakwater
+          rows:
+            - kind: row
+              squares:
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - kind: entrance
+                  name: A
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - " "
+                - " "
+                - " "
+                - " "
+                - +
+                - " "
+                - " "
+                - "%"
+                - " "
+                - " "
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - " "
+                - " "
+                - +
+                - " "
+                - " "
+                - " "
+                - " "
+                - "#"
+                - " "
+                - " "
+                - +
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - "#"
+                - " "
+                - " "
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - " "
+                - " "
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - " "
+                - " "
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - " "
+                - " "
+                - "#"
+                - " "
+                - " "
+                - " "
+                - " "
+                - "#"
+                - " "
+                - +
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - " "
+                - " "
+                - "#"
+                - " "
+                - " "
+                - +
+                - " "
+                - " "
+                - " "
+                - " "
+                - "#"
+                - " "
+                - +
+                - " "
+                - " "
+                - "#"
+                - " "
+                - " "
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - +
+                - " "
+                - "#"
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - "#"
+                - " "
+                - " "
+                - " "
+                - " "
+                - "#"
+                - " "
+                - " "
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - " "
+                - " "
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - " "
+                - +
+                - " "
+                - " "
+                - "#"
+                - "#"
+                - "#"
+                - "#"
+                - kind: goal
+                  mark: "*"
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - +
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - " "
+                - "#"
+                - " "
+                - " "
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - "~"
+                - " "
+                - " "
+                - "%"
+                - " "
+                - " "
+                - " "
+                - " "
+                - +
+                - " "
+                - " "
+                - +
+                - " "
+                - " "
+                - " "
+                - "#"
+                - +
+                - " "
+                - "~"
+                - "~"
+                - "~"
+            - kind: row
+              squares:
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+                - " "
+                - kind: entrance
+                  name: B
+                - " "
+                - "~"
+                - "~"
+                - "~"
+                - "~"
+        money: 300
+        offers:
+          - kind: towerUse
+            name: Lamp
+          - kind: towerUse
+            name: Bell
+          - kind: towerUse
+            name: Ice House
+          - kind: towerUse
+            name: Harpoon
+          - kind: towerUse
+            name: Mirror
+          - kind: towerUse
+            name: Fire Pot
+          - kind: towerUse
+            name: Searchlight
+        waves:
+          - kind: wave
+            name: The long way round
+            doc: null
+            lines:
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: o.o.o.o.o.
+                  - kind: bar
+                    beats: o.o.o.o.o.
+                  - kind: bar
+                    beats: ..........
+                enemy: Wisp
+                from: A
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: o..o..o..o
+                enemy: Barnacle
+                from: A
+          - kind: wave
+            name: Did you see that?
+            doc: null
+            lines:
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: o....o....
+                  - kind: bar
+                    beats: o....o....
+                  - kind: bar
+                    beats: ..........
+                enemy: Lurker
+                from: A
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: o.o.o.o.o.
+                enemy: Skimmer
+                from: A
+          - kind: wave
+            name: The back door
+            doc: null
+            lines:
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: o..o..o..o
+                  - kind: bar
+                    beats: ..o..o..o.
+                  - kind: bar
+                    beats: ..........
+                enemy: Murk
+                from: A
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: o...o...o.
+                enemy: Wisp
+                from: B
+          - kind: wave
+            name: Silence
+            doc: null
+            lines:
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: oo..oo..oo
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: oo..oo..oo
+                  - kind: bar
+                    beats: ..........
+                enemy: Hush
+                from: A
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: o....o....
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: o....o....
+                enemy: Lurker
+                from: A
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: oo..oo..oo
+                enemy: Gull Shade
+                from: B
+          - kind: wave
+            name: Two barges
+            doc: null
+            lines:
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: o.........
+                  - kind: bar
+                    beats: o.........
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: ..........
+                enemy: Barge
+                from: A
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: .....o....
+                  - kind: bar
+                    beats: .....o....
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: ..........
+                enemy: Drifter
+                from: A
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: oooooooooo
+                  - kind: bar
+                    beats: oooooooooo
+                enemy: Skimmer
+                from: A
+          - kind: wave
+            name: Everything at once
+            doc: null
+            lines:
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: o..o..o..o
+                  - kind: bar
+                    beats: ..o..o..o.
+                  - kind: bar
+                    beats: .o..o..o..
+                  - kind: bar
+                    beats: o..o..o..o
+                enemy: Barnacle
+                from: A
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: oo..oo..oo
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: oo..oo..oo
+                enemy: Gull Shade
+                from: A
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: o.........
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: o.........
+                enemy: Lurker
+                from: B
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ....o.....
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: ....o.....
+                  - kind: bar
+                    beats: ..........
+                enemy: Drifter
+                from: A
+          - kind: wave
+            name: The Undertow
+            doc: null
+            lines:
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: o.........
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: ..........
+                enemy: The Undertow
+                from: A
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: ..o..o..o.
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: ..o..o..o.
+                enemy: Murk
+                from: A
+              - kind: line
+                bars:
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: ..........
+                  - kind: bar
+                    beats: oooo......
+                  - kind: bar
+                    beats: oooo......
+                enemy: Hush
+                from: A
+      damage: []
+      effects: []
+      abilities: []
+      enemies: []
+      towers: []
+      pictures: []
+      sounds: []
+  - keyword: defense
+    module: example/defense
+    name: lights
+    file: lights.delight
+    doc: Towers that shine. An upgrade keeps everything it does not mention.
+    ast:
+      kind: defense
+      game:
+        kind: game
+        title: null
+        money: null
+        lives: null
+        maps: []
+        rules: null
+        waveMoney: null
+        interestPercent: null
+        interestMost: null
+        earlyMoney: null
+        sellPercent: null
+        stars: []
+        difficulties: []
+        legend: []
+      level:
+        kind: level
+        map: null
+        money: null
+        offers: []
+        waves: []
+      damage: []
+      effects: []
+      abilities: []
+      enemies: []
+      towers:
+        - kind: tower
+          name: Lamp
+          about: A small, steady light.
+          money: 60
+          reach: 3
+          seconds: 0.6
+          hits:
+            kind: hits
+            shape: one
+            squares: null
+            count: 1
+          deals:
+            kind: deals
+            amount: 9
+            damage: light
+          leaves: null
+          aims: closest to goal
+          ignoresArmour: false
+          onlyGround: false
+          upgrades:
+            - kind: upgrade
+              name: Bright Lamp
+              about: null
+              money: 60
+              reach: null
+              seconds: null
+              hits: null
+              deals:
+                kind: deals
+                amount: 17
+                damage: light
+              leaves: null
+              aims: null
+              ignoresArmour: null
+              onlyGround: null
+              upgrades:
+                - kind: upgrade
+                  name: Great Lamp
+                  about: null
+                  money: 140
+                  reach: 4
+                  seconds: null
+                  hits: null
+                  deals:
+                    kind: deals
+                    amount: 42
+                    damage: light
+                  leaves: null
+                  aims: null
+                  ignoresArmour: null
+                  onlyGround: null
+                  upgrades: []
+            - kind: upgrade
+              name: Quick Lamp
+              about: null
+              money: 70
+              reach: null
+              seconds: 0.3
+              hits: null
+              deals: null
+              leaves: null
+              aims: null
+              ignoresArmour: null
+              onlyGround: null
+              upgrades:
+                - kind: upgrade
+                  name: Storm Lamp
+                  about: null
+                  money: 150
+                  reach: null
+                  seconds: 0.2
+                  hits: null
+                  deals:
+                    kind: deals
+                    amount: 13
+                    damage: light
+                  leaves:
+                    kind: leaves
+                    effect: Burning
+                    chance: 1
+                    of: 1
+                  aims: null
+                  ignoresArmour: null
+                  onlyGround: null
+                  upgrades: []
+        - kind: tower
+          name: Mirror
+          about: One ray, many corners.
+          money: 130
+          reach: 3
+          seconds: 1.4
+          hits:
+            kind: hits
+            shape: chain
+            squares: 2
+            count: 3
+          deals:
+            kind: deals
+            amount: 20
+            damage: light
+          leaves: null
+          aims: closest to goal
+          ignoresArmour: false
+          onlyGround: false
+          upgrades:
+            - kind: upgrade
+              name: Mirror Hall
+              about: null
+              money: 160
+              reach: null
+              seconds: null
+              hits:
+                kind: hits
+                shape: chain
+                squares: 2
+                count: 6
+              deals: null
+              leaves: null
+              aims: null
+              ignoresArmour: null
+              onlyGround: null
+              upgrades: []
+            - kind: upgrade
+              name: Burning Glass
+              about: null
+              money: 150
+              reach: null
+              seconds: null
+              hits: null
+              deals:
+                kind: deals
+                amount: 30
+                damage: light
+              leaves:
+                kind: leaves
+                effect: Burning
+                chance: 1
+                of: 1
+              aims: null
+              ignoresArmour: null
+              onlyGround: null
+              upgrades: []
+        - kind: tower
+          name: Searchlight
+          about: Shows what hides, and scorches everything on the way.
+          money: 180
+          reach: 4.5
+          seconds: 0.5
+          hits:
+            kind: hits
+            shape: line
+            squares: null
+            count: null
+          deals:
+            kind: deals
+            amount: 9
+            damage: light
+          leaves: null
+          aims: most health
+          ignoresArmour: false
+          onlyGround: false
+          upgrades:
+            - kind: upgrade
+              name: Double Beam
+              about: null
+              money: 190
+              reach: null
+              seconds: null
+              hits: null
+              deals:
+                kind: deals
+                amount: 19
+                damage: light
+              leaves: null
+              aims: null
+              ignoresArmour: null
+              onlyGround: null
+              upgrades: []
+            - kind: upgrade
+              name: Wide Eye
+              about: null
+              money: 140
+              reach: 6.5
+              seconds: null
+              hits: null
+              deals: null
+              leaves: null
+              aims: null
+              ignoresArmour: null
+              onlyGround: null
+              upgrades: []
+      pictures: []
+      sounds: []
+  - keyword: defense
+    module: example/defense
+    name: harbour
+    file: harbour.delight
+    doc: Towers made of what lies around in a harbour.
+    ast:
+      kind: defense
+      game:
+        kind: game
+        title: null
+        money: null
+        lives: null
+        maps: []
+        rules: null
+        waveMoney: null
+        interestPercent: null
+        interestMost: null
+        earlyMoney: null
+        sellPercent: null
+        stars: []
+        difficulties: []
+        legend: []
+      level:
+        kind: level
+        map: null
+        money: null
+        offers: []
+        waves: []
+      damage: []
+      effects: []
+      abilities: []
+      enemies: []
+      towers:
+        - kind: tower
+          name: Bell
+          about: Shakes everything near the one it is rung for.
+          money: 90
+          reach: 2.5
+          seconds: 1.5
+          hits:
+            kind: hits
+            shape: around
+            squares: 1
+            count: null
+          deals:
+            kind: deals
+            amount: 16
+            damage: sound
+          leaves: null
+          aims: closest to goal
+          ignoresArmour: false
+          onlyGround: true
+          upgrades:
+            - kind: upgrade
+              name: Great Bell
+              about: null
+              money: 110
+              reach: null
+              seconds: null
+              hits:
+                kind: hits
+                shape: around
+                squares: 1.5
+                count: null
+              deals:
+                kind: deals
+                amount: 30
+                damage: sound
+              leaves: null
+              aims: null
+              ignoresArmour: null
+              onlyGround: null
+              upgrades: []
+            - kind: upgrade
+              name: Alarm Bell
+              about: null
+              money: 100
+              reach: null
+              seconds: null
+              hits: null
+              deals: null
+              leaves:
+                kind: leaves
+                effect: Daze
+                chance: 1
+                of: 3
+              aims: null
+              ignoresArmour: null
+              onlyGround: null
+              upgrades: []
+        - kind: tower
+          name: Ice House
+          about: Leave the door open, and the street slows down.
+          money: 80
+          reach: 2
+          seconds: 1
+          hits:
+            kind: hits
+            shape: reach
+            squares: null
+            count: null
+          deals:
+            kind: deals
+            amount: 3
+            damage: cold
+          leaves:
+            kind: leaves
+            effect: Chill
+            chance: 1
+            of: 1
+          aims: null
+          ignoresArmour: false
+          onlyGround: false
+          upgrades:
+            - kind: upgrade
+              name: Deep Cellar
+              about: null
+              money: 90
+              reach: 2.5
+              seconds: null
+              hits: null
+              deals: null
+              leaves:
+                kind: leaves
+                effect: Frost
+                chance: 1
+                of: 1
+              aims: null
+              ignoresArmour: null
+              onlyGround: null
+              upgrades: []
+            - kind: upgrade
+              name: Hail
+              about: null
+              money: 110
+              reach: null
+              seconds: null
+              hits: null
+              deals:
+                kind: deals
+                amount: 14
+                damage: cold
+              leaves: null
+              aims: null
+              ignoresArmour: null
+              onlyGround: null
+              upgrades: []
+        - kind: tower
+          name: Harpoon
+          about: Slow, heavy, and it does not care about shells.
+          money: 120
+          reach: 4
+          seconds: 2.5
+          hits:
+            kind: hits
+            shape: one
+            squares: null
+            count: 1
+          deals:
+            kind: deals
+            amount: 60
+            damage: iron
+          leaves: null
+          aims: most health
+          ignoresArmour: true
+          onlyGround: false
+          upgrades:
+            - kind: upgrade
+              name: Long Harpoon
+              about: null
+              money: 100
+              reach: 6
+              seconds: null
+              hits: null
+              deals: null
+              leaves: null
+              aims: null
+              ignoresArmour: null
+              onlyGround: null
+              upgrades:
+                - kind: upgrade
+                  name: Whaler
+                  about: null
+                  money: 220
+                  reach: null
+                  seconds: null
+                  hits: null
+                  deals:
+                    kind: deals
+                    amount: 170
+                    damage: iron
+                  leaves: null
+                  aims: null
+                  ignoresArmour: null
+                  onlyGround: null
+                  upgrades: []
+            - kind: upgrade
+              name: Hooks
+              about: null
+              money: 130
+              reach: null
+              seconds: null
+              hits:
+                kind: hits
+                shape: chain
+                squares: 1.5
+                count: 3
+              deals: null
+              leaves: null
+              aims: null
+              ignoresArmour: null
+              onlyGround: null
+              upgrades: []
+        - kind: tower
+          name: Fire Pot
+          about: Hot oil. Every splash makes it worse.
+          money: 110
+          reach: 2.5
+          seconds: 1.2
+          hits:
+            kind: hits
+            shape: around
+            squares: 0.8
+            count: null
+          deals:
+            kind: deals
+            amount: 5
+            damage: fire
+          leaves:
+            kind: leaves
+            effect: Burning
+            chance: 1
+            of: 1
+          aims: random
+          ignoresArmour: false
+          onlyGround: true
+          upgrades:
+            - kind: upgrade
+              name: Oil Cannon
+              about: null
+              money: 130
+              reach: 4
+              seconds: null
+              hits: null
+              deals: null
+              leaves: null
+              aims: null
+              ignoresArmour: null
+              onlyGround: null
+              upgrades: []
+            - kind: upgrade
+              name: Bonfire
+              about: null
+              money: 150
+              reach: null
+              seconds: null
+              hits:
+                kind: hits
+                shape: around
+                squares: 1.4
+                count: null
+              deals:
+                kind: deals
+                amount: 14
+                damage: fire
+              leaves: null
+              aims: null
+              ignoresArmour: null
+              onlyGround: null
+              upgrades: []
+      pictures: []
+      sounds: []
+  - keyword: defense
+    module: example/defense
+    name: enemies
+    file: enemies.delight
+    doc: What comes in with the fog.
+    ast:
+      kind: defense
+      game:
+        kind: game
+        title: null
+        money: null
+        lives: null
+        maps: []
+        rules: null
+        waveMoney: null
+        interestPercent: null
+        interestMost: null
+        earlyMoney: null
+        sellPercent: null
+        stars: []
+        difficulties: []
+        legend: []
+      level:
+        kind: level
+        map: null
+        money: null
+        offers: []
+        waves: []
+      damage: []
+      effects: []
+      abilities: []
+      enemies:
+        - kind: enemy
+          name: Wisp
+          boss: false
+          about: A scrap of fog with nowhere to be.
+          flies: false
+          seenBy: []
+          health: 30
+          armour: 0
+          speed: 1.2
+          against: []
+          steady: false
+          splits: null
+          calls: null
+          heals: null
+          money: 5
+          lives: 1
+        - kind: enemy
+          name: Skimmer
+          boss: false
+          about: Runs over the wet stones before you can turn.
+          flies: false
+          seenBy: []
+          health: 24
+          armour: 0
+          speed: 2.4
+          against: []
+          steady: false
+          splits: null
+          calls: null
+          heals: null
+          money: 5
+          lives: 1
+        - kind: enemy
+          name: Barnacle
+          boss: false
+          about: A walking shell. Small hits do little.
+          flies: false
+          seenBy: []
+          health: 70
+          armour: 4
+          speed: 0.8
+          against:
+            - kind: against
+              how: resists
+              damage: cold
+              percent: 50
+          steady: false
+          splits: null
+          calls: null
+          heals: null
+          money: 9
+          lives: 1
+        - kind: enemy
+          name: Gull Shade
+          boss: false
+          about: Does not care where the path goes.
+          flies: true
+          seenBy: []
+          health: 40
+          armour: 0
+          speed: 1.5
+          against: []
+          steady: false
+          splits: null
+          calls: null
+          heals: null
+          money: 8
+          lives: 1
+        - kind: enemy
+          name: Murk
+          boss: false
+          about: Break it, and there are three.
+          flies: false
+          seenBy: []
+          health: 80
+          armour: 0
+          speed: 0.9
+          against: []
+          steady: false
+          splits:
+            kind: splits
+            count: 3
+            enemy: Wisp
+          calls: null
+          heals: null
+          money: 6
+          lives: 1
+        - kind: enemy
+          name: Drifter
+          boss: false
+          about: A soft bell of fog that mends the others.
+          flies: false
+          seenBy: []
+          health: 110
+          armour: 0
+          speed: 0.9
+          against: []
+          steady: false
+          splits: null
+          calls: null
+          heals:
+            kind: heals
+            squares: 2
+            health: 6
+            seconds: 1
+          money: 14
+          lives: 1
+        - kind: enemy
+          name: Lurker
+          boss: false
+          about: You only see it when it is too late.
+          flies: false
+          seenBy:
+            - kind: towerUse
+              name: Searchlight
+          health: 90
+          armour: 0
+          speed: 1
+          against:
+            - kind: against
+              how: weak
+              damage: light
+              percent: 50
+          steady: false
+          splits: null
+          calls: null
+          heals: null
+          money: 14
+          lives: 2
+        - kind: enemy
+          name: Hush
+          boss: false
+          about: It does not hear your bells.
+          flies: false
+          seenBy: []
+          health: 60
+          armour: 0
+          speed: 1.1
+          against:
+            - kind: against
+              how: resists
+              damage: sound
+              percent: 100
+          steady: false
+          splits: null
+          calls: null
+          heals: null
+          money: 8
+          lives: 1
+        - kind: enemy
+          name: Barge
+          boss: false
+          about: It sank long ago, and has not noticed.
+          flies: false
+          seenBy: []
+          health: 420
+          armour: 6
+          speed: 0.5
+          against:
+            - kind: against
+              how: resists
+              damage: light
+              percent: 30
+          steady: false
+          splits: null
+          calls: null
+          heals: null
+          money: 40
+          lives: 5
+        - kind: enemy
+          name: The Undertow
+          boss: true
+          about: The sea itself, standing up.
+          flies: false
+          seenBy: []
+          health: 2600
+          armour: 5
+          speed: 0.5
+          against:
+            - kind: against
+              how: resists
+              damage: cold
+              percent: 60
+          steady: true
+          splits: null
+          calls:
+            kind: calls
+            count: 2
+            enemy: Wisp
+            seconds: 6
+          heals: null
+          money: 200
+          lives: 20
+      towers: []
+      pictures: []
+      sounds: []
+  - keyword: defense
+    module: example/defense
+    name: effects
+    file: effects.delight
+    doc: What stays on an enemy after a hit, and what the keeper can do in person.
+    ast:
+      kind: defense
+      game:
+        kind: game
+        title: null
+        money: null
+        lives: null
+        maps: []
+        rules: null
+        waveMoney: null
+        interestPercent: null
+        interestMost: null
+        earlyMoney: null
+        sellPercent: null
+        stars: []
+        difficulties: []
+        legend: []
+      level:
+        kind: level
+        map: null
+        money: null
+        offers: []
+        waves: []
+      damage:
+        - kind: damage
+          name: light
+        - kind: damage
+          name: fire
+        - kind: damage
+          name: sound
+        - kind: damage
+          name: cold
+        - kind: damage
+          name: iron
+      effects:
+        - kind: effect
+          name: Chill
+          slowsPercent: 35
+          stops: false
+          deals: null
+          seconds: 2
+          layers: 1
+        - kind: effect
+          name: Frost
+          slowsPercent: 20
+          stops: false
+          deals: null
+          seconds: 3
+          layers: 3
+        - kind: effect
+          name: Burning
+          slowsPercent: 0
+          stops: false
+          deals:
+            kind: deals
+            amount: 4
+            damage: fire
+          seconds: 4
+          layers: 5
+        - kind: effect
+          name: Daze
+          slowsPercent: 0
+          stops: true
+          deals: null
+          seconds: 0.8
+          layers: 1
+        - kind: effect
+          name: Frozen
+          slowsPercent: 0
+          stops: true
+          deals: null
+          seconds: 4
+          layers: 1
+      abilities:
+        - kind: ability
+          name: Flare
+          about: One bright moment, where you need it.
+          readySeconds: 40
+          hits:
+            kind: hits
+            shape: spot
+            squares: 1.5
+          deals:
+            kind: deals
+            amount: 90
+            damage: light
+          leaves: null
+          faster: null
+        - kind: ability
+          name: Cold Snap
+          about: The harbour holds its breath.
+          readySeconds: 75
+          hits:
+            kind: hits
+            shape: map
+            squares: null
+          deals: null
+          leaves:
+            kind: leaves
+            effect: Frozen
+            chance: 1
+            of: 1
+          faster: null
+        - kind: ability
+          name: All Hands
+          about: Everyone out of bed.
+          readySeconds: 60
+          hits: null
+          deals: null
+          leaves: null
+          faster:
+            kind: faster
+            times: 2
+            seconds: 8
+      enemies: []
+      towers: []
+      pictures: []
+      sounds: []
+  - keyword: defense
+    module: example/defense
+    name: art
+    file: art.delight
+    doc: The pictures and sounds, by name. An upgrade without its own keeps the old one.
+    ast:
+      kind: defense
+      game:
+        kind: game
+        title: null
+        money: null
+        lives: null
+        maps: []
+        rules: null
+        waveMoney: null
+        interestPercent: null
+        interestMost: null
+        earlyMoney: null
+        sellPercent: null
+        stars: []
+        difficulties: []
+        legend: []
+      level:
+        kind: level
+        map: null
+        money: null
+        offers: []
+        waves: []
+      damage: []
+      effects: []
+      abilities: []
+      enemies: []
+      towers: []
+      pictures:
+        - kind: picture
+          of: Lamp
+          name: brass-lamp
+        - kind: picture
+          of: Great Lamp
+          name: great-lamp
+        - kind: picture
+          of: Storm Lamp
+          name: storm-lamp
+        - kind: picture
+          of: Mirror
+          name: standing-mirror
+        - kind: picture
+          of: Searchlight
+          name: searchlight
+        - kind: picture
+          of: Bell
+          name: ship-bell
+        - kind: picture
+          of: Great Bell
+          name: church-bell
+        - kind: picture
+          of: Ice House
+          name: ice-house
+        - kind: picture
+          of: Harpoon
+          name: harpoon-gun
+        - kind: picture
+          of: Whaler
+          name: whaler
+        - kind: picture
+          of: Fire Pot
+          name: fire-pot
+        - kind: picture
+          of: Wisp
+          name: wisp
+        - kind: picture
+          of: Skimmer
+          name: skimmer
+        - kind: picture
+          of: Barnacle
+          name: barnacle
+        - kind: picture
+          of: Gull Shade
+          name: gull-shade
+        - kind: picture
+          of: Murk
+          name: murk
+        - kind: picture
+          of: Drifter
+          name: drifter
+        - kind: picture
+          of: Lurker
+          name: lurker
+        - kind: picture
+          of: Hush
+          name: hush
+        - kind: picture
+          of: Barge
+          name: drowned-barge
+        - kind: picture
+          of: The Undertow
+          name: undertow
+      sounds:
+        - kind: sound
+          when: fires
+          of: Lamp
+          name: soft-tick
+        - kind: sound
+          when: fires
+          of: Mirror
+          name: glass-ring
+        - kind: sound
+          when: fires
+          of: Searchlight
+          name: hum
+        - kind: sound
+          when: fires
+          of: Bell
+          name: bell
+        - kind: sound
+          when: fires
+          of: Ice House
+          name: cold-breath
+        - kind: sound
+          when: fires
+          of: Harpoon
+          name: winch
+        - kind: sound
+          when: fires
+          of: Fire Pot
+          name: splash-and-roar
+        - kind: sound
+          when: dies
+          of: Murk
+          name: wet-pop
+        - kind: sound
+          when: dies
+          of: Barge
+          name: timber-breaks
+        - kind: sound
+          when: dies
+          of: The Undertow
+          name: long-wave
+        - kind: moment
+          when: wave begins
+          name: foghorn
+        - kind: moment
+          when: life lost
+          name: flame-goes-out
+        - kind: moment
+          when: game won
+          name: gulls-at-dawn
+        - kind: moment
+          when: game lost
+          name: dark-water
+  - keyword: defense
+    module: example/defense
+    name: game
+    file: game.delight
+    doc: Every night the fog comes in from the sea, and wants the lighthouse dark.
+    ast:
+      kind: defense
+      game:
+        kind: game
+        title: Keep the Light
+        money: oil
+        lives: flames
+        maps:
+          - kind: mapUse
+            name: The Pier
+          - kind: mapUse
+            name: Fishmarket
+          - kind: mapUse
+            name: Breakwater
+        rules:
+          kind: rules
+          lives: 20
+          firstWaveSeconds: 15
+          betweenWavesSeconds: 10
+          beatSeconds: 0.5
+        waveMoney: 30
+        interestPercent: 5
+        interestMost: 40
+        earlyMoney: 2
+        sellPercent: 70
+        stars:
+          - kind: star
+            stars: 1
+            livesPercent: 0
+          - kind: star
+            stars: 2
+            livesPercent: 60
+          - kind: star
+            stars: 3
+            livesPercent: 90
+        difficulties:
+          - kind: difficulty
+            name: Calm
+            healthPercent: 75
+            payPercent: 100
+            lives: null
+          - kind: difficulty
+            name: Rough
+            healthPercent: 100
+            payPercent: 100
+            lives: null
+          - kind: difficulty
+            name: Wild
+            healthPercent: 140
+            payPercent: 80
+            lives: 10
+        legend:
+          - kind: mark
+            mark: A to Z
+            is: entrance
+            clearMoney: null
+            looks: null
+          - kind: mark
+            mark: "*"
+            is: goal
+            clearMoney: null
+            looks: null
+          - kind: mark
+            mark: "#"
+            is: path
+            clearMoney: null
+            looks: null
+          - kind: mark
+            mark: +
+            is: place
+            clearMoney: null
+            looks: null
+          - kind: mark
+            mark: "%"
+            is: blocked place
+            clearMoney: 50
+            looks: null
+          - kind: mark
+            mark: "~"
+            is: scenery
+            clearMoney: null
+            looks: water
+          - kind: mark
+            mark: " "
+            is: scenery
+            clearMoney: null
+            looks: bare ground
+      level:
+        kind: level
+        map: null
+        money: null
+        offers: []
+        waves: []
+      damage: []
+      effects: []
+      abilities: []
+      enemies: []
+      towers: []
+      pictures: []
+      sounds: []
+diagnostics: []

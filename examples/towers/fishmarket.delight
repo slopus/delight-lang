@@ -1,0 +1,68 @@
+use "./defense"
+import "game.delight"
+
+/// Two ways in, which meet just before the light.
+defense fishmarket
+
+map Fishmarket {
+  ~~ A ~~~~~~~~~~~~~~~~~
+  ~  #  +     %   ~~~~~~
+  ~ +#####  +     ~~~~~~
+  ~      #     +  ~~~~~~
+  ~  % + #########  ~~~~
+  ~       +   +  #  ~~~~
+  ~  +########   ####* ~
+  ~   #  +   # + #  ~~~~
+  B####  +   #####  ~~~~
+  ~      %     +  ~~~~~~
+  ~~~~~~~~~~~~~~~~~~~~~~
+}
+
+starts with 220 money
+
+can be built here {
+  Lamp
+  Bell
+  Ice House
+  Harpoon
+  Mirror
+  Fire Pot
+}
+
+wave "From both sides" {
+  |o.o.o.o.o.|..........|o.o.o.o.o.| Wisp from A
+  |..........|o.o.o.o.o.|..........| Wisp from B
+}
+
+wave "Question and answer" {
+  |ooo.......|ooo.......|..........| Skimmer from A
+  |.....ooo..|.....ooo..|..........| Skimmer from B
+  |..........|..........|o...o...o.| Barnacle from A
+}
+
+wave "What breaks, multiplies" {
+  |o....o....|o....o....|..........| Murk from A
+  |..........|..........|o....o....| Murk from B
+}
+
+wave "Too quiet" {
+  |o..o..o..o|..o..o..o.|.o..o..o..| Hush from B
+  |..........|o.o.o.o.o.|o.o.o.o.o.| Wisp from A
+}
+
+wave "A kind stranger" {
+  |o..o..o..o|..........|o..o..o..o| Barnacle from A
+  |....o.....|..........|....o.....| Drifter from A
+}
+
+wave "Wings over the stalls" {
+  |oo..oo..oo|..........|oo..oo..oo| Gull Shade from A
+  |..........|oo..oo..oo|..........| Gull Shade from B
+}
+
+wave "Market day" {
+  |o.........|..........|o.........|..........| Barge from A
+  |..o..o..o.|..........|..o..o..o.|..........| Murk from B
+  |..........|oooooooooo|..........|oooooooooo| Skimmer from A
+  |..........|....o.....|..........|....o.....| Drifter from B
+}

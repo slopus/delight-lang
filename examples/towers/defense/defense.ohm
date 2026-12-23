@@ -1,0 +1,172 @@
+// Tower defense games: maps, waves, towers, enemies and the rules around them.
+// The meaning of every line is in README.md.
+
+Defense <: Base {
+  Defense = Part*
+  Part = GameLine | LevelLine | Damage | Effect | Ability | Enemy | Boss | Tower | Picture | Sound
+
+  // The game as a whole.
+  GameLine = Title | MoneyName | LivesName | Plays | Legend | EveryMap | Clearing | Early | Selling | Stars | Difficulty
+  Title = kw<"title"> string
+  MoneyName = kw<"money"> kw<"is"> kw<"called"> string
+  LivesName = kw<"lives"> kw<"are"> kw<"called"> string
+  Plays = kw<"play"> kw<"these"> kw<"maps"> kw<"in"> kw<"order"> "{" MapUse+ "}"
+  MapUse = thing
+
+  // What each character of a map stands for.
+  Legend = kw<"legend"> "{" LegendLine* "}"
+  LegendLine = kw<"A"> kw<"to"> kw<"Z"> kw<"are"> kw<"entrances">  -- entrances
+             | "*" kw<"is"> kw<"the"> kw<"goal">  -- goal
+             | mark kw<"is"> kw<"the"> kw<"path">  -- path
+             | mark kw<"is"> kw<"a"> kw<"place"> kw<"to"> kw<"build">  -- place
+             | mark kw<"is"> kw<"a"> kw<"blocked"> kw<"place"> kw<"to"> kw<"build"> "," Money kw<"to"> kw<"clear">  -- blocked
+             | mark kw<"looks"> kw<"like"> string  -- scenery
+             | kw<"a"> kw<"space"> kw<"looks"> kw<"like"> string  -- space
+
+  EveryMap = kw<"every"> kw<"map"> "{" MapRule* "}"
+  MapRule = StartLives
+          | kw<"gives"> Seconds kw<"to"> kw<"build"> kw<"before"> kw<"the"> kw<"first"> kw<"wave">  -- first
+          | kw<"gives"> Seconds kw<"to"> kw<"build"> kw<"after"> kw<"each"> kw<"cleared"> kw<"wave">  -- between
+          | kw<"one"> kw<"beat"> kw<"of"> kw<"a"> kw<"wave"> kw<"is"> Seconds  -- beat
+  StartLives = kw<"starts"> kw<"with"> Lives
+  Clearing = kw<"clearing"> kw<"a"> kw<"wave"> kw<"also"> kw<"pays"> Money  -- also
+           | kw<"clearing"> kw<"a"> kw<"wave"> kw<"pays"> Money  -- money
+           | kw<"clearing"> kw<"a"> kw<"wave"> kw<"pays"> Percent kw<"interest"> "," kw<"at"> kw<"most"> Money  -- interest
+  Early = kw<"calling"> kw<"a"> kw<"wave"> kw<"early"> kw<"pays"> Money kw<"for"> kw<"each"> kw<"second"> kw<"left"> kw<"to"> kw<"build">
+  Selling = kw<"selling"> kw<"a"> kw<"tower"> kw<"pays"> kw<"back"> Percent kw<"of"> kw<"all"> kw<"it"> kw<"cost">
+  Stars = kw<"stars"> "{" Star* "}"
+  Star = whole starWord kw<"for"> kw<"winning">  -- winning
+       | whole starWord kw<"for"> kw<"keeping"> kw<"at"> kw<"least"> Percent kw<"of"> kw<"the"> kw<"lives">  -- keeping
+  starWord = kw<"stars"> | kw<"star">
+  Difficulty = kw<"difficulty"> thing "{" DifficultyLine* "}"
+  DifficultyLine = StartLives
+                 | kw<"enemies"> kw<"have"> Percent kw<"of"> kw<"their"> kw<"health">  -- health
+                 | kw<"enemies"> kw<"pay"> Percent kw<"of"> kw<"their"> kw<"money">  -- pay
+                 | kw<"is"> kw<"the"> kw<"normal"> kw<"game">  -- normal
+
+  // A level: a map, what it starts with, and its waves.
+  LevelLine = Map | StartMoney | Offers | Wave
+  Map = kw<"map"> thing "{" row* "}"
+  StartMoney = kw<"starts"> kw<"with"> Money
+  Offers = kw<"can"> kw<"be"> kw<"built"> kw<"here"> "{" TowerUse+ "}"
+  TowerUse = thing
+  Wave = kw<"wave"> string "{" WaveLine* "}"
+  WaveLine = bars thing From?
+  From = kw<"from"> letterMark
+
+  // `~~ A##  +  * ~~`: a line of the drawing, one character for each square. A row
+  // starts and ends with a character that shows; a space at its end would be lost.
+  row (a row of the map) = square (square | ground)+
+  square = entrance | goal | mark
+  ground = " " &(" "* square)
+  entrance = "A".."Z"
+  letterMark (the letter of an entrance) = "A".."Z"
+  goal = "*"
+  mark (a character of the map) = "#" | "+" | "%" | ":" | "^" | "~" | "," | ";" | "=" | "-" | "_" | "&" | "$" | "@" | "!" | "?" | "'"
+  // `|o...o...o.|..o...o...|`: when enemies come in, one character for each beat.
+  bars (a rhythm, such as |o...o...o.|) = "|" bar+
+  bar = beats "|"
+  beats = ("o" | ".")+
+
+  // Harm, and what stays after it.
+  Damage = kw<"damage"> kw<"is"> DamageKind DamageMore* DamageLast?
+  DamageMore = "," DamageKind
+  DamageLast = kw<"or"> DamageKind
+  DamageKind = ident
+  Effect = kw<"effect"> thing "{" EffectLine* "}"
+  EffectLine = kw<"slows"> kw<"by"> Percent  -- slows
+             | kw<"stops"> kw<"the"> kw<"enemy">  -- stops
+             | kw<"deals"> whole ident kw<"every"> kw<"second">  -- deals
+             | kw<"lasts"> Seconds kw<"after"> kw<"the"> kw<"last"> kw<"hit">  -- lasts
+             | kw<"stacks"> "," kw<"up"> kw<"to"> whole kw<"at"> kw<"once">  -- stacks
+             | kw<"does"> kw<"not"> kw<"stack">  -- once
+
+  About = kw<"about"> string
+  Deals = kw<"deals"> whole ident
+  Leaves = kw<"leaves"> thing Chance?
+  Chance = "," kw<"with"> kw<"a"> kw<"chance"> kw<"of"> whole kw<"in"> whole
+
+  Ability = kw<"ability"> thing "{" AbilityLine* "}"
+  AbilityLine = About | Deals | Leaves
+              | kw<"ready"> kw<"again"> kw<"after"> Seconds  -- ready
+              | kw<"hits"> kw<"everything"> kw<"within"> Squares kw<"of"> kw<"a"> kw<"spot">  -- spot
+              | kw<"hits"> kw<"everything"> kw<"on"> kw<"the"> kw<"map">  -- map
+              | kw<"makes"> kw<"every"> kw<"tower"> kw<"fire"> whole kw<"times"> kw<"as"> kw<"fast"> "," kw<"for"> Seconds  -- faster
+
+  Enemy = kw<"enemy"> thing "{" EnemyLine* "}"
+  Boss = kw<"boss"> thing "{" EnemyLine* "}"
+  EnemyLine = About
+            | kw<"flies"> kw<"straight"> kw<"to"> kw<"the"> kw<"goal">  -- flies
+            | kw<"cannot"> kw<"be"> kw<"aimed"> kw<"at"> "," kw<"except"> kw<"in"> kw<"reach"> kw<"of"> TowerUse OrTower*  -- hides
+            | kw<"has"> whole kw<"health">  -- health
+            | kw<"armour"> kw<"takes"> whole kw<"off"> kw<"each"> kw<"hit">  -- armour
+            | kw<"moves"> Squares kw<"a"> kw<"second">  -- moves
+            | kw<"resists"> ident kw<"by"> Percent  -- resists
+            | kw<"weak"> kw<"to"> ident kw<"by"> Percent  -- weak
+            | kw<"immune"> kw<"to"> ident  -- immune
+            | kw<"cannot"> kw<"be"> kw<"slowed"> kw<"or"> kw<"stopped">  -- steady
+            | kw<"splits"> kw<"into"> Several kw<"when"> kw<"it"> kw<"dies">  -- splits
+            | kw<"calls"> Several Every  -- calls
+            | kw<"heals"> kw<"others"> kw<"within"> Squares kw<"by"> whole kw<"health"> Every  -- heals
+            | Pays
+            | kw<"takes"> Lives  -- takes
+  OrTower = kw<"or"> TowerUse
+  Several = (kw<"a"> | kw<"1">) thing  -- one
+          | kw<"an"> thing  -- anOne
+          | whole things  -- more
+  Every = kw<"every"> kw<"second">  -- second
+        | kw<"every"> Seconds  -- seconds
+  Pays = kw<"pays"> Money
+
+  Tower = kw<"tower"> thing "{" TowerLine* Upgrade? OrUpgrade* "}"
+  // Side by side they are a choice; one inside another comes after it.
+  Upgrade = kw<"upgrade"> thing "{" TowerLine* Upgrade? OrUpgrade* "}"
+  OrUpgrade = kw<"or"> Upgrade
+  TowerLine = About | Deals | Leaves
+            | kw<"costs"> Money  -- costs
+            | kw<"reaches"> Squares  -- reaches
+            | kw<"fires"> Every  -- fires
+            | Hits
+            | Aims
+            | kw<"ignores"> kw<"armour">  -- ignores
+            | kw<"cannot"> kw<"hit"> kw<"what"> kw<"flies">  -- ground
+  Hits = kw<"hits"> kw<"one"> kw<"enemy">  -- one
+       | kw<"hits"> kw<"everything"> kw<"within"> Squares kw<"of"> kw<"the"> kw<"target">  -- around
+       | kw<"hits"> kw<"everything"> kw<"in"> kw<"reach">  -- reach
+       | kw<"hits"> kw<"everything"> kw<"in"> kw<"a"> kw<"line"> kw<"through"> kw<"the"> kw<"target">  -- line
+       | kw<"hits"> whole kw<"enemies"> "," kw<"each"> kw<"within"> Squares kw<"of"> kw<"the"> kw<"last">  -- chain
+  Aims = kw<"aims"> kw<"at"> Whom
+  Whom = kw<"whoever"> kw<"is"> kw<"closest"> kw<"to"> kw<"the"> kw<"goal">  -- first
+       | kw<"whoever"> kw<"is"> kw<"farthest"> kw<"from"> kw<"the"> kw<"goal">  -- last
+       | kw<"whoever"> kw<"has"> kw<"the"> kw<"most"> kw<"health">  -- strongest
+       | kw<"whoever"> kw<"is"> kw<"closest"> kw<"to"> kw<"the"> kw<"tower">  -- nearest
+       | kw<"random">  -- random
+
+  // Looks and sounds, by name.
+  Picture = kw<"pictures"> "{" PictureLine* "}"
+  PictureLine = thing string
+  Sound = kw<"sounds"> "{" SoundLine* "}"
+  SoundLine = thing kw<"fires"> string  -- fires
+            | thing kw<"dies"> string  -- dies
+            | kw<"a"> kw<"wave"> kw<"begins"> string  -- wave
+            | kw<"a"> kw<"life"> kw<"is"> kw<"lost"> string  -- life
+            | kw<"the"> kw<"game"> kw<"is"> kw<"won"> string  -- won
+            | kw<"the"> kw<"game"> kw<"is"> kw<"lost"> string  -- lost
+
+  Money = whole kw<"money">
+  Lives = whole (kw<"lives"> | kw<"life">)
+  Percent = whole kw<"percent">
+  Seconds = tenths (kw<"seconds"> | kw<"second">)
+  Squares = tenths (kw<"squares"> | kw<"square">)
+  whole (a whole number) = digit+
+  tenths (a number with at most one decimal) = digit+ ("." digit)?
+
+  // `Ice House`: names have capitals, and the language's own words do not.
+  thing (a name with capitals, such as Ice House) = capital (" " capital)*
+  capital = upper (alnum | "'" | "-")*
+  // `3 Wisps`: the name and an `s`.
+  things (names with an s, such as Wisps) = single "s" ~more
+  single = upper (~("s" ~more) more)*
+  more = alnum | "'" | "-" | nextWord
+  nextWord = " " upper
+}
