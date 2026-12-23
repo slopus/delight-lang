@@ -1,0 +1,25 @@
+use "./team"
+
+import "./agents.delight"
+
+/// What happens when something breaks.
+team recovery {
+  save progress after every step
+
+  when the system restarts {
+    calls that change nothing run again
+    calls that change files run again
+    calls that change the outside world follow the rule of each tool
+  }
+
+  when a model fails {
+    try 5 times in all
+    wait 2 seconds, then twice as long each time
+    wait at most 10 seconds
+  }
+
+  when a tool that changes nothing fails {
+    try 3 times in all
+    wait 1 second, then twice as long each time
+  }
+}

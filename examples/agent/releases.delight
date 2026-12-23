@@ -1,0 +1,59 @@
+use "./team"
+
+import "./agents.delight"
+
+/// What the agents can do to the outside world, and who must agree.
+team releases {
+  tool open a pull request {
+    about "Offer a branch for review."
+    changes the outside world
+    needs no approval of its own
+
+    takes {
+      branch text
+      title text
+    }
+    gives { link text }
+
+    if interrupted {
+      use branch to find a pull request
+      if there is none, repeat
+    }
+  }
+
+  tool find a pull request {
+    about "Look for the pull request of a branch."
+    changes nothing
+
+    takes { branch text }
+    gives { link text, optional }
+  }
+
+  tool merge and release {
+    about "Put a branch in front of passengers."
+    changes the outside world
+    needs approval by Mia
+
+    takes { branch text }
+    gives { version text }
+
+    if interrupted {
+      ask Mia whether it happened
+      if it did not, repeat
+      if nobody knows, report that
+    }
+  }
+
+  tool send a message {
+    about "Write in a channel."
+    changes the outside world
+    needs review by Gatekeeper, unless channel is "ferry-site"
+
+    takes {
+      channel text
+      message text
+    }
+
+    if interrupted, repeat
+  }
+}

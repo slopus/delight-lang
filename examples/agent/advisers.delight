@@ -1,0 +1,53 @@
+use "./team"
+
+import "./agents.delight"
+
+/// The agents who only look, and say what they found.
+team advisers {
+  agent Reviewer {
+    goal "Find what would go wrong for a passenger."
+
+    thinks with Atlas
+    works inside Library
+    may change nothing
+
+    can read code
+    can compare a branch
+
+    follows "House rules"
+    remembers past decisions
+
+    reports {
+      verdict one of approved, needs changes
+      problems list of text
+    }
+
+    limits {
+      stops after 5 dollars
+      stops after 1 hour
+    }
+  }
+
+  agent Researcher {
+    goal "Answer the question, and show where the answer is from."
+
+    thinks with Scout
+    works inside Library
+    may change nothing
+
+    can read code
+    can search the web
+
+    follows "House rules"
+
+    reports {
+      answer text
+      sources list of text
+    }
+
+    limits {
+      stops after 2 dollars
+      stops after 30 minutes
+    }
+  }
+}
