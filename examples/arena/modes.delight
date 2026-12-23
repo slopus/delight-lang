@@ -1,0 +1,47 @@
+use "./arena"
+import "lanterns.delight"
+
+/// The two games people can play.
+arena modes
+
+mode Light the Lamps {
+  says "Light the lamps, and keep them burning."
+
+  to take a Lamp {
+    stand within 3 metres for 3 seconds
+    with no enemy there
+  }
+  it stays yours until they take it
+
+  score 1 point every second for each Lamp you hold
+
+  the first team with 100 points wins the round
+  the first team with 2 rounds wins the match
+
+  after 4 minutes, the team with more points wins the round
+  if points are equal then, the next point wins
+
+  come back 6 seconds after a defeat
+  come back Fresh for 2 seconds
+}
+
+mode Carry the Ember {
+  says "One ember still glows. Bring it home."
+
+  to take the Ember {
+    walk over it
+  }
+  whoever carries it is Laden
+  dropped in a defeat, it goes back after 10 seconds
+
+  score 1 point when you bring the Ember home
+
+  the first team with 3 points wins the round
+  the first team with 1 round wins the match
+
+  after 6 minutes, the team with more points wins the round
+  if points are equal then, the next point wins
+
+  come back 8 seconds after a defeat
+  come back Fresh for 2 seconds
+}
