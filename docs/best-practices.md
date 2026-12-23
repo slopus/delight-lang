@@ -24,6 +24,7 @@ library already does the hard part.
 | [Messenger](../examples/chat) | 13.1x | 2.2x |
 | [App UI](../examples/ui) | 8.7x | 6.9x |
 | [AI agents](../examples/agent) | 8.4x | 2.6x |
+| [Distributed backend](../examples/backend) | 8.0x | 2.6x |
 | [Deckbuilder](../examples/cards) | 5.5x | 1.5x |
 | [Actors](../examples/actors) | 4.8x | 2.0x |
 | [State machines](../examples/machine) | 3.1x | 2.5x |
@@ -58,6 +59,7 @@ Ask what people in the domain talk about.
 | many things that live side by side and send messages | actors | [actors](../examples/actors) |
 | who decides, who may do what, and what it may cost | agents, tools and approvals | [agent](../examples/agent) |
 | what two sides may say to each other, and when | messages and stages | [protocol](../examples/protocol) |
+| services on many machines, and what they promise each other | promises, needs, and plans for failure | [backend](../examples/backend) |
 | devices that must agree, also after being offline | changes, and who wins | [chat](../examples/chat) |
 | content that designers keep adding | the content itself, as they would print or draw it | [cards](../examples/cards), [towers](../examples/towers) |
 
@@ -165,6 +167,13 @@ belongs in the program.
 What if it fails, or fills up, or happens twice? Leaving these out is an error in these
 languages, and not a silent default.
 
+**Give failure its place in the grammar.** In the backend's language, `needs Seats to see basket`
+alone is an error. The plan for when there is no answer stands right under it, chosen from a few
+that have names: refuse, use the last answer, leave it out, keep trying.
+
+**Turn facts into promises that can be compared.** `answers within 2 seconds` tells a reader
+something. It pays off again when a check holds it against the 5 seconds of what it depends on.
+
 **Let them say "on purpose".** `without asking`, `cannot fail`, `does nothing` and `stays`
 look superfluous. They tell a decision from something forgotten.
 
@@ -196,6 +205,10 @@ there, once.
 - **Say once how rules add up.** If a tool asks for a review and the mode for an approval,
   are both needed?
 - **List what the checks cannot see**, so that nobody relies on them for it.
+
+Then read the spec against the code, sentence by sentence. In the backend, `only their own basket`
+was in the spec, but by hand a stranger who repeated a request got someone else's order. All
+tests passed. The sentence found it.
 
 [Writing a definition](definitions.md) explains how the grammar, the AST and the checks are
 made.
