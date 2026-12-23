@@ -110,6 +110,8 @@ class Converter {
     if (this.shapes.get(start) === 'hidden') {
       throw new DefinitionError(`start rule \`${start}\` must have parts of its own, such as \`${start} = Decl*\``);
     }
+    // Keywords are told apart from names even in a language that has none.
+    this.visit(WORD);
     const extras = this.extras();
     for (const rule of extras) this.visit(rule);
     for (const rule of highlight.keys()) this.known(rule);

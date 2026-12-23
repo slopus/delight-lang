@@ -185,3 +185,13 @@ test('a definition must colour its names, and only with what it has', () => {
   const { syntax } = load('highlight: { Item: { $1: [{ in: [a], as: constant }, variable] } }');
   assert.match(highlightsSource(syntax), /\(item child_1: \(name\) @variable\)\n {2}\(#not-any-of\? @variable "a"\)/);
 });
+
+test('a language without plain names still tells its keywords apart', () => {
+  const dir = join(temp, 'nameless');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'y.ohm'), 'Y <: Base { Y = Item*  Item = kw<"item"> number }');
+  writeFileSync(join(dir, 'dsl.yaml'), 'module: y\ngrammar: y.ohm\nstart: Y\nhighlight: {}\n');
+  const out = join(temp, 'nameless-out');
+  writeTreeSitter(out, [loadDefinition(dir)]);
+  assert.match(readFileSync(join(out, 'y/grammar.js'), 'utf8'), /word: \(\$\) => \$\.name/);
+});
