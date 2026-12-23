@@ -34,7 +34,8 @@ interface Common {
 }
 
 export interface UniqueCheck extends Common {
-  unique: string;
+  /** The path of the name, or several paths that are a name together. */
+  unique: string | string[];
   namespace?: string;
   declare?: string;
   /** Whether other blocks see it: by its dotted name, by its bare name too (`shared`), or not. */
@@ -174,6 +175,7 @@ export function readChecks(raw: unknown, file: string): Check[] {
     const check = object(value, `${where} (${kind})`, [kind, ...KEYS[kind]!, ...COMMON]);
     common(check, where);
     for (const key of REQUIRED[kind]!) if (check[key] === undefined) fail(`${where} (${kind})`, `\`${key}\` is missing`);
+    if (kind === 'unique' && ![check['unique']].flat().every((p) => typeof p === 'string')) fail(where, '`unique` is a path or a list of paths');
     if (kind === 'assert') condition(check['assert'], `${where}.assert`);
     if (kind === 'unique' && check['export'] !== undefined && ![true, false, 'shared'].includes(check['export'] as boolean)) {
       fail(where, '`export` is `true`, `false` or `shared`');
@@ -328,7 +330,7 @@ export class BlockChecker {
         if (!holder) continue;
         // What the whole block's own node holds is at the top of the block.
         const owner = holder === this.root ? BLOCK : holder;
-        for (const { v, origin } of get(node, check.unique)) {
+        for (const { v, origin } of names(node, check.unique)) {
           if (typeof v === 'string' || typeof v === 'number') {
             candidates.push({ check, namespace, node, owner, v: String(v), origin });
           }
@@ -507,6 +509,14 @@ function spanOf(node: Obj): Span {
 interface Value {
   v: unknown;
   origin: Origin;
+}
+
+/** The names at `path`; with several paths, the one name they are together, when the node has each. */
+function names(node: Obj, path: string | string[]): Value[] {
+  if (typeof path === 'string') return get(node, path);
+  const parts = path.map((p) => get(node, p)[0]);
+  if (!parts.every((p) => typeof p?.v === 'string' || typeof p?.v === 'number')) return [];
+  return [{ v: parts.map((p) => p!.v).join(' '), origin: parts[0]!.origin }];
 }
 
 /**

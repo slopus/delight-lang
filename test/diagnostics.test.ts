@@ -308,6 +308,7 @@ test('a check that says nothing the toolkit knows is reported, not ignored', () 
       ['[{ unique: name }, { unique: name, onn: x }]', /checks\[1\] \(unique\): unknown keys onn/],
       ['[{ ref: name }]', /checks\[0\] \(ref\): `to` is missing/],
       ['[{ unused: name }]', /checks\[0\] \(unused\): `by` is missing/],
+      ['[{ unique: [name, 3] }]', /`unique` is a path or a list of paths/],
       ['[{ unique: name, export: everywhere }]', /`export` is `true`, `false` or `shared`/],
       ['[{ ref: name, to: x, scope: { of: view } }]', /checks\[0\]\.scope: `name` is missing/],
       ['[{ assert: { field: a, equal: 1 } }]', /checks\[0\]\.assert: unknown keys equal/],
@@ -367,6 +368,37 @@ checks:
     );
     assert.deepEqual(output.diagnostics.map((d) => `${d.range.start.line}:${d.code}`), ['2:duplicate', '5:duplicate', '9:unresolved', '10:unresolved']);
     assert.match(JSON.stringify(output.blocks), /"far","ms":120000.*"inner","ms":86400000.*"both","ms":10800000/);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test('several paths can be a name together', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'delight-'));
+  try {
+    writeFileSync(join(dir, 'x.ohm'), 'X <: Base { X = Use*  Use = kw<"use"> ident kw<"of"> ident (kw<"by"> ident)? }');
+    writeFileSync(
+      join(dir, 'dsl.yaml'),
+      `module: x
+grammar: x.ohm
+start: X
+ast:
+  X: $0
+  Use: { kind: use, part: $1, thing: $3, by: $5 }
+checks:
+  - { unique: [part, thing], on: use }
+  - { unique: [part, by], on: use, code: by-twice }
+highlight: { Use: { $1: variable, $3: type, $5: variable } }
+`,
+    );
+    const { diagnostics } = compile(
+      'use "x"\nx a {\n  use name of cat\n  use name of dog\n  use name of cat\n  use age of cat by me\n  use age of dog by me\n}\n'.replace('"x"', `"${dir}" as x`),
+      { file: join(dir, 'main.delight') },
+    );
+    assert.deepEqual(
+      diagnostics.map((d) => `${d.range.start.line}:${d.range.start.column}:${d.code} ${d.message}`),
+      ['5:7:duplicate `name cat` is declared twice', '7:7:by-twice `age me` is declared twice'],
+    );
   } finally {
     rmSync(dir, { recursive: true });
   }

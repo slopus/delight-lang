@@ -148,6 +148,9 @@ whose `k` is `v`), or `obj.@keys` (an object's keys).
 ```
 
 A name is a string or a number, such as a status that may be declared once.
+`unique: [part, thing]` takes several paths that are a name together, joined by a
+space: the same `part` of another `thing` is not a duplicate. It is reported at the
+first path, and a node that lacks one of them has no name.
 
 Default code `duplicate`. The later one in the source is reported. A top-level
 symbol `n` of block `b` with keyword `k` is visible elsewhere as `k.b.n`
