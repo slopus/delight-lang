@@ -1,0 +1,112 @@
+// A journal: what is known, what can happen, and what follows from it. The
+// meaning of every line is in README.md.
+
+Journal <: Base {
+  Journal = Decl*
+  Decl = Single | Thing | Event | Undo | Removed | Sending | Total | Rule | Snapshot | Current | UpTo
+
+  // What is known. The name of a thing is one word.
+  Single = kw<"the"> name "{" First* "}"
+  First = PartName kw<"is"> sort "," kw<"at"> kw<"first"> FirstValue
+  FirstValue = kw<"none">  -- none
+             | string  -- text
+             | number  -- number
+  Thing = article name "{" Part* Law* "}"
+  Part = kw<"can"> kw<"be"> kw<"marked"> kw<"as"> phrase  -- mark
+       | PartName kw<"is"> sort  -- plain
+       | PartName kw<"is"> kw<"at"> kw<"least"> kw<"one"> name  -- several
+       | PartName kw<"is"> article name  -- one
+
+  // What always holds.
+  Law = kw<"while"> phrase "," PartName kw<"is"> kw<"always"> number OrRefuse  -- while
+      | kw<"fixed"> kw<"when"> PartName "," kw<"old"> kw<"or"> kw<"new"> "," kw<"is"> kw<"before"> PartName kw<"of"> Owner OrRefuse  -- fixed
+      | PartName kw<"and"> PartName kw<"are"> kw<"always"> kw<"different"> OrRefuse  -- different
+      | PartName kw<"is"> kw<"always"> side number OrRefuse  -- limit
+  side = kw<"above"> | kw<"below">
+  OrRefuse = kw<"or"> kw<"refuse"> string
+
+  // What can happen.
+  Event = kw<"event"> phrase "{" Change? Written Final? Saved? Undone? "}"
+  Change = kw<"adds"> article name  -- adds
+         | kw<"removes"> article name  -- removes
+         | kw<"changes"> kw<"any"> kw<"part"> kw<"of"> article name  -- any
+         | kw<"changes"> kw<"the"> PartName kw<"of"> Owner  -- part
+         | kw<"moves"> PartName kw<"of"> Owner kw<"to"> kw<"a"> kw<"later"> kw<"day"> "," kw<"up"> kw<"to"> kw<"today"> OrRefuse  -- later
+         | kw<"unmarks"> Owner kw<"as"> phrase  -- unmark
+         | kw<"marks"> Owner kw<"as"> phrase  -- mark
+  Owner = kw<"the"> name  -- single
+        | article name  -- any
+  Written = kw<"written"> kw<"as"> sentence
+  Final = kw<"cannot"> kw<"be"> kw<"undone"> string
+  Saved = kw<"when"> kw<"saved"> "," phrase
+  Undone = kw<"when"> kw<"undone"> "," phrase
+
+  // What holds for every event.
+  Undo = kw<"undo"> kw<"and"> kw<"redo"> "{" Own? Within? Since "}"
+  Own = kw<"only"> kw<"what"> kw<"you"> kw<"did"> kw<"yourself"> OrRefuse
+  Within = kw<"only"> kw<"within"> time OrRefuse
+  Since = kw<"only"> kw<"if"> kw<"it"> kw<"was"> kw<"not"> kw<"changed"> kw<"or"> kw<"used"> kw<"since"> OrRefuse
+  Removed = kw<"an"> kw<"event"> kw<"about"> kw<"something"> kw<"removed"> "{" kw<"refuse"> string "}"
+  Sending = kw<"while"> kw<"an"> kw<"event"> kw<"is"> kw<"being"> kw<"sent"> "{"
+    kw<"show"> kw<"it"> kw<"at"> kw<"once"> "," kw<"marked"> string
+    kw<"it"> kw<"counts"> kw<"from"> kw<"when"> kw<"it"> kw<"arrives">
+    kw<"it"> kw<"replaces"> kw<"only"> kw<"the"> kw<"parts"> kw<"it"> kw<"changes">
+    kw<"after"> time "," kw<"give"> kw<"up"> kw<"and"> kw<"say"> string "}"
+
+  // What follows from it.
+  Total = kw<"total"> TotalName kw<"of"> kw<"each"> name "{" Term+ "}"  -- each
+        | kw<"total"> TotalName "{" Term+ "}"  -- plain
+  Term = sign kw<"the"> PartName kw<"of"> kw<"every"> name ByThem?  -- part
+       | sign kw<"their"> PartName kw<"of"> kw<"every"> name  -- share
+  sign = kw<"plus"> | kw<"minus">
+  ByThem = PartName kw<"them">
+  Rule = kw<"rule"> TotalName kw<"of"> article name "{" Gives From<PartInput> "}"  -- thing
+       | kw<"rule"> TotalName "{" Gives From<TotalInput> "}"  -- plain
+  Gives = kw<"gives"> kw<"money"> kw<"for"> kw<"each"> name  -- money
+        | kw<"gives"> kw<"a"> kw<"list"> "," kw<"each"> article name Without?  -- list
+  Without = kw<"without"> article phrase
+  From<input> = kw<"worked"> kw<"out"> kw<"from"> NonemptyListOf<input, ",">
+  PartInput = phrase
+  TotalInput = phrase
+
+  // How it is kept, and how old events are read.
+  Snapshot = kw<"snapshot"> kw<"after"> kw<"every"> wholeNumber kw<"events">  -- count
+           | kw<"snapshot"> kw<"after"> phrase  -- event
+  Current = kw<"new"> kw<"events"> kw<"are"> kw<"version"> wholeNumber
+  UpTo = kw<"up"> kw<"to"> kw<"version"> wholeNumber "{" Old+ "}"
+  Old = article name kw<"did"> kw<"not"> kw<"say"> phrase kw<"it"> kw<"meant"> Meant  -- missing
+      | PartName kw<"of"> article name kw<"was"> kw<"called"> phrase  -- part
+      | PartName kw<"was"> kw<"called"> phrase  -- event
+  Meant = kw<"every"> name kw<"not"> PartName kw<"at"> kw<"the"> kw<"time">  -- unmarked
+        | kw<"every"> name kw<"at"> kw<"the"> kw<"time">  -- every
+        | string  -- text
+        | number  -- number
+
+  article = kw<"an"> | kw<"a">
+  // `a day` is one token, longer than the `a` of `a person`.
+  sort = "a day" ~(alnum | "_")  -- day
+       | "a number" ~(alnum | "_")  -- number
+       | "money" ~(alnum | "_")  -- money
+       | "text" ~(alnum | "_")  -- text
+  // One token, so that an editor does not take the `7` of `7 days` for a number.
+  time (a length of time, such as `7 days`) = digit+ " " unit
+  unit = kw<"minutes"> | kw<"minute"> | kw<"hours"> | kw<"hour"> | kw<"days"> | kw<"day">
+  wholeNumber (a whole number) = digit+
+
+  // `"{who} added {title}"`: words with parts in them.
+  sentence (words in quotes) = "\"" sentencePart* "\""
+  sentencePart = hole | sentenceText
+  hole = "{" phrase "}"
+  sentenceText = (~("\"" | "{" | "}" | "\n") any)+
+
+  // A name is one or more words on one line. These run to the end of their
+  // line, or to a comma or a bracket, and are one token each.
+  phrase (a name) = word (" " word)*
+  word = letter (alnum | "_")*
+  // These end before a word of the language, or a bracket.
+  PartName = inner* last
+  TotalName = inner* last
+  inner = name &(" " ~stop letter)
+  last (a name) = name
+  stop = kw<"is"> | kw<"are"> | kw<"was"> | kw<"of"> | kw<"and"> | kw<"at"> | kw<"them">
+}

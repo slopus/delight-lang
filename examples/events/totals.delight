@@ -1,0 +1,31 @@
+use "./journal"
+import "flat.delight"
+
+/// What follows from the journal. It is worked out each time it is
+/// needed, and never written down.
+journal totals
+
+/// Above 0, the others owe them. Below 0, they owe the others.
+total balance of each person {
+  plus the amount of every cost paid by them
+  minus their share of every cost
+  plus the amount of every repayment paid by them
+  minus the amount of every repayment paid to them
+}
+
+total spent {
+  plus the amount of every cost
+}
+
+/// Equal parts for those who share it. When some cents are left over,
+/// those named first pay one more each.
+rule share of a cost {
+  gives money for each person
+  worked out from amount, shared by
+}
+
+/// A few repayments that would bring every balance to 0.
+rule way to settle {
+  gives a list, each a repayment without a day
+  worked out from balance
+}
