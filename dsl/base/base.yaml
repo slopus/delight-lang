@@ -1,0 +1,23 @@
+# How the rules of base.ohm become AST. Every definition gets these mappings;
+# its own `ast` may override any of them. See docs/definitions.md.
+ast:
+  string: { $string: $text }
+  duration: { $duration: $text }
+  number: { $number: $text }
+  boolean: { $bool: $text }
+  nullLiteral: null
+  literal: $0
+
+  List: $1
+  Object: { $object: $1 }
+  Entry: { key: $0, value: $2 }
+  Items: $0
+
+  Type_optional: { kind: optional, of: $0 }
+  Type_list: { kind: list, of: $1 }
+  Type_named: { kind: named, name: $0, args: { $or: [$1, []] } }
+  TypeArgs: $1
+
+  Attribute: { kind: attribute, name: $0, args: { $or: [$1, []] } }
+  attributeName: $1
+  AttributeArgs: $1

@@ -1,12 +1,14 @@
 # Delight
 
-Delight is a set of small DSL specifications and a toolkit to build more. A
-Delight file says which DSL modules it uses and declares things in them; the
-toolkit parses every block with its module's grammar, lowers it to an AST,
-reports problems, and prints the whole file as **JSON or YAML**.
+Delight turns **DSL source plus DSL definitions into an AST**, as JSON or
+YAML, so other languages never have to parse a DSL themselves. A Delight file
+says which DSLs it uses; each one is a definition loaded at runtime: an
+[Ohm](https://ohmjs.org/) grammar, a declarative mapping from the parse to an
+AST, and declarative checks that report problems with their place in the
+source.
 
 Delight does not implement the DSLs. Each spec is shallow on purpose: it says
-*what* an app declares, and an implementor turns that output into generated
+*what* an app declares, and whoever reads the AST turns it into generated
 code, a runtime or a server for their own platform.
 
 ```delight
@@ -33,48 +35,56 @@ store app {
 ```
 
 ```sh
-cargo run -p delight -- --yaml app.delight
+npm install
+node src/cli.ts --yaml app.delight
 ```
 
-## Modules
+## DSLs
 
 | Module | What it declares |
 |---|---|
-| [`delight/store`](dsl/store/README.md) | The app's data: local state, data loaded when the app starts (eager), data synced when a screen opens or only on request (lazy), mutations and what they invalidate, and what each screen needs. |
+| [`delight/store`](dsl/store/README.md) | UI state and sync: local state, data loaded when the app starts (eager), data synced when a screen opens or only on request (lazy), mutations and what they update, and what each screen needs. |
 | [`delight/api`](dsl/api/README.md) | A JSON-over-HTTP API: types, enums, errors, endpoints and their documentation. |
+
+A program can use its own DSLs too: `use "./flags"` loads the definition in
+that folder ([examples/flags](examples/flags)).
 
 ## How it works
 
-- **Grammars are [tree-sitter](https://tree-sitter.github.io/).** Each one is
-  generated into a dependency-free C parser and a JSON grammar, usable from
-  Rust, Swift, Kotlin, TypeScript, Go, Python and wasm, with error recovery and
-  editor highlighting. Why: [docs/grammar.md](docs/grammar.md).
-- **One grammar per module.** The host grammar (`dsl/host`) reads only `use`
-  lines and blocks; each block body is parsed again with its module's grammar
-  over its own byte range, so positions stay file positions.
-- **Lowering.** Each module turns its parse tree into an AST and diagnostics,
-  and exports names other blocks may use (`api.todos.Todo`). The toolkit links
-  those names across blocks.
-- **Output.** One JSON document: the uses, every block's AST and the sorted
-  diagnostics with stable codes. Contract: [docs/toolkit.md](docs/toolkit.md).
+1. **Host parse.** `src/host.ohm` reads `use` lines and blocks; a block body
+   is text with balanced braces.
+2. **Load definitions.** Each `use` loads a folder with `dsl.yaml` and a
+   grammar extending `dsl/base/base.ohm`.
+3. **Parse and lower.** Each body is matched with its module's grammar and
+   turned into AST by the module's `ast` mapping.
+4. **Check and link.** The module's `checks` report duplicates, unresolved
+   names, mismatches and rule violations; dotted names such as
+   `api.todos.Todo` resolve across blocks.
+5. **Output.** One document: the uses, each block's AST and every diagnostic.
+
+- Why Ohm: [docs/grammar.md](docs/grammar.md)
+- Writing a definition (grammar, mapping, checks): [docs/definitions.md](docs/definitions.md)
+- Delight files and the output format: [docs/output.md](docs/output.md)
 
 ## Layout
 
 ```
-dsl/common/      shared grammar rules: comments, names, literals, types, attributes
-dsl/host/        the host language: `use` and blocks
-dsl/store/       delight/store: grammar.js, generated src/, queries, tests, spec
-dsl/api/         delight/api: grammar.js, generated src/, queries, tests, spec
-toolkit/         the reference toolkit and CLI (Rust)
-examples/todos/  a todo app's API and store, with its JSON and YAML output
+src/             the toolkit: host grammar, loader, lowering, checks, CLI (TypeScript)
+dsl/base/        the grammar and mapping every DSL extends
+dsl/store/       delight/store: store.ohm, dsl.yaml, README.md (the spec)
+dsl/api/         delight/api: api.ohm, dsl.yaml, README.md (the spec)
+examples/        .delight files with their expected .json and .yaml
+test/            diagnostics and example tests
 ```
 
 ## Working on it
 
+Node 24 or later runs the TypeScript directly.
+
 ```sh
-cargo test --workspace                       # toolkit, diagnostics, examples
-UPDATE_EXPECT=1 cargo test --workspace       # rewrite examples' expected output
-cd dsl && npm install && npm run generate && npm test   # after changing a grammar.js
+npm install
+npm run check            # typecheck and tests
+npm run update-expect    # rewrite the examples' expected output
 ```
 
 Requirements are in [INPUTS.md](INPUTS.md).

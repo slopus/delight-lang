@@ -1,0 +1,61 @@
+// delight/store: the data an app keeps, and when each piece is loaded.
+// The meaning of every declaration is in README.md.
+
+Store <: Base {
+  Store = Decl*
+  Decl = State | Eager | Lazy | Mutation | Screen
+
+  State = kw<"state"> ident ":" Type ("=" literal)? StateOptions?
+  Eager = kw<"eager"> ident ":" Type kw<"from"> Call EagerOptions?
+  Lazy = kw<"lazy"> ident Params? ":" Type kw<"from"> Call LazyOptions?
+  Mutation = kw<"mutation"> ident Params? kw<"via"> Call MutationOptions?
+  Screen = kw<"screen"> ident Params? ScreenOptions?
+
+  Params = "(" Items<Param> ")"
+  Param = ident ":" Type
+
+  // An endpoint of an API block, such as `api.todos.get(id)`.
+  Call = qualified Args?
+  Args = "(" Items<Arg> ")"
+  Arg = ident ":" Expr  -- named
+      | ident  -- short
+
+  // What an argument can be: a name in scope, or literals built from them.
+  Expr = ExprList | ExprObject | literal | Ref
+  ExprList = "[" Items<Expr> "]"
+  ExprObject = "{" Items<ExprEntry> "}"
+  ExprEntry = (ident | string) ":" Expr
+  Ref = ident Args?
+
+  // One or more eager or lazy entries: `todos` or `[todos, todo(id)]`.
+  Entries = "[" Items<EntryRef> "]"  -- list
+          | EntryRef  -- one
+  EntryRef = ident Args?
+
+  StateOptions = "{" Opt<StateOption>* "}"
+  StateOption = kw<"persist"> ":" boolean
+  EagerOptions = "{" Opt<EagerOption>* "}"
+  EagerOption = kw<"persist"> ":" boolean  -- persist
+              | kw<"blocking"> ":" boolean  -- blocking
+              | kw<"refresh"> ":" Refresh  -- refresh
+  Refresh = "[" Items<RefreshWhen> "]"  -- list
+          | RefreshWhen  -- one
+  RefreshWhen = kw<"foreground">  -- foreground
+              | duration  -- every
+  LazyOptions = "{" Opt<LazyOption>* "}"
+  LazyOption = kw<"sync"> ":" (kw<"open"> | kw<"manual">)  -- sync
+             | kw<"stale"> ":" duration  -- stale
+             | kw<"evict"> ":" duration  -- evict
+             | kw<"key"> ":" ident  -- key
+             | kw<"page"> ":" (kw<"cursor"> | kw<"offset">)  -- page
+             | kw<"persist"> ":" boolean  -- persist
+  MutationOptions = "{" Opt<MutationOption>* "}"
+  MutationOption = kw<"optimistic"> ":" Entries  -- optimistic
+                 | kw<"invalidates"> ":" Entries  -- invalidates
+  ScreenOptions = "{" Opt<ScreenOption>* "}"
+  ScreenOption = kw<"needs"> ":" Entries  -- needs
+               | kw<"prefetch"> ":" Entries  -- prefetch
+
+  // Options are separated by newlines, spaces or commas.
+  Opt<option> = option ","?
+}

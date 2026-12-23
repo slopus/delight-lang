@@ -1,0 +1,8 @@
+// A DSL defined outside the toolkit: feature flags and who sees them.
+
+Flags <: Base {
+  Flags = Flag*
+  Flag = kw<"flag"> ident ":" Type "=" literal Rollout?
+  Rollout = "{" Rule* "}"
+  Rule = kw<"when"> qualified "=" Value kw<"then"> literal
+}

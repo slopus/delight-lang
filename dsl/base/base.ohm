@@ -1,0 +1,49 @@
+// The rules every Delight grammar can use: comments, names, literals, values,
+// types and attributes. A DSL grammar extends it (`Store <: Base { ... }`);
+// base.yaml says how these rules become AST.
+//
+// Rule names follow Ohm: an Uppercase rule skips spaces and comments between
+// its parts, a lowercase rule matches characters exactly.
+
+Base {
+  // `//` comments are spaces. `///` doc comments are too; `$doc` in a mapping
+  // reads the ones right before a node.
+  space += comment
+  comment = "//" (~"\n" any)*
+
+  // A grammar with keywords overrides it: `ident := ~reserved name`.
+  ident = name
+  name (a name) = (letter | "_") (alnum | "_")*
+  // `api.todos.Todo`: a name that may point into another block.
+  qualified = ident ("." ident)*
+  // A keyword that is not the start of a longer name: kw<"lazy">.
+  kw<word> = word ~(alnum | "_")
+
+  string (a string) = "\"" strChar* "\""
+  strChar = "\\" any  -- escape
+          | ~("\"" | "\\" | "\n") any  -- plain
+  duration (a duration) = digit+ ("ms" | "s" | "m" | "h" | "d") ~(alnum | "_")
+  number (a number) = "-"? digit+ ("." digit+)?
+  boolean = kw<"true"> | kw<"false">
+  nullLiteral = kw<"null">
+
+  Value = List | Object | literal | qualified
+  literal = string | duration | number | boolean | nullLiteral
+  List = "[" Items<Value> "]"
+  Object = "{" Items<Entry> "}"
+  Entry = (ident | string) ":" Value
+
+  // A comma-separated list that may end with a comma.
+  Items<elem> = ListOf<elem, ","> ","?
+
+  // String, Todo?, [Todo], Page<Todo>, Map<String, Int>, api.todos.Todo
+  Type = Type "?"  -- optional
+       | "[" Type "]"  -- list
+       | qualified TypeArgs?  -- named
+  TypeArgs = "<" Items<Type> ">"
+
+  // @max(200), @format("ulid"), @deprecated
+  Attribute = attributeName AttributeArgs?
+  attributeName = "@" ident
+  AttributeArgs = "(" Items<Value> ")"
+}

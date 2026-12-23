@@ -25,14 +25,19 @@
         },
         "types": [
           {
+            "kind": "type",
             "name": "TodoId",
             "doc": null,
             "params": [],
             "alias": {
-              "name": "String"
+              "kind": "named",
+              "name": "String",
+              "args": []
             },
+            "fields": null,
             "attributes": [
               {
+                "kind": "attribute",
                 "name": "format",
                 "args": [
                   "ulid"
@@ -41,359 +46,472 @@
             ]
           },
           {
+            "kind": "type",
             "name": "Todo",
             "doc": "A thing to do.",
             "params": [],
+            "alias": null,
             "fields": [
               {
+                "kind": "field",
                 "name": "id",
                 "doc": null,
                 "type": {
-                  "name": "TodoId"
+                  "kind": "named",
+                  "name": "TodoId",
+                  "args": []
                 },
-                "default": null,
-                "attributes": []
+                "attributes": [],
+                "default": null
               },
               {
+                "kind": "field",
                 "name": "title",
                 "doc": "What to do, shown in the list.",
                 "type": {
-                  "name": "String"
+                  "kind": "named",
+                  "name": "String",
+                  "args": []
                 },
-                "default": null,
                 "attributes": [
                   {
+                    "kind": "attribute",
                     "name": "minLength",
                     "args": [
                       1
                     ]
                   },
                   {
+                    "kind": "attribute",
                     "name": "maxLength",
                     "args": [
                       200
                     ]
                   }
-                ]
+                ],
+                "default": null
               },
               {
+                "kind": "field",
                 "name": "done",
                 "doc": null,
                 "type": {
-                  "name": "Bool"
+                  "kind": "named",
+                  "name": "Bool",
+                  "args": []
                 },
-                "default": false,
-                "attributes": []
+                "attributes": [],
+                "default": false
               },
               {
+                "kind": "field",
                 "name": "priority",
                 "doc": null,
                 "type": {
-                  "name": "Priority"
+                  "kind": "named",
+                  "name": "Priority",
+                  "args": []
                 },
-                "default": "normal",
-                "attributes": []
+                "attributes": [],
+                "default": "normal"
               },
               {
+                "kind": "field",
                 "name": "due",
                 "doc": "When it is due, if ever.",
                 "type": {
-                  "optional": {
-                    "name": "Date"
+                  "kind": "optional",
+                  "of": {
+                    "kind": "named",
+                    "name": "Date",
+                    "args": []
                   }
                 },
-                "default": null,
-                "attributes": []
+                "attributes": [],
+                "default": null
               },
               {
+                "kind": "field",
                 "name": "tags",
                 "doc": null,
                 "type": {
-                  "list": {
-                    "name": "String"
+                  "kind": "list",
+                  "of": {
+                    "kind": "named",
+                    "name": "String",
+                    "args": []
                   }
                 },
-                "default": null,
-                "attributes": []
+                "attributes": [],
+                "default": null
               },
               {
+                "kind": "field",
                 "name": "createdAt",
                 "doc": null,
                 "type": {
-                  "name": "Timestamp"
+                  "kind": "named",
+                  "name": "Timestamp",
+                  "args": []
                 },
-                "default": null,
-                "attributes": []
+                "attributes": [],
+                "default": null
               }
-            ]
+            ],
+            "attributes": []
           },
           {
+            "kind": "type",
             "name": "NewTodo",
             "doc": null,
             "params": [],
+            "alias": null,
             "fields": [
               {
+                "kind": "field",
                 "name": "title",
                 "doc": null,
                 "type": {
-                  "name": "String"
+                  "kind": "named",
+                  "name": "String",
+                  "args": []
                 },
-                "default": null,
                 "attributes": [
                   {
+                    "kind": "attribute",
                     "name": "minLength",
                     "args": [
                       1
                     ]
                   },
                   {
+                    "kind": "attribute",
                     "name": "maxLength",
                     "args": [
                       200
                     ]
                   }
-                ]
+                ],
+                "default": null
               },
               {
+                "kind": "field",
                 "name": "priority",
                 "doc": null,
                 "type": {
-                  "name": "Priority"
+                  "kind": "named",
+                  "name": "Priority",
+                  "args": []
                 },
-                "default": "normal",
-                "attributes": []
+                "attributes": [],
+                "default": "normal"
               },
               {
+                "kind": "field",
                 "name": "due",
                 "doc": null,
                 "type": {
-                  "optional": {
-                    "name": "Date"
+                  "kind": "optional",
+                  "of": {
+                    "kind": "named",
+                    "name": "Date",
+                    "args": []
                   }
                 },
-                "default": null,
-                "attributes": []
+                "attributes": [],
+                "default": null
               }
-            ]
+            ],
+            "attributes": []
           },
           {
+            "kind": "type",
             "name": "TodoPatch",
             "doc": null,
             "params": [],
+            "alias": null,
             "fields": [
               {
+                "kind": "field",
                 "name": "title",
                 "doc": null,
                 "type": {
-                  "optional": {
-                    "name": "String"
+                  "kind": "optional",
+                  "of": {
+                    "kind": "named",
+                    "name": "String",
+                    "args": []
                   }
                 },
-                "default": null,
-                "attributes": []
+                "attributes": [],
+                "default": null
               },
               {
+                "kind": "field",
                 "name": "done",
                 "doc": null,
                 "type": {
-                  "optional": {
-                    "name": "Bool"
+                  "kind": "optional",
+                  "of": {
+                    "kind": "named",
+                    "name": "Bool",
+                    "args": []
                   }
                 },
-                "default": null,
-                "attributes": []
+                "attributes": [],
+                "default": null
               },
               {
+                "kind": "field",
                 "name": "priority",
                 "doc": null,
                 "type": {
-                  "optional": {
-                    "name": "Priority"
+                  "kind": "optional",
+                  "of": {
+                    "kind": "named",
+                    "name": "Priority",
+                    "args": []
                   }
                 },
-                "default": null,
-                "attributes": []
+                "attributes": [],
+                "default": null
               },
               {
+                "kind": "field",
                 "name": "due",
                 "doc": null,
                 "type": {
-                  "optional": {
-                    "name": "Date"
+                  "kind": "optional",
+                  "of": {
+                    "kind": "named",
+                    "name": "Date",
+                    "args": []
                   }
                 },
-                "default": null,
-                "attributes": []
+                "attributes": [],
+                "default": null
               }
-            ]
+            ],
+            "attributes": []
           },
           {
+            "kind": "type",
             "name": "Page",
             "doc": "One page of results and the cursor of the next page.",
             "params": [
-              "T"
+              {
+                "kind": "typeParam",
+                "name": "T"
+              }
             ],
+            "alias": null,
             "fields": [
               {
+                "kind": "field",
                 "name": "items",
                 "doc": null,
                 "type": {
-                  "list": {
-                    "name": "T"
+                  "kind": "list",
+                  "of": {
+                    "kind": "named",
+                    "name": "T",
+                    "args": []
                   }
                 },
-                "default": null,
-                "attributes": []
+                "attributes": [],
+                "default": null
               },
               {
+                "kind": "field",
                 "name": "next",
                 "doc": null,
                 "type": {
-                  "optional": {
-                    "name": "String"
+                  "kind": "optional",
+                  "of": {
+                    "kind": "named",
+                    "name": "String",
+                    "args": []
                   }
                 },
-                "default": null,
-                "attributes": []
+                "attributes": [],
+                "default": null
               }
-            ]
+            ],
+            "attributes": []
           },
           {
+            "kind": "type",
             "name": "User",
             "doc": null,
             "params": [],
+            "alias": null,
             "fields": [
               {
+                "kind": "field",
                 "name": "id",
                 "doc": null,
                 "type": {
-                  "name": "String"
+                  "kind": "named",
+                  "name": "String",
+                  "args": []
                 },
-                "default": null,
-                "attributes": []
+                "attributes": [],
+                "default": null
               },
               {
+                "kind": "field",
                 "name": "name",
                 "doc": null,
                 "type": {
-                  "name": "String"
+                  "kind": "named",
+                  "name": "String",
+                  "args": []
                 },
-                "default": null,
-                "attributes": []
+                "attributes": [],
+                "default": null
               },
               {
+                "kind": "field",
                 "name": "avatar",
                 "doc": null,
                 "type": {
-                  "optional": {
-                    "name": "String"
+                  "kind": "optional",
+                  "of": {
+                    "kind": "named",
+                    "name": "String",
+                    "args": []
                   }
                 },
-                "default": null,
                 "attributes": [
                   {
+                    "kind": "attribute",
                     "name": "format",
                     "args": [
                       "uri"
                     ]
                   }
-                ]
+                ],
+                "default": null
               }
-            ]
+            ],
+            "attributes": []
           }
         ],
         "enums": [
           {
+            "kind": "enum",
             "name": "Priority",
             "doc": null,
             "members": [
               {
+                "kind": "member",
                 "name": "low",
-                "value": "low",
-                "doc": null
+                "doc": null,
+                "value": "low"
               },
               {
+                "kind": "member",
                 "name": "normal",
-                "value": "normal",
-                "doc": null
+                "doc": null,
+                "value": "normal"
               },
               {
+                "kind": "member",
                 "name": "high",
-                "value": "high",
-                "doc": null
+                "doc": null,
+                "value": "high"
               }
             ]
           }
         ],
         "errors": [
           {
+            "kind": "error",
             "name": "Unauthorized",
             "doc": "The token is missing or expired.",
             "status": 401,
             "fields": [
               {
+                "kind": "field",
                 "name": "message",
                 "doc": null,
                 "type": {
-                  "name": "String"
+                  "kind": "named",
+                  "name": "String",
+                  "args": []
                 },
-                "default": null,
-                "attributes": []
+                "attributes": [],
+                "default": null
               }
             ]
           },
           {
+            "kind": "error",
             "name": "NotFound",
             "doc": null,
             "status": 404,
             "fields": [
               {
+                "kind": "field",
                 "name": "message",
                 "doc": null,
                 "type": {
-                  "name": "String"
+                  "kind": "named",
+                  "name": "String",
+                  "args": []
                 },
-                "default": null,
-                "attributes": []
+                "attributes": [],
+                "default": null
               }
             ]
           },
           {
+            "kind": "error",
             "name": "Invalid",
             "doc": "The request body failed validation.",
             "status": 422,
             "fields": [
               {
+                "kind": "field",
                 "name": "message",
                 "doc": null,
                 "type": {
-                  "name": "String"
+                  "kind": "named",
+                  "name": "String",
+                  "args": []
                 },
-                "default": null,
-                "attributes": []
+                "attributes": [],
+                "default": null
               },
               {
+                "kind": "field",
                 "name": "fields",
                 "doc": null,
                 "type": {
+                  "kind": "named",
                   "name": "Map",
                   "args": [
                     {
-                      "name": "String"
+                      "kind": "named",
+                      "name": "String",
+                      "args": []
                     },
                     {
-                      "name": "String"
+                      "kind": "named",
+                      "name": "String",
+                      "args": []
                     }
                   ]
                 },
-                "default": null,
-                "attributes": []
+                "attributes": [],
+                "default": null
               }
             ]
           }
         ],
         "endpoints": [
           {
+            "kind": "endpoint",
             "name": "me",
             "doc": "The signed-in user.",
             "method": "GET",
@@ -401,9 +519,12 @@
             "params": [],
             "body": null,
             "returns": {
+              "kind": "returns",
               "status": 200,
               "type": {
-                "name": "User"
+                "kind": "named",
+                "name": "User",
+                "args": []
               }
             },
             "errors": [
@@ -412,67 +533,85 @@
             "settings": {}
           },
           {
+            "kind": "endpoint",
             "name": "list",
             "doc": "Todos, newest first.",
             "method": "GET",
             "path": "/todos",
             "params": [
               {
-                "name": "cursor",
+                "kind": "param",
                 "in": "query",
+                "name": "cursor",
                 "doc": "From the previous page's `next`.",
                 "type": {
-                  "optional": {
-                    "name": "String"
+                  "kind": "optional",
+                  "of": {
+                    "kind": "named",
+                    "name": "String",
+                    "args": []
                   }
                 },
-                "default": null,
-                "attributes": []
+                "attributes": [],
+                "default": null
               },
               {
-                "name": "limit",
+                "kind": "param",
                 "in": "query",
+                "name": "limit",
                 "doc": null,
                 "type": {
-                  "name": "Int"
+                  "kind": "named",
+                  "name": "Int",
+                  "args": []
                 },
-                "default": 50,
                 "attributes": [
                   {
+                    "kind": "attribute",
                     "name": "min",
                     "args": [
                       1
                     ]
                   },
                   {
+                    "kind": "attribute",
                     "name": "max",
                     "args": [
                       100
                     ]
                   }
-                ]
+                ],
+                "default": 50
               },
               {
-                "name": "done",
+                "kind": "param",
                 "in": "query",
+                "name": "done",
                 "doc": null,
                 "type": {
-                  "optional": {
-                    "name": "Bool"
+                  "kind": "optional",
+                  "of": {
+                    "kind": "named",
+                    "name": "Bool",
+                    "args": []
                   }
                 },
-                "default": null,
-                "attributes": []
+                "attributes": [],
+                "default": null
               }
             ],
             "body": null,
             "returns": {
+              "kind": "returns",
               "status": 200,
               "type": {
+                "kind": "named",
                 "name": "Page",
                 "args": [
                   {
-                    "name": "Todo"
+                    "kind": "named",
+                    "name": "Todo",
+                    "args": []
                   }
                 ]
               }
@@ -483,27 +622,34 @@
             "settings": {}
           },
           {
+            "kind": "endpoint",
             "name": "get",
             "doc": null,
             "method": "GET",
             "path": "/todos/{id}",
             "params": [
               {
-                "name": "id",
+                "kind": "param",
                 "in": "path",
+                "name": "id",
                 "doc": null,
                 "type": {
-                  "name": "TodoId"
+                  "kind": "named",
+                  "name": "TodoId",
+                  "args": []
                 },
-                "default": null,
-                "attributes": []
+                "attributes": [],
+                "default": null
               }
             ],
             "body": null,
             "returns": {
+              "kind": "returns",
               "status": 200,
               "type": {
-                "name": "Todo"
+                "kind": "named",
+                "name": "Todo",
+                "args": []
               }
             },
             "errors": [
@@ -513,18 +659,24 @@
             "settings": {}
           },
           {
+            "kind": "endpoint",
             "name": "create",
             "doc": null,
             "method": "POST",
             "path": "/todos",
             "params": [],
             "body": {
-              "name": "NewTodo"
+              "kind": "named",
+              "name": "NewTodo",
+              "args": []
             },
             "returns": {
+              "kind": "returns",
               "status": 201,
               "type": {
-                "name": "Todo"
+                "kind": "named",
+                "name": "Todo",
+                "args": []
               }
             },
             "errors": [
@@ -534,29 +686,38 @@
             "settings": {}
           },
           {
+            "kind": "endpoint",
             "name": "update",
             "doc": null,
             "method": "PATCH",
             "path": "/todos/{id}",
             "params": [
               {
-                "name": "id",
+                "kind": "param",
                 "in": "path",
+                "name": "id",
                 "doc": null,
                 "type": {
-                  "name": "TodoId"
+                  "kind": "named",
+                  "name": "TodoId",
+                  "args": []
                 },
-                "default": null,
-                "attributes": []
+                "attributes": [],
+                "default": null
               }
             ],
             "body": {
-              "name": "TodoPatch"
+              "kind": "named",
+              "name": "TodoPatch",
+              "args": []
             },
             "returns": {
+              "kind": "returns",
               "status": 200,
               "type": {
-                "name": "Todo"
+                "kind": "named",
+                "name": "Todo",
+                "args": []
               }
             },
             "errors": [
@@ -567,24 +728,29 @@
             "settings": {}
           },
           {
+            "kind": "endpoint",
             "name": "remove",
             "doc": null,
             "method": "DELETE",
             "path": "/todos/{id}",
             "params": [
               {
-                "name": "id",
+                "kind": "param",
                 "in": "path",
+                "name": "id",
                 "doc": null,
                 "type": {
-                  "name": "TodoId"
+                  "kind": "named",
+                  "name": "TodoId",
+                  "args": []
                 },
-                "default": null,
-                "attributes": []
+                "attributes": [],
+                "default": null
               }
             ],
             "body": null,
             "returns": {
+              "kind": "returns",
               "status": 204,
               "type": null
             },
@@ -592,7 +758,9 @@
               "Unauthorized",
               "NotFound"
             ],
-            "settings": {}
+            "settings": {
+              "deprecated": false
+            }
           }
         ]
       }
@@ -605,32 +773,57 @@
       "ast": {
         "state": [
           {
+            "kind": "state",
             "name": "filter",
             "doc": "UI-only state, never sent anywhere.",
             "type": {
-              "name": "String"
+              "kind": "named",
+              "name": "String",
+              "args": []
             },
             "default": "all",
             "persist": true
           },
           {
+            "kind": "state",
             "name": "draft",
             "doc": null,
             "type": {
-              "name": "String"
+              "kind": "named",
+              "name": "String",
+              "args": []
             },
             "default": "",
+            "persist": false
+          },
+          {
+            "kind": "state",
+            "name": "selected",
+            "doc": null,
+            "type": {
+              "kind": "optional",
+              "of": {
+                "kind": "named",
+                "name": "api.todos.TodoId",
+                "args": []
+              }
+            },
+            "default": null,
             "persist": false
           }
         ],
         "eager": [
           {
+            "kind": "eager",
             "name": "me",
             "doc": "The signed-in user; the first screen waits for it.",
             "type": {
-              "name": "api.todos.User"
+              "kind": "named",
+              "name": "api.todos.User",
+              "args": []
             },
             "source": {
+              "kind": "call",
               "endpoint": "api.todos.me",
               "args": {}
             },
@@ -644,15 +837,20 @@
         ],
         "lazy": [
           {
+            "kind": "lazy",
             "name": "todos",
             "doc": "The list, synced when a screen that needs it opens.",
             "params": [],
             "type": {
-              "list": {
-                "name": "api.todos.Todo"
+              "kind": "list",
+              "of": {
+                "kind": "named",
+                "name": "api.todos.Todo",
+                "args": []
               }
             },
             "source": {
+              "kind": "call",
               "endpoint": "api.todos.list",
               "args": {}
             },
@@ -664,24 +862,33 @@
             "persist": true
           },
           {
+            "kind": "lazy",
             "name": "todo",
             "doc": "One todo, synced when its screen opens.",
             "params": [
               {
+                "kind": "param",
                 "name": "id",
                 "type": {
-                  "name": "api.todos.TodoId"
+                  "kind": "named",
+                  "name": "api.todos.TodoId",
+                  "args": []
                 }
               }
             ],
             "type": {
-              "name": "api.todos.Todo"
+              "kind": "named",
+              "name": "api.todos.Todo",
+              "args": []
             },
             "source": {
+              "kind": "call",
               "endpoint": "api.todos.get",
               "args": {
                 "id": {
-                  "ref": "id"
+                  "kind": "ref",
+                  "name": "id",
+                  "args": {}
                 }
               }
             },
@@ -693,20 +900,23 @@
             "persist": false
           },
           {
+            "kind": "lazy",
             "name": "archive",
             "doc": "Done todos, loaded only when the app asks for them.",
             "params": [],
             "type": {
-              "list": {
-                "name": "api.todos.Todo"
+              "kind": "list",
+              "of": {
+                "kind": "named",
+                "name": "api.todos.Todo",
+                "args": []
               }
             },
             "source": {
+              "kind": "call",
               "endpoint": "api.todos.list",
               "args": {
-                "done": {
-                  "value": true
-                }
+                "done": true
               }
             },
             "sync": "manual",
@@ -719,23 +929,31 @@
         ],
         "mutations": [
           {
+            "kind": "mutation",
             "name": "add",
             "doc": null,
             "params": [
               {
+                "kind": "param",
                 "name": "title",
                 "type": {
-                  "name": "String"
+                  "kind": "named",
+                  "name": "String",
+                  "args": []
                 }
               }
             ],
             "target": {
+              "kind": "call",
               "endpoint": "api.todos.create",
               "args": {
                 "body": {
-                  "object": {
+                  "kind": "object",
+                  "entries": {
                     "title": {
-                      "ref": "title"
+                      "kind": "ref",
+                      "name": "title",
+                      "args": {}
                     }
                   }
                 }
@@ -744,38 +962,52 @@
             "optimistic": [],
             "invalidates": [
               {
-                "ref": "todos",
+                "kind": "entry",
+                "name": "todos",
                 "args": {}
               }
             ]
           },
           {
+            "kind": "mutation",
             "name": "toggle",
             "doc": null,
             "params": [
               {
+                "kind": "param",
                 "name": "id",
                 "type": {
-                  "name": "api.todos.TodoId"
+                  "kind": "named",
+                  "name": "api.todos.TodoId",
+                  "args": []
                 }
               },
               {
+                "kind": "param",
                 "name": "done",
                 "type": {
-                  "name": "Bool"
+                  "kind": "named",
+                  "name": "Bool",
+                  "args": []
                 }
               }
             ],
             "target": {
+              "kind": "call",
               "endpoint": "api.todos.update",
               "args": {
                 "id": {
-                  "ref": "id"
+                  "kind": "ref",
+                  "name": "id",
+                  "args": {}
                 },
                 "body": {
-                  "object": {
+                  "kind": "object",
+                  "entries": {
                     "done": {
-                      "ref": "done"
+                      "kind": "ref",
+                      "name": "done",
+                      "args": {}
                     }
                   }
                 }
@@ -783,14 +1015,18 @@
             },
             "optimistic": [
               {
-                "ref": "todos",
+                "kind": "entry",
+                "name": "todos",
                 "args": {}
               },
               {
-                "ref": "todo",
+                "kind": "entry",
+                "name": "todo",
                 "args": {
                   "id": {
-                    "ref": "id"
+                    "kind": "ref",
+                    "name": "id",
+                    "args": {}
                   }
                 }
               }
@@ -798,33 +1034,42 @@
             "invalidates": []
           },
           {
+            "kind": "mutation",
             "name": "remove",
             "doc": null,
             "params": [
               {
+                "kind": "param",
                 "name": "id",
                 "type": {
-                  "name": "api.todos.TodoId"
+                  "kind": "named",
+                  "name": "api.todos.TodoId",
+                  "args": []
                 }
               }
             ],
             "target": {
+              "kind": "call",
               "endpoint": "api.todos.remove",
               "args": {
                 "id": {
-                  "ref": "id"
+                  "kind": "ref",
+                  "name": "id",
+                  "args": {}
                 }
               }
             },
             "optimistic": [
               {
-                "ref": "todos",
+                "kind": "entry",
+                "name": "todos",
                 "args": {}
               }
             ],
             "invalidates": [
               {
-                "ref": "archive",
+                "kind": "entry",
+                "name": "archive",
                 "args": {}
               }
             ]
@@ -832,41 +1077,51 @@
         ],
         "screens": [
           {
+            "kind": "screen",
             "name": "TodoList",
             "doc": null,
             "params": [],
             "needs": [
               {
-                "ref": "todos",
+                "kind": "entry",
+                "name": "todos",
                 "args": {}
               }
             ],
             "prefetch": []
           },
           {
+            "kind": "screen",
             "name": "TodoDetail",
             "doc": null,
             "params": [
               {
+                "kind": "param",
                 "name": "id",
                 "type": {
-                  "name": "api.todos.TodoId"
+                  "kind": "named",
+                  "name": "api.todos.TodoId",
+                  "args": []
                 }
               }
             ],
             "needs": [
               {
-                "ref": "todo",
+                "kind": "entry",
+                "name": "todo",
                 "args": {
                   "id": {
-                    "ref": "id"
+                    "kind": "ref",
+                    "name": "id",
+                    "args": {}
                   }
                 }
               }
             ],
             "prefetch": [
               {
-                "ref": "todos",
+                "kind": "entry",
+                "name": "todos",
                 "args": {}
               }
             ]

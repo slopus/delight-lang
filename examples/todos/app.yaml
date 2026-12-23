@@ -12,393 +12,579 @@ blocks:
     ast:
       settings:
         title: Todos
-        version: "1.0.0"
+        version: 1.0.0
         base: /v1
         auth: bearer
       types:
-        - name: TodoId
+        - kind: type
+          name: TodoId
           doc: null
           params: []
           alias:
+            kind: named
             name: String
+            args: []
+          fields: null
           attributes:
-            - name: format
+            - kind: attribute
+              name: format
               args:
                 - ulid
-        - name: Todo
+        - kind: type
+          name: Todo
           doc: A thing to do.
           params: []
+          alias: null
           fields:
-            - name: id
+            - kind: field
+              name: id
               doc: null
               type:
+                kind: named
                 name: TodoId
-              default: null
+                args: []
               attributes: []
-            - name: title
-              doc: "What to do, shown in the list."
-              type:
-                name: String
               default: null
+            - kind: field
+              name: title
+              doc: What to do, shown in the list.
+              type:
+                kind: named
+                name: String
+                args: []
               attributes:
-                - name: minLength
+                - kind: attribute
+                  name: minLength
                   args:
                     - 1
-                - name: maxLength
+                - kind: attribute
+                  name: maxLength
                   args:
                     - 200
-            - name: done
+              default: null
+            - kind: field
+              name: done
               doc: null
               type:
+                kind: named
                 name: Bool
+                args: []
+              attributes: []
               default: false
-              attributes: []
-            - name: priority
+            - kind: field
+              name: priority
               doc: null
               type:
+                kind: named
                 name: Priority
+                args: []
+              attributes: []
               default: normal
-              attributes: []
-            - name: due
-              doc: "When it is due, if ever."
+            - kind: field
+              name: due
+              doc: When it is due, if ever.
               type:
-                optional:
+                kind: optional
+                of:
+                  kind: named
                   name: Date
-              default: null
+                  args: []
               attributes: []
-            - name: tags
+              default: null
+            - kind: field
+              name: tags
               doc: null
               type:
-                list:
+                kind: list
+                of:
+                  kind: named
                   name: String
-              default: null
+                  args: []
               attributes: []
-            - name: createdAt
+              default: null
+            - kind: field
+              name: createdAt
               doc: null
               type:
+                kind: named
                 name: Timestamp
-              default: null
+                args: []
               attributes: []
-        - name: NewTodo
+              default: null
+          attributes: []
+        - kind: type
+          name: NewTodo
           doc: null
           params: []
+          alias: null
           fields:
-            - name: title
+            - kind: field
+              name: title
               doc: null
               type:
+                kind: named
                 name: String
-              default: null
+                args: []
               attributes:
-                - name: minLength
+                - kind: attribute
+                  name: minLength
                   args:
                     - 1
-                - name: maxLength
+                - kind: attribute
+                  name: maxLength
                   args:
                     - 200
-            - name: priority
-              doc: null
-              type:
-                name: Priority
-              default: normal
-              attributes: []
-            - name: due
-              doc: null
-              type:
-                optional:
-                  name: Date
               default: null
+            - kind: field
+              name: priority
+              doc: null
+              type:
+                kind: named
+                name: Priority
+                args: []
               attributes: []
-        - name: TodoPatch
+              default: normal
+            - kind: field
+              name: due
+              doc: null
+              type:
+                kind: optional
+                of:
+                  kind: named
+                  name: Date
+                  args: []
+              attributes: []
+              default: null
+          attributes: []
+        - kind: type
+          name: TodoPatch
           doc: null
           params: []
+          alias: null
           fields:
-            - name: title
+            - kind: field
+              name: title
               doc: null
               type:
-                optional:
+                kind: optional
+                of:
+                  kind: named
                   name: String
-              default: null
+                  args: []
               attributes: []
-            - name: done
+              default: null
+            - kind: field
+              name: done
               doc: null
               type:
-                optional:
+                kind: optional
+                of:
+                  kind: named
                   name: Bool
-              default: null
+                  args: []
               attributes: []
-            - name: priority
+              default: null
+            - kind: field
+              name: priority
               doc: null
               type:
-                optional:
+                kind: optional
+                of:
+                  kind: named
                   name: Priority
-              default: null
+                  args: []
               attributes: []
-            - name: due
+              default: null
+            - kind: field
+              name: due
               doc: null
               type:
-                optional:
+                kind: optional
+                of:
+                  kind: named
                   name: Date
-              default: null
+                  args: []
               attributes: []
-        - name: Page
+              default: null
+          attributes: []
+        - kind: type
+          name: Page
           doc: One page of results and the cursor of the next page.
           params:
-            - T
+            - kind: typeParam
+              name: T
+          alias: null
           fields:
-            - name: items
+            - kind: field
+              name: items
               doc: null
               type:
-                list:
+                kind: list
+                of:
+                  kind: named
                   name: T
-              default: null
+                  args: []
               attributes: []
-            - name: next
+              default: null
+            - kind: field
+              name: next
               doc: null
               type:
-                optional:
+                kind: optional
+                of:
+                  kind: named
                   name: String
-              default: null
+                  args: []
               attributes: []
-        - name: User
+              default: null
+          attributes: []
+        - kind: type
+          name: User
           doc: null
           params: []
+          alias: null
           fields:
-            - name: id
+            - kind: field
+              name: id
               doc: null
               type:
+                kind: named
                 name: String
-              default: null
+                args: []
               attributes: []
-            - name: name
+              default: null
+            - kind: field
+              name: name
               doc: null
               type:
+                kind: named
                 name: String
-              default: null
+                args: []
               attributes: []
-            - name: avatar
+              default: null
+            - kind: field
+              name: avatar
               doc: null
               type:
-                optional:
+                kind: optional
+                of:
+                  kind: named
                   name: String
-              default: null
+                  args: []
               attributes:
-                - name: format
+                - kind: attribute
+                  name: format
                   args:
                     - uri
+              default: null
+          attributes: []
       enums:
-        - name: Priority
+        - kind: enum
+          name: Priority
           doc: null
           members:
-            - name: low
+            - kind: member
+              name: low
+              doc: null
               value: low
+            - kind: member
+              name: normal
               doc: null
-            - name: normal
               value: normal
+            - kind: member
+              name: high
               doc: null
-            - name: high
               value: high
-              doc: null
       errors:
-        - name: Unauthorized
+        - kind: error
+          name: Unauthorized
           doc: The token is missing or expired.
           status: 401
           fields:
-            - name: message
+            - kind: field
+              name: message
               doc: null
               type:
+                kind: named
                 name: String
-              default: null
+                args: []
               attributes: []
-        - name: NotFound
+              default: null
+        - kind: error
+          name: NotFound
           doc: null
           status: 404
           fields:
-            - name: message
+            - kind: field
+              name: message
               doc: null
               type:
+                kind: named
                 name: String
-              default: null
+                args: []
               attributes: []
-        - name: Invalid
+              default: null
+        - kind: error
+          name: Invalid
           doc: The request body failed validation.
           status: 422
           fields:
-            - name: message
+            - kind: field
+              name: message
               doc: null
               type:
+                kind: named
                 name: String
-              default: null
+                args: []
               attributes: []
-            - name: fields
+              default: null
+            - kind: field
+              name: fields
               doc: null
               type:
+                kind: named
                 name: Map
                 args:
-                  - name: String
-                  - name: String
-              default: null
+                  - kind: named
+                    name: String
+                    args: []
+                  - kind: named
+                    name: String
+                    args: []
               attributes: []
+              default: null
       endpoints:
-        - name: me
+        - kind: endpoint
+          name: me
           doc: The signed-in user.
           method: GET
           path: /me
           params: []
           body: null
           returns:
+            kind: returns
             status: 200
             type:
+              kind: named
               name: User
+              args: []
           errors:
             - Unauthorized
           settings: {}
-        - name: list
-          doc: "Todos, newest first."
+        - kind: endpoint
+          name: list
+          doc: Todos, newest first.
           method: GET
           path: /todos
           params:
-            - name: cursor
+            - kind: param
               in: query
-              doc: "From the previous page's `next`."
+              name: cursor
+              doc: From the previous page's `next`.
               type:
-                optional:
+                kind: optional
+                of:
+                  kind: named
                   name: String
-              default: null
+                  args: []
               attributes: []
-            - name: limit
+              default: null
+            - kind: param
               in: query
+              name: limit
               doc: null
               type:
+                kind: named
                 name: Int
-              default: 50
+                args: []
               attributes:
-                - name: min
+                - kind: attribute
+                  name: min
                   args:
                     - 1
-                - name: max
+                - kind: attribute
+                  name: max
                   args:
                     - 100
-            - name: done
+              default: 50
+            - kind: param
               in: query
+              name: done
               doc: null
               type:
-                optional:
+                kind: optional
+                of:
+                  kind: named
                   name: Bool
-              default: null
+                  args: []
               attributes: []
+              default: null
           body: null
           returns:
+            kind: returns
             status: 200
             type:
+              kind: named
               name: Page
               args:
-                - name: Todo
+                - kind: named
+                  name: Todo
+                  args: []
           errors:
             - Unauthorized
           settings: {}
-        - name: get
+        - kind: endpoint
+          name: get
           doc: null
           method: GET
-          path: "/todos/{id}"
+          path: /todos/{id}
           params:
-            - name: id
+            - kind: param
               in: path
+              name: id
               doc: null
               type:
+                kind: named
                 name: TodoId
-              default: null
+                args: []
               attributes: []
+              default: null
           body: null
           returns:
+            kind: returns
             status: 200
             type:
+              kind: named
               name: Todo
+              args: []
           errors:
             - Unauthorized
             - NotFound
           settings: {}
-        - name: create
+        - kind: endpoint
+          name: create
           doc: null
           method: POST
           path: /todos
           params: []
           body:
+            kind: named
             name: NewTodo
+            args: []
           returns:
+            kind: returns
             status: 201
             type:
+              kind: named
               name: Todo
+              args: []
           errors:
             - Unauthorized
             - Invalid
           settings: {}
-        - name: update
+        - kind: endpoint
+          name: update
           doc: null
           method: PATCH
-          path: "/todos/{id}"
+          path: /todos/{id}
           params:
-            - name: id
+            - kind: param
               in: path
+              name: id
               doc: null
               type:
+                kind: named
                 name: TodoId
-              default: null
+                args: []
               attributes: []
+              default: null
           body:
+            kind: named
             name: TodoPatch
+            args: []
           returns:
+            kind: returns
             status: 200
             type:
+              kind: named
               name: Todo
+              args: []
           errors:
             - Unauthorized
             - NotFound
             - Invalid
           settings: {}
-        - name: remove
+        - kind: endpoint
+          name: remove
           doc: null
           method: DELETE
-          path: "/todos/{id}"
+          path: /todos/{id}
           params:
-            - name: id
+            - kind: param
               in: path
+              name: id
               doc: null
               type:
+                kind: named
                 name: TodoId
-              default: null
+                args: []
               attributes: []
+              default: null
           body: null
           returns:
+            kind: returns
             status: 204
             type: null
           errors:
             - Unauthorized
             - NotFound
-          settings: {}
+          settings:
+            deprecated: false
   - keyword: store
     module: delight/store
     name: app
     doc: Everything the app keeps in memory.
     ast:
       state:
-        - name: filter
-          doc: "UI-only state, never sent anywhere."
+        - kind: state
+          name: filter
+          doc: UI-only state, never sent anywhere.
           type:
+            kind: named
             name: String
+            args: []
           default: all
           persist: true
-        - name: draft
+        - kind: state
+          name: draft
           doc: null
           type:
+            kind: named
             name: String
+            args: []
           default: ""
           persist: false
-      eager:
-        - name: me
-          doc: "The signed-in user; the first screen waits for it."
+        - kind: state
+          name: selected
+          doc: null
           type:
+            kind: optional
+            of:
+              kind: named
+              name: api.todos.TodoId
+              args: []
+          default: null
+          persist: false
+      eager:
+        - kind: eager
+          name: me
+          doc: The signed-in user; the first screen waits for it.
+          type:
+            kind: named
             name: api.todos.User
+            args: []
           source:
+            kind: call
             endpoint: api.todos.me
             args: {}
           blocking: true
@@ -407,13 +593,18 @@ blocks:
             everyMs: 3600000
             onForeground: true
       lazy:
-        - name: todos
-          doc: "The list, synced when a screen that needs it opens."
+        - kind: lazy
+          name: todos
+          doc: The list, synced when a screen that needs it opens.
           params: []
           type:
-            list:
+            kind: list
+            of:
+              kind: named
               name: api.todos.Todo
+              args: []
           source:
+            kind: call
             endpoint: api.todos.list
             args: {}
           sync: open
@@ -422,36 +613,49 @@ blocks:
           key: id
           page: cursor
           persist: true
-        - name: todo
-          doc: "One todo, synced when its screen opens."
+        - kind: lazy
+          name: todo
+          doc: One todo, synced when its screen opens.
           params:
-            - name: id
+            - kind: param
+              name: id
               type:
+                kind: named
                 name: api.todos.TodoId
+                args: []
           type:
+            kind: named
             name: api.todos.Todo
+            args: []
           source:
+            kind: call
             endpoint: api.todos.get
             args:
               id:
-                ref: id
+                kind: ref
+                name: id
+                args: {}
           sync: open
           staleMs: 30000
           evictMs: null
           key: null
           page: null
           persist: false
-        - name: archive
-          doc: "Done todos, loaded only when the app asks for them."
+        - kind: lazy
+          name: archive
+          doc: Done todos, loaded only when the app asks for them.
           params: []
           type:
-            list:
+            kind: list
+            of:
+              kind: named
               name: api.todos.Todo
+              args: []
           source:
+            kind: call
             endpoint: api.todos.list
             args:
-              done:
-                value: true
+              done: true
           sync: manual
           staleMs: null
           evictMs: null
@@ -459,86 +663,131 @@ blocks:
           page: cursor
           persist: false
       mutations:
-        - name: add
+        - kind: mutation
+          name: add
           doc: null
           params:
-            - name: title
+            - kind: param
+              name: title
               type:
+                kind: named
                 name: String
+                args: []
           target:
+            kind: call
             endpoint: api.todos.create
             args:
               body:
-                object:
+                kind: object
+                entries:
                   title:
-                    ref: title
+                    kind: ref
+                    name: title
+                    args: {}
           optimistic: []
           invalidates:
-            - ref: todos
+            - kind: entry
+              name: todos
               args: {}
-        - name: toggle
+        - kind: mutation
+          name: toggle
           doc: null
           params:
-            - name: id
+            - kind: param
+              name: id
               type:
+                kind: named
                 name: api.todos.TodoId
-            - name: done
+                args: []
+            - kind: param
+              name: done
               type:
+                kind: named
                 name: Bool
+                args: []
           target:
+            kind: call
             endpoint: api.todos.update
             args:
               id:
-                ref: id
+                kind: ref
+                name: id
+                args: {}
               body:
-                object:
+                kind: object
+                entries:
                   done:
-                    ref: done
+                    kind: ref
+                    name: done
+                    args: {}
           optimistic:
-            - ref: todos
+            - kind: entry
+              name: todos
               args: {}
-            - ref: todo
+            - kind: entry
+              name: todo
               args:
                 id:
-                  ref: id
+                  kind: ref
+                  name: id
+                  args: {}
           invalidates: []
-        - name: remove
+        - kind: mutation
+          name: remove
           doc: null
           params:
-            - name: id
+            - kind: param
+              name: id
               type:
+                kind: named
                 name: api.todos.TodoId
+                args: []
           target:
+            kind: call
             endpoint: api.todos.remove
             args:
               id:
-                ref: id
+                kind: ref
+                name: id
+                args: {}
           optimistic:
-            - ref: todos
+            - kind: entry
+              name: todos
               args: {}
           invalidates:
-            - ref: archive
+            - kind: entry
+              name: archive
               args: {}
       screens:
-        - name: TodoList
+        - kind: screen
+          name: TodoList
           doc: null
           params: []
           needs:
-            - ref: todos
+            - kind: entry
+              name: todos
               args: {}
           prefetch: []
-        - name: TodoDetail
+        - kind: screen
+          name: TodoDetail
           doc: null
           params:
-            - name: id
+            - kind: param
+              name: id
               type:
+                kind: named
                 name: api.todos.TodoId
+                args: []
           needs:
-            - ref: todo
+            - kind: entry
+              name: todo
               args:
                 id:
-                  ref: id
+                  kind: ref
+                  name: id
+                  args: {}
           prefetch:
-            - ref: todos
+            - kind: entry
+              name: todos
               args: {}
 diagnostics: []

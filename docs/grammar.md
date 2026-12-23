@@ -1,71 +1,73 @@
-# Grammar definition: tree-sitter
+# Grammar definition: Ohm
 
-Decision: every Delight grammar, the host language and each DSL module, is a
-[tree-sitter](https://tree-sitter.github.io/) grammar. We pin tree-sitter-cli
-0.27.3, which writes parsers for language ABI 15.
+Decision: every Delight grammar, the host language and each DSL, is an
+[Ohm](https://ohmjs.org/) grammar, loaded by the toolkit at runtime. We pin
+ohm-js 17.5.0.
 
-## What we needed
+## What we need
 
-1. **Portable.** A DSL is only a spec here; implementors read it from Swift,
-   Kotlin, TypeScript, Rust, Go or Python. The grammar has to run in all of
-   them, and on the web, without each one rewriting it.
-2. **Errors, not failure.** The converter to AST reports problems, so the
-   parser must return a tree for broken input, with the broken parts marked,
-   instead of stopping at the first error.
-3. **Embedding.** A file uses several DSLs. Each block is parsed by the grammar
-   of the module it names, and its positions must still be file positions.
-4. **Editors.** Highlighting and structure in common editors for free.
-5. **Shallow.** The grammar says what the syntax is; meaning lives in the
-   converter. We don't want a workbench that owns both.
+Delight takes **DSL source plus DSL definitions** and produces an **AST as JSON
+or YAML**. Other languages read the AST and never parse a DSL themselves. So
+the grammar library has to:
 
-## How tree-sitter meets them
+1. **Load grammars at runtime.** A definition is data in a folder (grammar,
+   AST mapping, checks). Adding a DSL must not mean generating, compiling or
+   rebuilding anything.
+2. **Compose.** Every DSL shares the same comments, names, literals and types,
+   and one file uses several DSLs.
+3. **Keep grammar and meaning apart.** The grammar says what the syntax is; a
+   separate, declarative mapping says what AST it becomes.
+4. **Explain syntax errors** in terms a DSL user understands.
+5. **Run anywhere** the toolkit might need to: CLI, editor, browser, mobile.
 
-- **Portable by construction.** `grammar.js` is generated once into
-  `src/grammar.json` (plain JSON, the grammar itself) and `src/parser.c` (one
-  dependency-free C11 file). Official bindings load that parser from Rust,
-  Swift, Go, Python, Node, Java and Kotlin; `web-tree-sitter` runs it as wasm
-  in browsers. Implementors need neither Node nor our code: they compile
-  `parser.c` or read `grammar.json`.
-- **Error recovery.** Parsing never fails: the tree marks unexpected text as
-  `ERROR` nodes and inserted tokens as `MISSING` nodes, and everything else
-  still has its normal shape. The toolkit turns these into `syntax.*`
-  diagnostics and lowers the rest.
-- **Embedding is built in.** A parser can be limited to *included ranges* of a
-  file. The host grammar only reads `use` lines and blocks with balanced
-  braces; the toolkit parses each block body again with its module's grammar,
-  over just that byte range, so every node position is already a file
-  position. Editors do the same through `queries/injections.scm`.
-- **Editors.** `queries/highlights.scm` is what Neovim, Helix, Zed, Emacs and
-  GitHub use for highlighting.
-- **Concrete trees, no semantic actions.** A tree-sitter grammar cannot compute
-  anything, which is exactly the split we want: grammar in `dsl/<module>/`,
-  converter in the toolkit (or in each implementor's own code).
-- **Tests.** `test/corpus/*.txt` pairs inputs with expected trees, run by
-  `tree-sitter test`.
+## Why Ohm
 
-## What it costs, and the rules that follow
+- **Grammars are text, loaded at runtime.** `ohm.grammar(source)` builds a
+  parser from a `.ohm` file on the spot. There is no generator step.
+- **Inheritance.** `Store <: Base { ... }` extends a grammar and may override
+  or extend its rules (`:=`, `+=`). Every DSL extends `dsl/base/base.ohm`,
+  which gives it comments, names, strings, numbers, durations, values, types
+  and attributes. Grammars from different files share a namespace, so a DSL
+  outside this repository extends Base the same way.
+- **Semantics are separate by design.** An Ohm grammar has no actions; meaning
+  is added afterwards through operations over the parse. We use that to apply
+  a definition's declarative `ast` mapping (docs/definitions.md).
+- **Errors.** A failed match gives the position and what was expected, using
+  rule descriptions: `expected "}", "persist", "page", "key", "evict", "stale",
+  or "sync"`. Writing the options of a declaration into its grammar makes most
+  mistakes syntax errors with exactly that kind of message.
+- **One file, no dependencies.** ohm-js ships as a single 95 KB
+  `dist/ohm.min.js` with no dependencies. We checked that it runs in a bare
+  JavaScript context with no Node APIs, so the toolkit could run in
+  JavaScriptCore on iOS, Hermes or QuickJS on Android, a browser, Node, Bun or
+  Deno.
+- **PEG, with left recursion.** Ordered choice and unlimited lookahead make
+  keyword-heavy DSLs easy to write; `Type = Type "?"` works as written.
+- **Tooling for DSL authors.** The [Ohm editor](https://ohmjs.org/editor/)
+  shows how a grammar matches an input, step by step.
 
-- **Generating needs Node.js and the CLI.** Only for grammar authors; the
-  generated `src/` is committed, so nobody else needs them.
-- **Indentation needs an external scanner,** hand-written C that some bindings
-  and wasm builds handle badly. We write no external scanners, so blocks use
-  braces, not indentation.
-- **Conflicts.** It is a GLR parser generator; ambiguous rules need `prec` or a
-  declared conflict, which `tree-sitter generate` reports.
-- **Fields over positions.** Lowering reads children by field name
-  (`name`, `type`, `options`), never by index, so a grammar can grow without
-  breaking converters.
-- **One shared prelude.** `dsl/common/common.js` holds the comments, names,
-  literals, types and attributes every DSL uses, so all DSLs read alike and
-  the toolkit lowers those nodes once.
+## What it costs
+
+- **The engine is JavaScript.** Fine for a toolkit whose output is JSON; no
+  consumer needs it.
+- **One syntax error per block.** PEG parsing stops at the rightmost failure.
+  Other blocks are still parsed, and every check runs on every block that
+  parsed.
+- **Ordered choice.** The first alternative that matches wins, so order
+  matters (`duration` before `number`), and a greedy optional can swallow a
+  keyword (we guard with `~partKeyword`).
+- **Keywords need care.** `kw<"lazy">` in Base matches a keyword that is not
+  the start of a longer name.
+- **Mappings refer to children by position** (`$3`), Ohm's own convention, so
+  changing a rule means checking its mapping. The tests catch drift.
 
 ## What we passed over
 
 | Option | Why not |
 |---|---|
-| ANTLR 4 (`.g4`) | Good grammar notation and many targets (Java, C#, Python, JS/TS, Go, C++, Swift, Dart, PHP), but no maintained Rust target, a separate runtime per target with its own behavior, a Java tool to generate, and no editor highlighting story. Embedding needs lexer modes per DSL. |
-| PEG libraries (pest, peggy, LPeg, Ohm) | Each is tied to one host language, so every implementor would port the grammar. Ohm's split of grammar and semantics is the closest in spirit, but it is JavaScript only. |
-| Lezer | Incremental and well made, but JavaScript only (CodeMirror). |
-| EBNF / W3C notation | A notation, not a parser: no tooling, no error recovery. |
-| Langium, Xtext, MPS | Language workbenches that own grammar, scoping and codegen in one TypeScript or Java stack; heavy and not portable. |
-| KDL, YAML or TOML as the only syntax | Portable and free to parse, but then a module cannot have a grammar at all, and domain mistakes surface as generic data errors. We may still accept one of them as an alternative input format later. |
+| tree-sitter | Built for editors. Every grammar must be generated into C and compiled before use, so definitions cannot be loaded at runtime; errors are recovered silently into the tree rather than reported. |
+| ANTLR 4 | Good notation and many targets, but grammars are generated into code by a Java tool; its interpreter mode is tied to that tooling. No grammar inheritance. |
+| Lark | Runtime grammars and tree shaping in the grammar, but Python only. |
+| pest + pest_vm | Rust, and can load grammars at runtime, but no grammar inheritance and weaker error messages. |
+| Lezer, Langium, Xtext | Lezer is generated ahead of time; Langium and Xtext are language workbenches that own the whole stack. |
+| YAML / KDL as the only syntax | No grammar per DSL, so domain mistakes surface as generic data errors. |

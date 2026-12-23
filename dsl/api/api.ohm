@@ -1,0 +1,38 @@
+// delight/api: a JSON-over-HTTP API, its types and its documentation.
+// The meaning of every declaration is in README.md.
+
+Api <: Base {
+  Api = Decl*
+  Decl = TypeDecl | EnumDecl | ErrorDecl | Endpoint | Setting
+
+  // `base: "/v1"`, `auth: bearer`
+  Setting = ident ":" Value
+
+  TypeDecl = kw<"type"> ident TypeParams? "=" Type Attribute*  -- alias
+           | kw<"type"> ident TypeParams? Fields  -- object
+  TypeParams = "<" Items<TypeParam> ">"
+  TypeParam = ident
+
+  Fields = "{" Opt<Field>* "}"
+  Field = ident ":" Type Attribute* ("=" Value)?
+
+  EnumDecl = kw<"enum"> ident "{" Items<Member> "}"
+  // `high`, or `high = "HIGH"` when the JSON value differs.
+  Member = ident ("=" string)?
+
+  ErrorDecl = kw<"error"> ident number Fields?
+
+  Endpoint = kw<"endpoint"> ident ":" method string "{" Part* "}"
+  method = kw<"GET"> | kw<"POST"> | kw<"PUT"> | kw<"PATCH"> | kw<"DELETE">
+
+  Part = Param | Body | Returns | Errors | Setting
+  Param = (kw<"path"> | kw<"query"> | kw<"header">) ident ":" Type Attribute* ("=" Value)?
+  Body = kw<"body"> Type
+  // `returns Todo`, `returns 201 Todo`, `returns 204`
+  Returns = kw<"returns"> number (~partKeyword Type)?  -- status
+          | kw<"returns"> Type  -- type
+  Errors = kw<"errors"> NonemptyListOf<qualified, ",">
+  partKeyword = kw<"path"> | kw<"query"> | kw<"header"> | kw<"body"> | kw<"returns"> | kw<"errors">
+
+  Opt<item> = item ","?
+}

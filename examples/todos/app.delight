@@ -20,7 +20,7 @@ api todos {
     /// What to do, shown in the list.
     title: String @minLength(1) @maxLength(200)
     done: Bool = false
-    priority: Priority = normal
+    priority: Priority = "normal"
     /// When it is due, if ever.
     due: Date?
     tags: [String]
@@ -29,7 +29,7 @@ api todos {
 
   type NewTodo {
     title: String @minLength(1) @maxLength(200)
-    priority: Priority = normal
+    priority: Priority = "normal"
     due: Date?
   }
 
@@ -100,6 +100,7 @@ api todos {
     path id: TodoId
     returns 204
     errors Unauthorized, NotFound
+    deprecated: false
   }
 }
 
@@ -114,6 +115,7 @@ store app {
   /// UI-only state, never sent anywhere.
   state filter: String = "all" { persist: true }
   state draft: String = ""
+  state selected: api.todos.TodoId?
 
   /// The list, synced when a screen that needs it opens.
   lazy todos: [api.todos.Todo] from api.todos.list {

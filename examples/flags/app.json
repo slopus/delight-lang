@@ -1,0 +1,57 @@
+{
+  "delight": 1,
+  "uses": [
+    {
+      "keyword": "flags",
+      "module": "acme/flags"
+    }
+  ],
+  "blocks": [
+    {
+      "keyword": "flags",
+      "module": "acme/flags",
+      "name": "checkout",
+      "doc": null,
+      "ast": [
+        {
+          "kind": "flag",
+          "name": "onePage",
+          "doc": "The new one-page checkout.",
+          "type": {
+            "kind": "named",
+            "name": "Bool",
+            "args": []
+          },
+          "default": false,
+          "rules": [
+            {
+              "kind": "rule",
+              "attribute": "user.plan",
+              "equals": "beta",
+              "value": true
+            },
+            {
+              "kind": "rule",
+              "attribute": "user.country",
+              "equals": "NZ",
+              "value": true
+            }
+          ]
+        },
+        {
+          "kind": "flag",
+          "name": "cartPreview",
+          "doc": "How many items the cart shows before \"more\".",
+          "type": {
+            "kind": "named",
+            "name": "Int",
+            "args": []
+          },
+          "default": 3,
+          "rules": []
+        }
+      ]
+    }
+  ],
+  "diagnostics": []
+}

@@ -1,0 +1,167 @@
+module: delight/api
+description: A JSON-over-HTTP API, its types and its documentation.
+grammar: api.ohm
+start: Api
+
+# How each rule becomes AST (docs/definitions.md). The AST is described in
+# README.md.
+ast:
+  Api:
+    settings: { $object: { $filter: $0, kind: setting } }
+    types: { $filter: $0, kind: type }
+    enums: { $filter: $0, kind: enum }
+    errors: { $filter: $0, kind: error }
+    endpoints: { $filter: $0, kind: endpoint }
+  Opt: $0
+  Setting: { kind: setting, key: $0, value: $2 }
+
+  TypeDecl_alias:
+    kind: type
+    name: $1
+    doc: $doc
+    params: { $or: [$2, []] }
+    alias: $4
+    fields: null
+    attributes: $5
+  TypeDecl_object:
+    kind: type
+    name: $1
+    doc: $doc
+    params: { $or: [$2, []] }
+    alias: null
+    fields: $3
+    attributes: []
+  TypeParams: $1
+  TypeParam: { kind: typeParam, name: $0 }
+
+  Fields: $1
+  Field:
+    kind: field
+    name: $0
+    doc: $doc
+    type: $2
+    attributes: $3
+    default: $5
+
+  EnumDecl: { kind: enum, name: $1, doc: $doc, members: $3 }
+  Member: { kind: member, name: $0, doc: $doc, value: { $or: [$2, $0] } }
+
+  ErrorDecl: { kind: error, name: $1, doc: $doc, status: $2, fields: { $or: [$3, []] } }
+
+  Endpoint:
+    kind: endpoint
+    name: $1
+    doc: $doc
+    method: $3
+    path: $4
+    params: { $filter: $6, kind: param }
+    body: { $single: $6, kind: body, field: type }
+    returns: { $single: $6, kind: returns }
+    errors: { $single: $6, kind: errors, field: names, default: [] }
+    settings: { $object: { $filter: $6, kind: setting } }
+  Param:
+    kind: param
+    in: $0
+    name: $1
+    doc: $doc
+    type: $3
+    attributes: $4
+    default: $6
+  Body: { kind: body, type: $1 }
+  Returns_status: { kind: returns, status: $1, type: $2 }
+  Returns_type: { kind: returns, status: { $literal: 200 }, type: $1 }
+  Errors: { kind: errors, names: $1 }
+
+checks:
+  # Names. Types, enums and errors share one namespace.
+  - unique: name
+    on: [type, enum]
+    namespace: types
+    declare: type
+  - unique: name
+    on: error
+    namespace: types
+    declare: error
+  - unique: name
+    on: endpoint
+    declare: endpoint
+  - unique: name
+    on: typeParam
+    within: type
+    declare: typeParam
+  - unique: name
+    on: field
+    within: [type, error]
+  - unique: name
+    on: param
+    within: endpoint
+  - unique: value
+    on: member
+    within: enum
+
+  # Types: built in, declared here, a type parameter, or in another block.
+  - ref: name
+    on: named
+    to: [type, typeParam]
+    builtins: { String: 0, Int: 0, Float: 0, Bool: 0, Date: 0, Timestamp: 0, Json: 0, Map: 2 }
+    arguments: { ref: "args[*]", decl: "params[*]", compare: count }
+  - ref: "errors[*]"
+    on: endpoint
+    to: error
+
+  # Endpoints.
+  - same:
+      left: { field: path, regex: "\\{([A-Za-z_][A-Za-z0-9_]*)\\}" }
+      right: { field: "params[in=path].name" }
+      missing: "`{{{value}}}` needs `path {value}: Type`"
+      extra: "the path has no `{{{value}}}`"
+    on: endpoint
+    code: path-param
+  - assert: { field: path, matches: "^/" }
+    on: endpoint
+    at: path
+    code: path
+    message: a path starts with `/`
+  - assert: { field: returns, exists: true }
+    on: endpoint
+    at: name
+    code: returns
+    message: "endpoint `{name}` needs `returns`, such as `returns Todo` or `returns 204`"
+  - assert: { not: { field: type.kind, equals: optional } }
+    on: param
+    when: { field: in, equals: path }
+    at: type
+    code: path-optional
+    message: a path parameter is always present
+  - assert: { not: { field: returns.type, exists: true } }
+    on: endpoint
+    when: { field: returns.status, equals: 204 }
+    at: returns
+    code: status
+    message: 204 No Content has no body
+  - assert: { field: returns.status, min: 200, max: 399 }
+    on: endpoint
+    when: { field: returns, exists: true }
+    at: returns.status
+    severity: warning
+    code: status
+    message: a success status is 2xx or 3xx; declare failures with `error`
+  - assert: { field: status, min: 400, max: 599 }
+    on: error
+    at: status
+    severity: warning
+    code: status
+    message: an error's status is usually 4xx or 5xx
+  - assert: { field: body, exists: false }
+    on: endpoint
+    when: { field: method, in: [GET, DELETE] }
+    at: body
+    severity: warning
+    code: body-on-get
+    message: "{method} requests usually have no body"
+  - assert: { field: name, in: [min, max, minLength, maxLength, pattern, format, json, deprecated] }
+    on: attribute
+    at: name
+    severity: warning
+    code: unknown-attribute
+    message: "unknown attribute `@{name}`"

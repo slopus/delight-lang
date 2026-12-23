@@ -1,0 +1,177 @@
+module: delight/store
+description: The data an app keeps in memory, and when each piece is loaded and synced.
+grammar: store.ohm
+start: Store
+
+# How each rule becomes AST (docs/definitions.md). The AST is described in
+# README.md; every default is written out, so consumers never apply one.
+ast:
+  Store:
+    state: { $filter: $0, kind: state }
+    eager: { $filter: $0, kind: eager }
+    lazy: { $filter: $0, kind: lazy }
+    mutations: { $filter: $0, kind: mutation }
+    screens: { $filter: $0, kind: screen }
+  Opt: $0
+
+  State:
+    kind: state
+    name: $1
+    doc: $doc
+    type: $3
+    default: $5
+    persist: { $or: [{ $get: $6, field: persist }, false] }
+  StateOptions: { $object: $1 }
+  StateOption: { key: persist, value: $2 }
+
+  Eager:
+    kind: eager
+    name: $1
+    doc: $doc
+    type: $3
+    source: $5
+    blocking: { $or: [{ $get: $6, field: blocking }, true] }
+    persist: { $or: [{ $get: $6, field: persist }, false] }
+    refresh:
+      everyMs: { $or: [{ $get: { $get: $6, field: refresh }, field: every }, null] }
+      onForeground: { $or: [{ $get: { $get: $6, field: refresh }, field: foreground }, false] }
+  EagerOptions: { $object: $1 }
+  EagerOption_persist: { key: persist, value: $2 }
+  EagerOption_blocking: { key: blocking, value: $2 }
+  EagerOption_refresh: { key: refresh, value: $2 }
+  Refresh_list: { $object: $1 }
+  Refresh_one: { $object: [$0] }
+  RefreshWhen_foreground: { key: foreground, value: true }
+  RefreshWhen_every: { key: every, value: $0 }
+
+  Lazy:
+    kind: lazy
+    name: $1
+    doc: $doc
+    params: { $or: [$2, []] }
+    type: $4
+    source: $6
+    sync: { $or: [{ $get: $7, field: sync }, open] }
+    staleMs: { $or: [{ $get: $7, field: stale }, null] }
+    evictMs: { $or: [{ $get: $7, field: evict }, null] }
+    key: { $or: [{ $get: $7, field: key }, null] }
+    page: { $or: [{ $get: $7, field: page }, null] }
+    persist: { $or: [{ $get: $7, field: persist }, false] }
+  LazyOptions: { $object: $1 }
+  LazyOption_sync: { key: sync, value: $2 }
+  LazyOption_stale: { key: stale, value: $2 }
+  LazyOption_evict: { key: evict, value: $2 }
+  LazyOption_key: { key: key, value: $2 }
+  LazyOption_page: { key: page, value: $2 }
+  LazyOption_persist: { key: persist, value: $2 }
+
+  Mutation:
+    kind: mutation
+    name: $1
+    doc: $doc
+    params: { $or: [$2, []] }
+    target: $4
+    optimistic: { $or: [{ $get: $5, field: optimistic }, []] }
+    invalidates: { $or: [{ $get: $5, field: invalidates }, []] }
+  MutationOptions: { $object: $1 }
+  MutationOption_optimistic: { key: optimistic, value: $2 }
+  MutationOption_invalidates: { key: invalidates, value: $2 }
+
+  Screen:
+    kind: screen
+    name: $1
+    doc: $doc
+    params: { $or: [$2, []] }
+    needs: { $or: [{ $get: $3, field: needs }, []] }
+    prefetch: { $or: [{ $get: $3, field: prefetch }, []] }
+  ScreenOptions: { $object: $1 }
+  ScreenOption_needs: { key: needs, value: $2 }
+  ScreenOption_prefetch: { key: prefetch, value: $2 }
+
+  Params: $1
+  Param: { kind: param, name: $0, type: $2 }
+
+  Call: { kind: call, endpoint: $0, args: { $or: [$1, {}] } }
+  Args: { $object: $1 }
+  Arg_named: { key: $0, value: $2 }
+  Arg_short: { key: $0, value: { kind: ref, name: $0, args: {} } }
+
+  ExprList: { kind: list, items: $1 }
+  ExprObject: { kind: object, entries: { $object: $1 } }
+  ExprEntry: { key: $0, value: $2 }
+  Ref: { kind: ref, name: $0, args: { $or: [$1, {}] } }
+
+  Entries_list: $1
+  Entries_one: [$0]
+  EntryRef: { kind: entry, name: $0, args: { $or: [$1, {}] } }
+
+# What lowering cannot see (docs/definitions.md). Unknown options and values
+# of the wrong form are already syntax errors.
+checks:
+  # Names. state, eager, lazy and mutation share one namespace.
+  - unique: name
+    on: state
+    namespace: entries
+    declare: state
+  - unique: name
+    on: [eager, lazy]
+    namespace: entries
+    declare: data
+  - unique: name
+    on: mutation
+    namespace: entries
+    declare: mutation
+  - unique: name
+    on: screen
+    declare: screen
+  - unique: name
+    on: param
+    within: [lazy, mutation, screen]
+    declare: param
+
+  - assert: { field: default, exists: true }
+    on: state
+    unless: { field: type.kind, equals: optional }
+    at: name
+    code: state-default
+    message: "state `{name}` needs a default unless its type is optional (`T?`)"
+
+  # References.
+  - ref: name
+    on: named
+    to: type
+    builtins: { String: 0, Int: 0, Float: 0, Bool: 0, Date: 0, Timestamp: 0, Json: 0, Map: 2 }
+    arguments: { ref: "args[*]", decl: "params[*]", compare: count }
+  - ref: endpoint
+    on: call
+    to: endpoint
+  - ref: name
+    on: ref
+    to: [param, state, data]
+  - ref: name
+    on: entry
+    within: mutation
+    to: data
+    arguments: { ref: "args.@keys", decl: "params[*].name" }
+  - ref: name
+    on: entry
+    within: screen
+    to: data
+    arguments: { ref: "args.@keys", decl: "params[*].name" }
+    target:
+      - when: { field: kind, equals: eager }
+        severity: warning
+        code: needs-eager
+        message: "`{value}` is eager and already loaded when the app starts"
+      - when: { field: sync, equals: manual }
+        severity: warning
+        code: needs-manual
+        message: "`{value}` has `sync: manual`, so opening this screen will not load it"
+
+  - unused: name
+    on: lazy
+    unless: { field: sync, equals: manual }
+    by: { on: entry, within: screen }
+    severity: warning
+    code: never-synced
+    message: "`{name}` syncs when a screen opens, but no screen needs or prefetches it; add it to a screen or set `sync: manual`"

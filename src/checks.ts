@@ -1,0 +1,439 @@
+// Runs a definition's declarative `checks` over one block's AST. The check
+// language is described in docs/definitions.md.
+
+import { DefinitionError, type Severity, type Span } from './diagnostics.ts';
+import { metaOf, type Origin } from './lower.ts';
+
+type Obj = Record<string, unknown>;
+
+export interface Condition {
+  field?: string;
+  exists?: boolean;
+  equals?: unknown;
+  in?: unknown[];
+  matches?: string;
+  min?: number;
+  max?: number;
+  rule?: string | string[];
+  all?: Condition[];
+  any?: Condition[];
+  not?: Condition;
+}
+
+interface Common {
+  on?: string | string[];
+  /** Only nodes inside a node of one of these kinds. */
+  within?: string | string[];
+  when?: Condition;
+  unless?: Condition;
+  severity?: Severity;
+  code?: string;
+  message?: string;
+}
+
+export interface UniqueCheck extends Common {
+  unique: string;
+  namespace?: string;
+  declare?: string;
+  export?: boolean;
+}
+
+export interface RefCheck extends Common {
+  ref: string;
+  to: string | string[];
+  builtins?: Record<string, number>;
+  arguments?: { ref: string; decl: string; compare?: 'names' | 'count'; message?: string; code?: string };
+  target?: (Common & { when: Condition })[];
+}
+
+export interface SameCheck extends Common {
+  same: { left: Side; right: Side; missing?: string; extra?: string };
+}
+
+interface Side {
+  field: string;
+  regex?: string;
+}
+
+export interface UnusedCheck extends Common {
+  unused: string;
+  by: { on: string | string[]; within?: string | string[] };
+}
+
+export interface AssertCheck extends Common {
+  assert: Condition;
+  at?: string;
+}
+
+export type Check = UniqueCheck | RefCheck | SameCheck | UnusedCheck | AssertCheck;
+
+export interface Found {
+  span: Span;
+  code: string;
+  message: string;
+  severity: Severity;
+}
+
+export interface Symbol {
+  name: string;
+  kind: string;
+  node: Obj;
+  owner: BlockChecker;
+}
+
+interface Usage {
+  ref: Obj;
+  ancestors: Obj[];
+}
+
+/** Resolutions across the whole file: who uses each declaration. */
+export type Usages = WeakMap<Obj, Usage[]>;
+
+interface Pending {
+  check: RefCheck;
+  name: string;
+  node: Obj;
+  ancestors: Obj[];
+  span: Span;
+}
+
+const BLOCK = {};
+
+export class BlockChecker {
+  readonly found: Found[] = [];
+  /** Names this block declares at its top level, for other blocks. */
+  readonly exports: Symbol[] = [];
+  private readonly nodes: { node: Obj; ancestors: Obj[] }[] = [];
+  private readonly ancestorsOf = new WeakMap<Obj, Obj[]>();
+  private readonly scopes = new Map<object, Symbol[]>();
+  private readonly pending: Pending[] = [];
+  private readonly checks: Check[];
+  private readonly usages: Usages;
+
+  constructor(ast: unknown, checks: Check[], usages: Usages) {
+    this.checks = checks;
+    this.usages = usages;
+    this.walk(ast, []);
+  }
+
+  /** Runs every check that needs only this block; refs into other blocks wait for `link`. */
+  local(): void {
+    this.uniques();
+    for (const check of this.checks) {
+      if ('ref' in check) this.refs(check);
+      else if ('same' in check) this.same(check);
+      else if ('assert' in check) this.assertion(check);
+    }
+  }
+
+  /** Resolves dotted names against every block's exports. */
+  link(globals: Map<string, Symbol>): void {
+    for (const p of this.pending) {
+      this.resolved(p, globals.get(p.name) ?? null);
+    }
+  }
+
+  /** Runs `unused` checks; call after every block linked. */
+  unusedChecks(): void {
+    for (const check of this.checks) {
+      if (!('unused' in check)) continue;
+      const by = list(check.by.on);
+      const within = check.by.within === undefined ? null : list(check.by.within);
+      for (const { node } of this.select(check)) {
+        const uses = (this.usages.get(node) ?? []).filter(
+          (u) => by.includes(String(u.ref['kind'])) && (!within || u.ancestors.some((a) => within.includes(String(a['kind'])))),
+        );
+        if (uses.length) continue;
+        const [value] = get(node, check.unused);
+        this.report(check, value?.origin ?? spanOf(node), 'unused', `\`${String(value?.v)}\` is never used`, node, {});
+      }
+    }
+  }
+
+  private walk(value: unknown, ancestors: Obj[]): void {
+    if (Array.isArray(value)) {
+      for (const item of value) this.walk(item, ancestors);
+      return;
+    }
+    if (typeof value !== 'object' || value === null) return;
+    const obj = value as Obj;
+    let inner = ancestors;
+    if (typeof obj['kind'] === 'string') {
+      this.nodes.push({ node: obj, ancestors });
+      this.ancestorsOf.set(obj, ancestors);
+      inner = [obj, ...ancestors];
+    }
+    for (const v of Object.values(obj)) this.walk(v, inner);
+  }
+
+  private select(check: Common): { node: Obj; ancestors: Obj[] }[] {
+    const kinds = check.on === undefined ? null : list(check.on);
+    const within = check.within === undefined ? null : list(check.within);
+    return this.nodes.filter(
+      ({ node, ancestors }) =>
+        (!kinds || kinds.includes(String(node['kind']))) &&
+        (!within || ancestors.some((a) => within.includes(String(a['kind'])))) &&
+        (!check.when || test(node, check.when)) &&
+        (!check.unless || !test(node, check.unless)),
+    );
+  }
+
+  /**
+   * Runs every `unique` check. Checks sharing a namespace share their names,
+   * and names are taken in source order, so the later one is the duplicate.
+   */
+  private uniques(): void {
+    const candidates: { check: UniqueCheck; namespace: string; node: Obj; owner: object; v: string; origin: Origin }[] = [];
+    this.checks.forEach((check, index) => {
+      if (!('unique' in check)) return;
+      const namespace = check.namespace ?? `#${index}`;
+      const within = check.within === undefined ? null : list(check.within);
+      for (const { node, ancestors } of this.select(check)) {
+        const owner = within ? ancestors.find((a) => within.includes(String(a['kind']))) : BLOCK;
+        if (!owner) continue;
+        for (const { v, origin } of get(node, check.unique)) {
+          if (typeof v === 'string') candidates.push({ check, namespace, node, owner, v, origin });
+        }
+      }
+    });
+    candidates.sort((a, b) => a.origin.start - b.origin.start);
+
+    const seen = new Map<string, Map<object, Set<string>>>();
+    for (const { check, namespace, node, owner, v, origin } of candidates) {
+      const owners = seen.get(namespace) ?? new Map<object, Set<string>>();
+      seen.set(namespace, owners);
+      const names = owners.get(owner) ?? new Set<string>();
+      owners.set(owner, names);
+      if (names.has(v)) {
+        this.report(check, origin, 'duplicate', `\`${v}\` is declared twice`, node, { value: v });
+        continue;
+      }
+      names.add(v);
+      if (check.declare === undefined) continue;
+      const symbol: Symbol = { name: v, kind: check.declare, node, owner: this };
+      const scope = this.scopes.get(owner) ?? [];
+      scope.push(symbol);
+      this.scopes.set(owner, scope);
+      if (owner === BLOCK && check.export !== false) this.exports.push(symbol);
+    }
+  }
+
+  private refs(check: RefCheck): void {
+    for (const { node, ancestors } of this.select(check)) {
+      for (const { v, origin } of get(node, check.ref)) {
+        if (typeof v !== 'string') continue;
+        const pending: Pending = { check, name: v, node, ancestors, span: origin };
+        if (v.includes('.')) {
+          this.pending.push(pending);
+          continue;
+        }
+        const owners: object[] = [...ancestors, BLOCK];
+        let symbol: Symbol | null = null;
+        for (const owner of owners) {
+          symbol = this.scopes.get(owner)?.find((s) => s.name === v) ?? null;
+          if (symbol) break;
+        }
+        if (!symbol && check.builtins && Object.hasOwn(check.builtins, v)) {
+          const expected = check.builtins[v]!;
+          if (check.arguments) {
+            const given = get(node, check.arguments.ref).length;
+            if (given !== expected) {
+              this.argumentsMismatch(check, node, origin, v, `${expected}`, `${given}`);
+            }
+          }
+          continue;
+        }
+        this.resolved(pending, symbol);
+      }
+    }
+  }
+
+  private resolved(p: Pending, symbol: Symbol | null): void {
+    const { check, name, node, span } = p;
+    const to = list(check.to);
+    if (!symbol) {
+      const where = name.includes('.') ? 'by any block in this file' : 'here';
+      this.report(check, span, 'unresolved', `\`${name}\` is not declared ${where}`, node, { value: name });
+      return;
+    }
+    if (!to.includes(symbol.kind)) {
+      this.report(
+        { ...check, code: undefined, message: undefined },
+        span,
+        'wrong-kind',
+        `\`${name}\` is a ${symbol.kind}, expected ${to.join(' or ')}`,
+        node,
+        { value: name },
+      );
+      return;
+    }
+    const uses = this.usages.get(symbol.node) ?? [];
+    uses.push({ ref: node, ancestors: p.ancestors });
+    this.usages.set(symbol.node, uses);
+
+    if (check.arguments) {
+      const a = check.arguments;
+      const given = get(node, a.ref).map((x) => String(x.v));
+      const expected = get(symbol.node, a.decl).map((x) => String(x.v));
+      const same =
+        a.compare === 'count'
+          ? given.length === expected.length
+          : given.length === expected.length && [...given].sort().join('\0') === [...expected].sort().join('\0');
+      if (!same) {
+        const show = (xs: string[]) => (a.compare === 'count' ? `${xs.length}` : `(${[...xs].sort().join(', ')})`);
+        this.argumentsMismatch(check, node, spanOf(node), name, show(expected), show(given));
+      }
+    }
+    for (const t of check.target ?? []) {
+      if (test(symbol.node, t.when)) {
+        this.report(t, span, check.code ?? 'target', `\`${name}\` is not allowed here`, node, { value: name });
+      }
+    }
+  }
+
+  private argumentsMismatch(check: RefCheck, node: Obj, span: Span, name: string, expected: string, given: string) {
+    const a = check.arguments!;
+    this.report(
+      { message: a.message, code: a.code, severity: check.severity },
+      span,
+      'arguments',
+      `\`${name}\` takes ${expected}, given ${given}`,
+      node,
+      { value: name, expected, given },
+    );
+  }
+
+  private same(check: SameCheck): void {
+    const values = (node: Obj, side: Side) =>
+      get(node, side.field).flatMap(({ v, origin }) => {
+        if (!side.regex) return [{ v: String(v), origin }];
+        const re = new RegExp(side.regex, 'g');
+        return [...String(v).matchAll(re)].map((m) => ({ v: m[1] ?? m[0], origin }));
+      });
+    for (const { node } of this.select(check)) {
+      const left = values(node, check.same.left);
+      const right = values(node, check.same.right);
+      for (const l of left) {
+        if (!right.some((r) => r.v === l.v)) {
+          const message = check.same.missing ?? `\`{value}\` has no match`;
+          this.report({ ...check, message }, l.origin, 'mismatch', message, node, { value: l.v });
+        }
+      }
+      for (const r of right) {
+        if (!left.some((l) => l.v === r.v)) {
+          const message = check.same.extra ?? `\`{value}\` has no match`;
+          this.report({ ...check, message }, r.origin, 'mismatch', message, node, { value: r.v });
+        }
+      }
+    }
+  }
+
+  private assertion(check: AssertCheck): void {
+    for (const { node } of this.select(check)) {
+      if (test(node, check.assert)) continue;
+      const span = check.at === undefined ? spanOf(node) : (get(node, check.at)[0]?.origin ?? spanOf(node));
+      this.report(check, span, 'assert', 'this is not allowed here', node, {});
+    }
+  }
+
+  private report(check: Common, span: Span, code: string, message: string, node: Obj, vars: Record<string, string>) {
+    this.found.push({
+      span,
+      code: check.code ?? code,
+      severity: check.severity ?? 'error',
+      message: check.message === undefined ? message : interpolate(check.message, node, vars),
+    });
+  }
+}
+
+function list(v: string | string[]): string[] {
+  return Array.isArray(v) ? v : [v];
+}
+
+function spanOf(node: Obj): Span {
+  const m = metaOf(node);
+  return m ? { start: m.start, end: m.end } : { start: 0, end: 0 };
+}
+
+interface Value {
+  v: unknown;
+  origin: Origin;
+}
+
+/**
+ * Values at `path` under `node`: `a.b`, `a[*]` (every item), `a[k=v]` (items
+ * whose `k` is `v`) and `@keys` (an object's keys). Missing fields are skipped.
+ */
+export function get(node: Obj, path: string): Value[] {
+  const root = metaOf(node);
+  let current: Value[] = [{ v: node, origin: root ?? { start: 0, end: 0, rule: '' } }];
+  for (const segment of path.split('.')) {
+    if (segment === '') continue;
+    const next: Value[] = [];
+    if (segment === '@keys') {
+      for (const { v, origin } of current) {
+        if (typeof v !== 'object' || v === null || Array.isArray(v)) continue;
+        const fields = metaOf(v)?.fields ?? {};
+        for (const key of Object.keys(v)) next.push({ v: key, origin: fields[key] ?? origin });
+      }
+      current = next;
+      continue;
+    }
+    const m = /^([A-Za-z_][\w]*)(?:\[(\*|([\w]+)=([^\]]*))\])?$/.exec(segment);
+    if (!m) throw new DefinitionError(`bad path \`${path}\``);
+    const [, field, bracket, filterKey, filterValue] = m;
+    for (const { v, origin } of current) {
+      if (typeof v !== 'object' || v === null || Array.isArray(v)) continue;
+      const value = (v as Obj)[field!];
+      if (value === undefined) continue;
+      const fieldOrigin = metaOf(v)?.fields?.[field!] ?? origin;
+      if (bracket === undefined) {
+        next.push({ v: value, origin: fieldOrigin });
+        continue;
+      }
+      if (!Array.isArray(value)) continue;
+      const items = metaOf(value)?.items ?? [];
+      value.forEach((item, i) => {
+        if (filterKey !== undefined && String((item as Obj | null)?.[filterKey]) !== filterValue) return;
+        next.push({ v: item, origin: items[i] ?? fieldOrigin });
+      });
+    }
+    current = next;
+  }
+  return current;
+}
+
+/**
+ * Whether `cond` holds for `node`. A value test (`equals`, `in`, ...) holds
+ * when the path has values and every one passes; `exists` tests presence.
+ */
+export function test(node: Obj, cond: Condition): boolean {
+  if (cond.all) return cond.all.every((c) => test(node, c));
+  if (cond.any) return cond.any.some((c) => test(node, c));
+  if (cond.not) return !test(node, cond.not);
+  const values = cond.field === undefined ? [{ v: node, origin: metaOf(node)! }] : get(node, cond.field);
+  const present = values.filter((x) => x.v !== null && x.v !== undefined && !(Array.isArray(x.v) && x.v.length === 0));
+  if (cond.exists !== undefined && cond.exists !== present.length > 0) return false;
+  const valueTests = ['equals', 'in', 'matches', 'min', 'max', 'rule'].some((k) => Object.hasOwn(cond, k));
+  if (valueTests && present.length === 0) return false;
+  return present.every(({ v, origin }) => {
+    if (cond.equals !== undefined && v !== cond.equals) return false;
+    if (cond.in !== undefined && !cond.in.includes(v)) return false;
+    if (cond.matches !== undefined && !new RegExp(cond.matches).test(String(v))) return false;
+    if (cond.min !== undefined && !(typeof v === 'number' && v >= cond.min)) return false;
+    if (cond.max !== undefined && !(typeof v === 'number' && v <= cond.max)) return false;
+    if (cond.rule !== undefined && !list(cond.rule).includes(origin.rule)) return false;
+    return true;
+  });
+}
+
+/** Replaces `{path}` with the first value at that path (or a variable); `{{` is `{`. */
+function interpolate(message: string, node: Obj, vars: Record<string, string>): string {
+  return message.replace(/\{\{|\}\}|\{([^{}]+)\}/g, (whole, path: string | undefined) => {
+    if (whole === '{{') return '{';
+    if (whole === '}}') return '}';
+    if (Object.hasOwn(vars, path!)) return vars[path!]!;
+    const [first] = get(node, path!);
+    return first === undefined ? '' : String(first.v);
+  });
+}

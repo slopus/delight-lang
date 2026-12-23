@@ -1,0 +1,14 @@
+// A program can use its own DSLs: `use` takes a folder with a dsl.yaml.
+
+use "./flags"
+
+flags checkout {
+  /// The new one-page checkout.
+  flag onePage: Bool = false {
+    when user.plan = "beta" then true
+    when user.country = "NZ" then true
+  }
+
+  /// How many items the cart shows before "more".
+  flag cartPreview: Int = 3
+}

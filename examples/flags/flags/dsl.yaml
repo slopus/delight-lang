@@ -1,0 +1,25 @@
+module: acme/flags
+description: Feature flags with typed values and targeting rules.
+grammar: flags.ohm
+start: Flags
+
+ast:
+  Flags: $0
+  Flag: { kind: flag, name: $1, doc: $doc, type: $3, default: $5, rules: { $or: [$6, []] } }
+  Rollout: $1
+  Rule: { kind: rule, attribute: $1, equals: $3, value: $5 }
+
+checks:
+  - unique: name
+    on: flag
+  - assert: { field: type.name, in: [Bool, Int, String] }
+    on: flag
+    at: type
+    code: flag-type
+    message: a flag is a Bool, Int or String
+  - assert: { field: attribute, in: [user.country, user.plan, app.version] }
+    on: rule
+    at: attribute
+    severity: warning
+    code: unknown-attribute
+    message: "`{attribute}` is not an attribute the app reports"
