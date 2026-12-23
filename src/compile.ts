@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 
 import { BlockChecker, type Check, findCycles, type Shared, type Symbol, type Usages } from './checks.ts';
-import { type Definition, hostGrammar, loadModule } from './definition.ts';
-import { DefinitionError, type Diagnostic, Lines, type Severity, type Span } from './diagnostics.ts';
+import { type Definition, hostGrammar, isBuiltin, loadModule, resolveModule } from './definition.ts';
+import { DefinitionError, type Diagnostic, didYouMean, Lines, type Severity, type Span } from './diagnostics.ts';
 import { lower, metaOf } from './lower.ts';
 
 /** The version of the output format in docs/output.md. */
@@ -55,6 +55,10 @@ interface Unit {
   diagnostics: Diagnostic[];
   imports: Unit[];
   checkers: { checker: BlockChecker; prefix: string; module: string; checks: Check[] }[];
+  /** Whether part of it could not be read, so that nobody knows what it declares and uses. */
+  unread: boolean;
+  /** Its blocks that could not be read. */
+  unreadBlocks: { prefix: string; module: string }[];
   /** Every block's name and place. */
   names: { prefix: string; span: Span }[];
 }
@@ -99,7 +103,7 @@ class Program {
     const report: Report = (span, code, message, module, severity = 'error') =>
       diagnostics.push({ severity, code, message, module, file: name, range: lines.range(span) });
     const source: SourceFile = { file: name, uses: [], imports: [] };
-    const unit: Unit = { source, blocks: [], report, diagnostics, imports: [], checkers: [], names: [] };
+    const unit: Unit = { source, blocks: [], report, diagnostics, imports: [], checkers: [], unread: false, unreadBlocks: [], names: [] };
     if (path !== null) this.units.set(path, unit);
     this.parse(src, path === null ? this.rootDir : dirname(path), unit);
     this.order.push(unit);
@@ -113,10 +117,13 @@ class Program {
     if (match.failed()) {
       const at = match.getRightmostFailurePosition();
       report({ start: at, end: at }, 'syntax', `expected ${match.getExpectedText()}`, null);
+      unit.unread = true;
       return;
     }
     const items = lower(host.grammar, match, host.ast, 0, src).ast as Record<string, unknown>[];
     const modules = new Map<string, Definition>();
+    /** Keywords whose `use` line is what is wrong. */
+    const failed = new Set<string>();
     for (const item of items) {
       const fields = metaOf(item)!.fields!;
       if (item['kind'] === 'import') {
@@ -131,7 +138,10 @@ class Program {
           definition = this.load(id, dir);
         } catch (e) {
           if (!(e instanceof DefinitionError)) throw e;
-          report(fields['module']!, 'unknown-module', `cannot load \`${id}\`: ${e.message}`, null);
+          const reason = this.relative(e.message, resolveModule(id, dir));
+          report(fields['module']!, 'unknown-module', `cannot load \`${id}\`: ${reason}`, null);
+          failed.add(keyword);
+          unit.unread = true;
           continue;
         }
         if (modules.has(keyword)) {
@@ -142,7 +152,7 @@ class Program {
         source.uses.push({ keyword, module: definition.module });
         continue;
       }
-      this.block(item, src, modules, unit);
+      this.block(item, src, modules, failed, unit);
     }
   }
 
@@ -155,6 +165,7 @@ class Program {
         text = this.read(path);
       } catch {
         unit.report(span, 'unknown-import', `cannot read \`${id}\``, null);
+        unit.unread = true;
         return;
       }
       imported = this.file(text, path);
@@ -167,7 +178,19 @@ class Program {
     unit.source.imports.push(imported.source.file!);
   }
 
-  private block(item: Record<string, unknown>, src: string, modules: Map<string, Definition>, unit: Unit): void {
+  /** A message about the definition in `folder`, with paths from the compiled file's folder. */
+  private relative(message: string, folder: string): string {
+    const path = relative(this.rootDir, folder).split(sep).join('/');
+    return message.replaceAll(folder + sep, path === '' ? '' : `${path}/`).replaceAll(folder, path || '.');
+  }
+
+  private block(
+    item: Record<string, unknown>,
+    src: string,
+    modules: Map<string, Definition>,
+    failed: Set<string>,
+    unit: Unit,
+  ): void {
     const { report } = unit;
     const meta = metaOf(item)!;
     const fields = meta.fields!;
@@ -175,12 +198,11 @@ class Program {
     const name = item['name'] as string | null;
     const definition = modules.get(keyword);
     if (!definition) {
-      report(
-        fields['keyword']!,
-        'unknown-keyword',
-        `\`${keyword}\` is not a module this file uses; add \`use "delight/${keyword}"\``,
-        null,
-      );
+      unit.unread = true;
+      // The `use` line has been reported.
+      if (failed.has(keyword) || didYouMean(keyword, failed)) return;
+      const hint = didYouMean(keyword, modules.keys()) || (isBuiltin(keyword) ? `; add \`use "delight/${keyword}"\`` : '; add a `use` line for it');
+      report(fields['keyword']!, 'unknown-keyword', `\`${keyword}\` is not a module this file uses${hint}`, null);
       return;
     }
     const prefix = name === null ? keyword : `${keyword}.${name}`;
@@ -203,6 +225,7 @@ class Program {
     if (match.failed()) {
       const at = offset + match.getRightmostFailurePosition();
       report({ start: at, end: at }, 'syntax', `expected ${match.getExpectedText()}`, definition.module);
+      unit.unreadBlocks.push({ prefix, module: definition.module });
       return;
     }
     try {
@@ -214,7 +237,8 @@ class Program {
       unit.checkers.push({ checker, prefix, module: definition.module, checks: definition.checks });
     } catch (e) {
       if (!(e instanceof DefinitionError)) throw e;
-      report(meta, 'definition', `${definition.path}: ${e.message}`, definition.module);
+      report(meta, 'definition', this.relative(`${definition.path}: ${e.message}`, definition.path), definition.module);
+      unit.unreadBlocks.push({ prefix, module: definition.module });
     }
   }
 
@@ -280,9 +304,23 @@ class Program {
         shared.set(module, names);
         for (const { symbol } of checker.shared) names.set(symbol.name, [...(names.get(symbol.name) ?? []), symbol]);
       }
-      for (const { checker, module } of unit.checkers) checker.link(visible, shared.get(module)!);
+      const near = [...reachable(unit)];
+      const unread = near.some((u) => u.unread);
+      const blocks = near.flatMap((u) => u.unreadBlocks);
+      for (const { checker, module, checks } of unit.checkers) {
+        const shares = checks.some((c) => 'unique' in c && c.export === 'shared');
+        const lost = (name: string) =>
+          name.includes('.')
+            ? unread || blocks.some((b) => name.startsWith(`${b.prefix}.`))
+            : shares && (unread || blocks.some((b) => b.module === module));
+        checker.link(visible, shared.get(module)!, lost);
+      }
     }
-    for (const unit of this.order) for (const { checker } of unit.checkers) checker.unusedChecks();
+    // What could not be read may use anything it reaches.
+    const maybeUsed = new Set(this.order.filter((u) => u.unread || u.unreadBlocks.length).flatMap((u) => [...reachable(u)]));
+    for (const unit of this.order) {
+      if (!maybeUsed.has(unit)) for (const { checker } of unit.checkers) checker.unusedChecks();
+    }
     const modules = Map.groupBy(this.order.flatMap((u) => u.checkers), (c) => c.module);
     for (const blocks of modules.values()) findCycles(blocks.map((b) => b.checker), blocks[0]!.checks);
     for (const unit of this.order) {

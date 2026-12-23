@@ -117,21 +117,22 @@ interface Scope {
   problems: LowerProblem[];
 }
 
-const TRANSFORMS = [
-  '$string',
-  '$number',
-  '$bool',
-  '$duration',
-  '$object',
-  '$or',
-  '$filter',
-  '$single',
-  '$literal',
-  '$get',
-  '$has',
-  '$concat',
-  '$words',
-];
+/** Every transform, with the keys it takes besides its own. */
+export const TRANSFORMS = new Map<string, string[]>([
+  ['$string', []],
+  ['$number', []],
+  ['$bool', []],
+  ['$duration', []],
+  ['$object', ['key', 'value']],
+  ['$or', []],
+  ['$filter', ['kind', 'field']],
+  ['$single', ['kind', 'field', 'default']],
+  ['$literal', []],
+  ['$get', ['field']],
+  ['$has', []],
+  ['$concat', []],
+  ['$words', []],
+]);
 
 function evaluate(t: Template, s: Scope): Lowered {
   const here = (v: unknown): Lowered => ({ ...s.origin, v });
@@ -163,7 +164,7 @@ function evaluate(t: Template, s: Scope): Lowered {
 }
 
 function applyTransform(name: string, t: Record<string, Template>, s: Scope): Lowered {
-  if (!TRANSFORMS.includes(name)) {
+  if (!TRANSFORMS.has(name)) {
     throw new DefinitionError(`unknown transform \`${name}\` in \`${s.origin.rule}\``);
   }
   if (name === '$literal') return { ...s.origin, v: t[name] };

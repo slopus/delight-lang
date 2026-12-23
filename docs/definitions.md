@@ -6,7 +6,7 @@ A definition is a folder:
 flags/
   dsl.yaml     the module's name, its grammar, its AST mapping, its checks and its colours
   flags.ohm    an Ohm grammar extending Base
-  README.md    the spec: what each declaration means and the AST it lowers to
+  README.md    the spec: what each declaration means and the AST it lowers to (for people; not read)
 ```
 
 A Delight file uses it with `use "delight/<name>"` for a definition in this
@@ -54,6 +54,20 @@ Flags <: Base {
   (`kw<"stale"> ":" duration`) rather than accepting any `key: value`: then a
   misspelled option or a value of the wrong form is a syntax error that lists
   what was expected.
+- For names of several words, such as `the big storm`, write your own rule. List every
+  keyword that may follow such a name, also at the start of the next line's declaration if the
+  name can be the last thing on a line, or the name would swallow it:
+
+  ```ohm
+  phrase (a name) = word (" " word)*
+  word = ~reserved name
+  reserved = kw<"at"> | kw<"over"> | kw<"play"> | kw<"sound">
+  ```
+
+  A reserved word can then not be part of any name, so keep the list short. The text in
+  brackets, `(a name)`, is what syntax errors call the rule: `expected a name`.
+- `duration` is `30s`. For durations in words, write a rule such as
+  `time (a time) = digit+ " " ("second" | "minute" | "hour") "s"? ~alnum`; `$duration` reads both.
 - A block body is the text between the block's braces; the `start` rule must
   match all of it.
 
@@ -181,11 +195,14 @@ top-level ones.
       message: "`{value}` is already loaded"
 ```
 
+A name is a string or a number, as for `unique`; other values are not checked.
+
 An undotted name resolves through the scopes of enclosing nodes (from
 `unique ... within`), then the block; a declaration of an expected kind wins
 over one of another kind. Names that other blocks share (`export: shared`) come
-last. A dotted name resolves against the exports of every
-block of the file and of the files it imports, directly or through another.
+last. A dotted name that this block does not declare as it is resolves against the exports of
+every block of the file and of the files it imports, directly or through another.
+When a declared name is nearly the same, the message ends with `did you mean ...?`.
 Codes: `unresolved`, `wrong-kind`, `arguments`.
 
 `scope` looks an undotted name up inside another declaration instead. `of` is one
@@ -207,7 +224,8 @@ declaration must come before the name that refers to it (code `early`). When it 
 inside a node of one of the `branches` kinds, the name must be inside that node
 too, in any block, because the branch may not be taken (code `skipped`). `early`
 and `skipped` give their messages. Without `branches`, only the order counts. The
-order of two blocks is not known, so it is not checked.
+order of two blocks is not known, so it is not checked. A declaration that refers to
+itself is not early; a [`cycle`](#cycle-things-that-need-each-other-in-a-circle) check reports that.
 
 ```yaml
 - ref: fact
@@ -296,7 +314,9 @@ Default code `assert`.
   severity: warning
 ```
 
-Default code `unused`. Runs after every block of every file is linked.
+`by` is required. Default code `unused`. Runs after every block of every file is linked, so
+verify a folder and not one file: what is used only from files that are not there counts as
+unused.
 
 ### `cycle`: things that need each other in a circle
 
@@ -336,10 +356,20 @@ Without `field`, a condition tests the node itself.
 
 ## Errors in a definition
 
-`delight verify <folder>` reports what is wrong with one.
+`delight verify <folder>` reports what is wrong with a definition, with the file and the line. That
+includes a mapping or a check that does not fit the rest:
 
-A definition that cannot be loaded (unreadable files, an invalid grammar, a
-start rule or mapped rule the grammar lacks, a name without a colour, a check
-that is not one of those above or has a key it does not take) is reported at the `use` line as
-`unknown-module`, with the reason. A mapping that refers to a child a rule
-does not have is reported at the block as `definition`.
+- a mapped rule or case that the grammar lacks, a child that the rule does not have, or a
+  template that does not exist
+- a check on a kind that no mapping makes, or on a field that kind does not have
+- a `ref` to a kind of symbol that is nearly one that is declared (it may be another module's, so
+  others pass)
+- a `{path}` in a message that is not there
+
+It cannot tell whether a mapping takes the *right* child: with `equals: $4` for `$3`, a
+keyword is where the value should be. So look at the output of `delight generate`, and verify a
+program with a mistake for every check.
+
+In a file that uses the definition, all of this is reported at the `use` line as `unknown-module`.
+What is wrong only for some programs, such as a list where a transform needs an object, is
+reported at the block as `definition`.

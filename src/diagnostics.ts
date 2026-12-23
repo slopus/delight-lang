@@ -58,5 +58,35 @@ export class Lines {
   }
 }
 
+/** `; did you mean ...?` when one of `names` is nearly `name`, else nothing. */
+export function didYouMean(name: string, names: Iterable<string>): string {
+  const most = Math.max(1, Math.floor(name.length / 3));
+  let best: string | undefined;
+  let least = most + 1;
+  for (const other of new Set(names)) {
+    if (other === name || Math.abs(other.length - name.length) >= least) continue;
+    const d = distance(name.toLowerCase(), other.toLowerCase());
+    if (d < least && d < name.length) [best, least] = [other, d];
+  }
+  return best === undefined ? '' : `; did you mean \`${best}\`?`;
+}
+
+/** How many letters to add, drop, change or swap with the next to make `a` into `b`. */
+function distance(a: string, b: string): number {
+  let two: number[] = [];
+  let one = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const same = a[i - 1] === b[j - 1];
+      let d = Math.min(one[j]! + 1, row[j - 1]! + 1, one[j - 1]! + (same ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d = Math.min(d, two[j - 2]! + 1);
+      row.push(d);
+    }
+    [two, one] = [one, row];
+  }
+  return one[b.length]!;
+}
+
 /** A mistake in a definition (not in the source it parses): a bug for its author. */
 export class DefinitionError extends Error {}

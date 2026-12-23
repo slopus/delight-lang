@@ -1,7 +1,8 @@
 // Runs a definition's declarative `checks` over one block's AST. The check
 // language is described in docs/definitions.md.
 
-import { DefinitionError, type Severity, type Span } from './diagnostics.ts';
+import type { Place } from './consistency.ts';
+import { DefinitionError, didYouMean, type Severity, type Span } from './diagnostics.ts';
 import { metaOf, type Origin } from './lower.ts';
 
 type Obj = Record<string, unknown>;
@@ -160,9 +161,10 @@ const REQUIRED: Record<string, string[]> = { unique: [], ref: ['to'], same: [], 
 const CONDITION = ['field', 'exists', 'missing', 'equals', 'in', 'matches', 'min', 'max', 'rule', 'all', 'any', 'not'];
 
 /** A definition's `checks`, or a DefinitionError when one is not what docs/definitions.md describes. */
-export function readChecks(raw: unknown, file: string): Check[] {
+export function readChecks(raw: unknown, place: Place): Check[] {
   const fail = (where: string, what: string): never => {
-    throw new DefinitionError(`${file}: ${where}: ${what}`);
+    const at = /^checks\[(\d+)\]/.exec(where);
+    throw new DefinitionError(`${place(at ? ['checks', Number(at[1])] : ['checks'])}: ${where}: ${what}`);
   };
   const object = (value: unknown, where: string, known: string[]): Obj => {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return fail(where, 'expected a mapping');
@@ -191,7 +193,11 @@ export function readChecks(raw: unknown, file: string): Check[] {
     const where = `checks[${i}]`;
     const kinds = Object.keys(KEYS);
     const named = kinds.filter((k) => typeof value === 'object' && value !== null && k in value);
-    if (named.length !== 1) fail(where, `expected one of ${kinds.join(', ')}`);
+    if (named.length !== 1) {
+      const given = typeof value === 'object' && value !== null ? Object.keys(value) : [];
+      const near = given.map((k) => didYouMean(k, kinds)).find((x) => x !== '');
+      fail(where, `expected one of ${kinds.join(', ')}${given.length ? `, not ${given.join(', ')}` : ''}${near ?? ''}`);
+    }
     const kind = named[0]!;
     const check = object(value, `${where} (${kind})`, [kind, ...KEYS[kind]!, ...COMMON]);
     common(check, where);
@@ -275,28 +281,39 @@ export class BlockChecker {
     }
   }
 
-  /** Resolves dotted names against every block's exports, and others against the names blocks of this module share. */
-  link(globals: Map<string, Symbol>, shared: Map<string, Symbol[]>): void {
+  /**
+   * Resolves names this block does not declare: dotted ones against every block's exports, and
+   * others against the names blocks of this module share. What `lost` says may be declared in
+   * something that could not be read is not reported.
+   */
+  link(globals: Map<string, Symbol>, shared: Map<string, Symbol[]>, lost: (name: string) => boolean): void {
     for (const p of this.pending) {
-      if (p.name.includes('.')) {
-        this.resolved(p, globals.get(p.name) ?? null);
-        continue;
-      }
       const { scope } = p.check;
-      if (!scope) {
-        const found = shared.get(p.name) ?? [];
-        this.resolved(p, found.find((s) => list(p.check.to).includes(s.kind)) ?? p.local ?? found[0] ?? null);
-        continue;
-      }
-      const from = [p.node, ...p.ancestors].find((a) => list(scope.of).includes(String(a['kind'])));
-      const name = from && get(from, scope.name)[0]?.v;
-      if (typeof name === 'string') {
+      const to = list(p.check.to);
+      const dotted = p.name.includes('.') ? globals.get(p.name) : undefined;
+      if (scope && !dotted) {
+        const from = [p.node, ...p.ancestors].find((a) => list(scope.of).includes(String(a['kind'])));
+        const name = from && get(from, scope.name)[0]?.v;
+        if (typeof name !== 'string') {
+          this.resolved(p, null);
+          continue;
+        }
         const owner = [...(this.scopes.get(BLOCK)?.get(name) ?? []), ...(shared.get(name) ?? [])].find((s) => s.kind === scope.to);
         // Without an owner, the name of the owner is what is wrong.
-        if (owner) this.resolved(p, owner.owner.scopes.get(owner.node)?.get(p.name)?.[0] ?? null);
-      } else {
-        this.resolved(p, null);
+        if (!owner) continue;
+        const inside = owner.owner.scopes.get(owner.node);
+        this.resolved(p, inside?.get(p.name)?.[0] ?? null, [...(inside?.values() ?? [])].flat());
+        continue;
       }
+      const found = [...(dotted ? [dotted] : []), ...(shared.get(p.name) ?? [])];
+      const symbol = found.find((s) => to.includes(s.kind)) ?? p.local ?? found[0] ?? null;
+      if (!symbol && lost(p.name)) continue;
+      const near = symbol
+        ? []
+        : p.name.includes('.')
+          ? [...globals].map(([name, s]) => ({ ...s, name }))
+          : [...[...p.ancestors, BLOCK].flatMap((o) => [...(this.scopes.get(o)?.values() ?? [])].flat()), ...[...shared.values()].flat()];
+      this.resolved(p, symbol, near);
     }
   }
 
@@ -313,7 +330,8 @@ export class BlockChecker {
       for (const { node } of this.select(check)) {
         if (this.usesOf(node, check.by).length) continue;
         const [value] = get(node, check.unused);
-        this.report(check, value?.origin ?? spanOf(node), 'unused', `\`${String(value?.v)}\` is never used`, node, {});
+        const name = String(value?.v);
+        this.report(check, value?.origin ?? spanOf(node), 'unused', `\`${name}\` is never used`, node, { value: name });
       }
     }
   }
@@ -413,10 +431,11 @@ export class BlockChecker {
 
   private refs(check: RefCheck): void {
     for (const { node, ancestors } of this.select(check)) {
-      for (const { v, origin } of get(node, check.ref)) {
-        if (typeof v !== 'string') continue;
+      for (const { v: value, origin } of get(node, check.ref)) {
+        if (typeof value !== 'string' && typeof value !== 'number') continue;
+        const v = String(value);
         const pending: Pending = { check, name: v, node, ancestors, span: origin, local: null };
-        if (v.includes('.') || check.scope) {
+        if (check.scope) {
           this.pending.push(pending);
           continue;
         }
@@ -441,12 +460,14 @@ export class BlockChecker {
     }
   }
 
-  private resolved(p: Pending, symbol: Symbol | null): void {
+  /** Reports what is wrong with a name that is `symbol`; when it is nothing, `near` is what may have been meant. */
+  private resolved(p: Pending, symbol: Symbol | null, near: Symbol[] = []): void {
     const { check, name, node, span } = p;
     const to = list(check.to);
     if (!symbol) {
       const where = name.includes('.') ? 'by any block of this file or its imports' : 'here';
-      this.report(check, span, 'unresolved', `\`${name}\` is not declared ${where}`, node, { value: name });
+      const hint = didYouMean(name, near.filter((s) => to.includes(s.kind)).map((s) => s.name));
+      this.report(check, span, 'unresolved', `\`${name}\` is not declared ${where}`, node, { value: name }, hint);
       return;
     }
     if (!to.includes(symbol.kind)) {
@@ -563,17 +584,19 @@ export class BlockChecker {
   private assertion(check: AssertCheck): void {
     for (const { node } of this.select(check)) {
       if (test(node, check.assert)) continue;
-      const span = check.at === undefined ? spanOf(node) : (get(node, check.at)[0]?.origin ?? spanOf(node));
-      this.report(check, span, 'assert', 'this is not allowed here', node, {});
+      const at = check.at === undefined ? undefined : get(node, check.at)[0];
+      const vars: Record<string, string> = at ? { value: String(at.v) } : {};
+      this.report(check, at?.origin ?? spanOf(node), 'assert', 'this is not allowed here', node, vars);
     }
   }
 
-  private report(check: Common, span: Span, code: string, message: string, node: Obj, vars: Record<string, string>) {
+  private report(check: Common, span: Span, code: string, text: string, node: Obj, vars: Record<string, string>, hint = '') {
+    const message = check.message === undefined ? text : interpolate(check.message, node, vars);
     const found: Found = {
       span,
       code: check.code ?? code,
       severity: check.severity ?? 'error',
-      message: check.message === undefined ? message : interpolate(check.message, node, vars),
+      message: message + (/[.!?]$/.test(message) ? hint.replace('; did', ' Did') : hint),
     };
     // Two checks may look at one name, such as one for the block and one for what is around it.
     const again = (f: Found) => f.span.start === span.start && f.code === found.code && f.message === found.message;

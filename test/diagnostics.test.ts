@@ -395,7 +395,7 @@ test('a check that says nothing the toolkit knows is reported, not ignored', () 
   const load = (checks: string) => {
     writeFileSync(
       join(dir, 'dsl.yaml'),
-      `module: x\ngrammar: x.ohm\nstart: X\nhighlight: { X: { $0: variable } }\nchecks: ${checks}\n`,
+      `module: x\ngrammar: x.ohm\nstart: X\nhighlight: { X: { $0: variable } }\nast: { X: { kind: x, name: $0 } }\nchecks: ${checks}\n`,
     );
     return () => loadDefinition(dir);
   };
@@ -506,4 +506,138 @@ highlight: { Use: { $1: variable, $3: type, $5: variable } }
   } finally {
     rmSync(dir, { recursive: true });
   }
+});
+
+/** Calls `run` with a function that writes files into a folder of its own, and the folder. */
+function inFolder(run: (write: (files: Record<string, string>) => void, dir: string) => void): void {
+  const dir = mkdtempSync(join(tmpdir(), 'delight-'));
+  try {
+    run((files) => {
+      for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+    }, dir);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+}
+
+/** A small language: `cue 1`, `cue 2 after 1`, `person Keeper`, `Keeper leaves`. */
+const CUES = {
+  'cues.ohm': `Cues <: Base {
+  Cues = (Cue | Person | Leaves)*
+  Cue = kw<"cue"> number After?
+  After = kw<"after"> number -- cue
+        | kw<"now"> -- now
+  Person = kw<"person"> ident
+  Leaves = ident kw<"leaves">
+}`,
+  'dsl.yaml': `module: cues
+grammar: cues.ohm
+start: Cues
+ast:
+  Cues: $0
+  Cue: { kind: cue, name: $1, after: $2 }
+  After_cue: { kind: after, cue: $1 }
+  After_now: null
+  Person: { kind: person, name: $1 }
+  Leaves: { kind: leaves, who: $0 }
+checks:
+  - { unique: name, on: cue, declare: cue }
+  - { unique: name, on: person, declare: person, export: shared }
+  - { ref: cue, on: after, to: cue }
+  - { ref: who, on: leaves, to: person }
+  - unused: name
+    on: [cue, person]
+    by: { on: [after, leaves] }
+    severity: warning
+highlight:
+  Person: { $1: type }
+  Leaves: { $0: type }
+`,
+};
+
+test('a definition that disagrees with itself is reported with its line', () => {
+  inFolder((write, dir) => {
+    write(CUES);
+    assert.doesNotThrow(() => loadDefinition(dir));
+    const cases: [file: 'dsl.yaml' | 'cues.ohm', from: string, to: string, message: string][] = [
+      ['dsl.yaml', 'on: after, to', 'on: aftr, to', '14: this `ref` check: nothing has the kind `aftr`; did you mean `after`?'],
+      ['dsl.yaml', 'ref: who', 'ref: whom', '15: this `ref` check: `leaves` has no field `whom`; did you mean `who`?'],
+      ['dsl.yaml', 'to: person', 'to: persn', '15: this `ref` check: no `unique` check declares `persn`; did you mean `person`?'],
+      ['dsl.yaml', 'on: [after, leaves]', 'on: [after, leave]', '16: this `unused` check: nothing has the kind `leave`; did you mean `leaves`?'],
+      ['dsl.yaml', 'severity: warning', 'message: "nobody uses {nme}"', '16: this `unused` check, in its message: `cue`, `person` have no field `nme`; did you mean `name`?'],
+      ['dsl.yaml', 'severity: warning', 'when: { field: name, max: 2 minutes }', '16: this `unused` check: `max` is a number, such as a duration in milliseconds; not `2 minutes`'],
+      ['dsl.yaml', 'severity: warning', 'when: { field: name, rule: idnt }', '16: this `unused` check: grammar Cues has no rule `idnt`; did you mean `ident`?'],
+      ['dsl.yaml', 'After_now: null', 'After_later: null', '8: the mapping of `After_later`: grammar Cues has no such rule; its cases are After_cue, After_now'],
+      ['dsl.yaml', 'who: $0', 'who: $2', '10: the mapping of `Leaves`: `$2` is not there; the rule has children `$0` to `$1`'],
+      ['dsl.yaml', 'who: $0', 'who: $dco', '10: the mapping of `Leaves`: unknown template `$dco`; did you mean `$doc`?'],
+      ['dsl.yaml', 'who: $0', 'who: { $orr: [$0] }', '10: the mapping of `Leaves`: unknown transform `$orr`; did you mean `$or`?'],
+      ['dsl.yaml', 'who: $0', 'who: { $get: $0, field: nam }', '10: the mapping of `Leaves`: nothing has a field `nam`; did you mean `name`?'],
+      ['dsl.yaml', 'who: $0', 'who: { $single: $0, kind: preson }', '10: the mapping of `Leaves`: nothing has the kind `preson`; did you mean `person`?'],
+      ['dsl.yaml', 'checks:', 'cheks:', '11: unknown key `cheks`; did you mean `checks`?'],
+      ['dsl.yaml', 'ref: who', 'reff: who', '15: checks[3]: expected one of unique, ref, same, unused, cycle, assert, not reff, on, to; did you mean `ref`?'],
+      ['cues.ohm', 'Cues <: Base', 'Cues', ' the grammar must extend Base: write `Cues <: Base {`'],
+      ['cues.ohm', 'Cues <: Base', 'Cues <: Bas', ' there is no grammar `Bas` to extend: write `Cues <: Base {`'],
+      ['cues.ohm', 'Person = ', 'Person (somebody = ', ' the description of `Person` is not closed: write `Person (what it is) = ...`'],
+    ];
+    for (const [file, from, to, message] of cases) {
+      assert.ok(CUES[file].includes(from), from);
+      write({ ...CUES, [file]: CUES[file].replace(from, to) });
+      assert.throws(() => loadDefinition(dir), (e) => {
+        assert.equal((e as Error).message, `${join(dir, file)}:${message}`);
+        return e instanceof DefinitionError;
+      });
+    }
+  });
+});
+
+test('numbers are names too, also with a dot', () => {
+  inFolder((write, dir) => {
+    write(CUES);
+    const src = `use "${dir}" as cues\ncues a {\ncue 1\ncue 2.5 after 1\ncue 3 after 2.5\ncue 4 after 3\ncue 5 after 9\n}\n`;
+    assert.deepEqual(
+      compile(src).diagnostics.map((d) => `${d.range.start.line} ${d.code}`),
+      ['6 unused', '7 unused', '7 unresolved'],
+    );
+  });
+});
+
+test('what follows from another problem is not reported', () => {
+  inFolder((write, dir) => {
+    const uses = `use "${dir}" as cues\n`;
+    write({ ...CUES, 'people.delight': `${uses}cues people { person Keeper person Stranger }\n` });
+    const found = (src: string) =>
+      compile(uses + src, { file: join(dir, 'main.delight') }).diagnostics.map((d) => `${d.file}:${d.range.start.line} ${d.code}: ${d.message}`);
+
+    assert.deepEqual(found('import "people.delight"\ncues main { Keeper leaves Stranger leaves }\n'), []);
+    assert.deepEqual(found('import "people.delight"\ncues main { Keper leaves }\n'), [
+      'people.delight:2 unused: `Keeper` is never used',
+      'people.delight:2 unused: `Stranger` is never used',
+      'main.delight:3 unresolved: `Keper` is not declared here; did you mean `Keeper`?',
+    ]);
+    // The file, or the block, that may have it could not be read.
+    assert.deepEqual(found('import "poeple.delight"\ncues main { Keeper leaves }\n'), ['main.delight:2 unknown-import: cannot read `poeple.delight`']);
+    const syntax = found('import "people.delight"\ncues main { Keeper leaves person }\n');
+    assert.equal(syntax.length, 1);
+    assert.match(syntax[0]!, /^main\.delight:3 syntax/);
+    write({ 'people.delight': `${uses}cues people { person }\n` });
+    const imported = found('import "people.delight"\ncues main { Keeper leaves }\n');
+    assert.equal(imported.length, 1);
+    assert.match(imported[0]!, /^people\.delight:2 syntax/);
+
+    // The `use` line is what is wrong, and says where from here.
+    write({ 'dsl.yaml': CUES['dsl.yaml'].replace('who: $0', 'who: $7') });
+    for (const keyword of ['cues', 'ceus']) {
+      const broken = compile(`use "." as cues\n${keyword} a { }\n`, { file: join(dir, 'main.delight'), load: () => loadDefinition(dir) });
+      assert.deepEqual(broken.diagnostics.map((d) => d.message), [
+        'cannot load `.`: dsl.yaml:10: the mapping of `Leaves`: `$7` is not there; the rule has children `$0` to `$1`',
+      ]);
+    }
+  });
+});
+
+test('a misspelled keyword', () => {
+  const message = (src: string) => compile(src).diagnostics.map((d) => d.message);
+  assert.deepEqual(message('use "delight/store"\nstroe app { }\n'), ['`stroe` is not a module this file uses; did you mean `store`?']);
+  assert.deepEqual(message('api a { }\n'), ['`api` is not a module this file uses; add `use "delight/api"`']);
+  assert.deepEqual(message('show a { }\n'), ['`show` is not a module this file uses; add a `use` line for it']);
 });

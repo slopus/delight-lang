@@ -53,3 +53,8 @@ are in the git history.
 21. The examples look good and are a pleasure to read. This comes before how small they are: someone who knows the domain, but not the language, understands a program in one reading.
 22. A file that is about one thing has no braces around it: a block's name alone on its line, such as `ui supper`, has the rest of the file.
 23. A program can be split over files by topic, with each file using the others' names as they are, without a prefix.
+
+## Mistakes
+
+24. A mistake in a definition is reported when it loads, with its file and line: a check or mapping that names a kind, field, rule or child that the definition does not have never passes silently.
+25. A problem is reported once, where it is. What only follows from it, such as names from a file that could not be read, is not reported. A misspelled name comes with the one that was probably meant.

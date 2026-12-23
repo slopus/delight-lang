@@ -13,6 +13,8 @@ who had never seen the language (AI models without its manual).
 - [The spec](#the-spec)
 - [When not to make a language](#when-not-to-make-a-language)
 
+If you are not sure that you need one, start with [when not to](#when-not-to-make-a-language).
+
 ## Is it ten times simpler?
 
 Sometimes, if you count everything that has to be written by hand. Much less, if a good
@@ -169,7 +171,8 @@ repeated` is a promise.
 
 **Use whole phrases for decisions, and leave names free.** `the latest wins` is one fixed
 phrase in the grammar. Names may have several words, such as `someone's cursor`, and need no
-quotes.
+quotes. The price is a list of reserved words: where `at` can follow a name, no name can have
+`at` in it. [Writing a definition](definitions.md#grammar) shows how.
 
 **If people draw it on paper, let them draw it in the file.** A map is a picture and a wave is
 a rhythm:
@@ -222,6 +225,8 @@ model nicely. `needs approval by Mia` is enforced. They must not look alike.
 
 **Remove what cannot work.** It is better that a mistake cannot be written than that it is
 reported. `meanwhile, play the ringtone` ends with its state, so there is no "stop" to forget.
+Use a check, and not the grammar, when the mistake deserves an explanation: a syntax error can only
+say what it expected, and it hides everything else that is wrong in its block.
 
 **Turn a problem you cannot check into a stricter rule that you can.** Checks do not follow
 paths, so they cannot find a circle of actors waiting for each other. The rule "whoever is
