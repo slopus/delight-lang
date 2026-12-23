@@ -1,0 +1,54 @@
+use "./protocol"
+import "requests.delight"
+import "messages.delight"
+import "connection.delight"
+
+/// People write one document together and see each other's cursors.
+protocol document
+
+stage greeting {
+  client may ask to {
+    sign in -> signed in
+  }
+
+  closes after 10 seconds in this stage
+}
+
+stage signed in {
+  client may ask to {
+    open a document -> live
+    leave -> closed
+  }
+
+  closes after 10 minutes in this stage
+}
+
+stage live {
+  client may ask to {
+    read the history
+    close the document -> signed in
+    leave -> closing
+  }
+
+  client may send {
+    edit
+    cursor
+    reaction
+  }
+
+  server may send {
+    change
+    who is here
+    someone's cursor
+    someone's reaction
+  }
+}
+
+stage closing {
+  server may send {
+    change
+    all saved -> closed
+  }
+
+  closes after 10 seconds in this stage
+}
