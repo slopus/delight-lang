@@ -92,8 +92,8 @@ if (!asked || !service.ifUnsure) {
 }
 ```
 
-The journal says that the council was asked for a permit, but not what it answered. Did it
-work? The program has two lines for that: `not safe to ask twice` and `if unsure whether
+After a restart the journal may say that the council was asked for a permit, but not what it
+answered. Did it work? The program has two lines for that: `not safe to ask twice` and `if unsure whether
 it worked, ask planner`.
 
 ## How much simpler
@@ -117,8 +117,8 @@ many and short.
 
 - **It is 7 times, not 10.** Most of the program is facts: who does what, how
   long to wait, what to say. Any language has to say those.
-- **Against a library it is 2.8 times.** The engine is 59% of the code by hand. Products for durable
-  workflows provide much of it: the journal, timers and retries. Reminders, handing work over,
+- **If a library supplied the whole engine, it would be 2.8 times.** The engine is 59% of the code by
+  hand. Products for durable workflows provide much of it, not all: the journal, timers and retries. Reminders, handing work over,
   approvals and changes halfway would still be yours to write.
 - **The code by hand runs. The DSL does not.** It needs an implementor, which is
   written once and then runs every process in this language. Ours is about as large as
@@ -169,8 +169,8 @@ times, so a deadline that is shorter than the waiting inside it is not reported.
 - **The form of words:** how a date or an amount looks, and in which language.
 
 To see that the JSON is enough, we wrote a throwaway one that knows the move only from
-`move.json`: 366 dense lines, 6,917 tokens. It works in another way than the code by hand,
-and gives the same results. We ran both through 4,000 random moves, with silent people,
+`move.json`: 366 dense lines, 6,917 tokens. It shares only the calendar with the code by hand,
+works in another way, and gives the same results. We ran both through 4,000 random moves, with silent people,
 failing services, lost answers, new days and cancellations. They sent the same messages at the
 same minute and asked services for the same things. In 1,787 of these moves, several things
 were finished in the same moment and undone later. The program gives those no order, so there we compared
