@@ -1,0 +1,33 @@
+use "./backend"
+import "shows.delight"
+import "seats.delight"
+import "orders.delight"
+import "payments.delight"
+import "tickets.delight"
+import "customers.delight"
+import "mail.delight"
+import "suggestions.delight"
+import "companies.delight"
+import "rush.delight"
+import "words.delight"
+
+/// Encore sells concert tickets in Europe and America. Most days are quiet.
+/// When a big show goes on sale, half a million people come at once.
+backend encore
+
+regions {
+  Europe
+  America
+}
+
+people who sign in {
+  customers
+  door staff
+  promoters
+}
+
+every new version {
+  starts with 1 percent of requests
+  doubles every 10 minutes
+  goes back if promises are broken for 2 minutes
+}
