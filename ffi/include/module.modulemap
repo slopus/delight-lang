@@ -1,4 +1,0 @@
-module DelightCore {
-    header "delight.h"
-    export *
-}

@@ -1,0 +1,60 @@
+==================
+use lines
+==================
+
+use "delight/api"
+use "delight/store" as data
+
+---
+
+(source_file
+  (use
+    (string))
+  (use
+    (string)
+    (identifier)))
+
+==================
+a block keeps its body as a token tree
+==================
+
+/// Docs.
+api todos {
+  type T { a: String } // a comment with a {
+  endpoint e: GET "/x/{id}" { returns 204 }
+}
+
+---
+
+(source_file
+  (doc_comment)
+  (block
+    (identifier)
+    (identifier)
+    (body
+      (raw)
+      (raw)
+      (group
+        (raw)
+        (raw))
+      (comment)
+      (raw)
+      (raw)
+      (raw)
+      (string)
+      (group
+        (raw)
+        (raw)))))
+
+==================
+a block without a name
+==================
+
+store { }
+
+---
+
+(source_file
+  (block
+    (identifier)
+    (body)))

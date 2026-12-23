@@ -1,0 +1,160 @@
+// A todo app: its HTTP API and the data the app keeps from it.
+
+use "delight/api"
+use "delight/store"
+
+/// The todo service.
+api todos {
+  title: "Todos"
+  version: "1.0.0"
+  base: "/v1"
+  auth: bearer
+
+  type TodoId = String @format("ulid")
+
+  enum Priority { low, normal, high }
+
+  /// A thing to do.
+  type Todo {
+    id: TodoId
+    /// What to do, shown in the list.
+    title: String @minLength(1) @maxLength(200)
+    done: Bool = false
+    priority: Priority = normal
+    /// When it is due, if ever.
+    due: Date?
+    tags: [String]
+    createdAt: Timestamp
+  }
+
+  type NewTodo {
+    title: String @minLength(1) @maxLength(200)
+    priority: Priority = normal
+    due: Date?
+  }
+
+  type TodoPatch {
+    title: String?
+    done: Bool?
+    priority: Priority?
+    due: Date?
+  }
+
+  /// One page of results and the cursor of the next page.
+  type Page<T> {
+    items: [T]
+    next: String?
+  }
+
+  type User {
+    id: String
+    name: String
+    avatar: String? @format("uri")
+  }
+
+  /// The token is missing or expired.
+  error Unauthorized 401 { message: String }
+  error NotFound 404 { message: String }
+  /// The request body failed validation.
+  error Invalid 422 {
+    message: String
+    fields: Map<String, String>
+  }
+
+  /// The signed-in user.
+  endpoint me: GET "/me" {
+    returns User
+    errors Unauthorized
+  }
+
+  /// Todos, newest first.
+  endpoint list: GET "/todos" {
+    /// From the previous page's `next`.
+    query cursor: String?
+    query limit: Int @min(1) @max(100) = 50
+    query done: Bool?
+    returns Page<Todo>
+    errors Unauthorized
+  }
+
+  endpoint get: GET "/todos/{id}" {
+    path id: TodoId
+    returns Todo
+    errors Unauthorized, NotFound
+  }
+
+  endpoint create: POST "/todos" {
+    body NewTodo
+    returns 201 Todo
+    errors Unauthorized, Invalid
+  }
+
+  endpoint update: PATCH "/todos/{id}" {
+    path id: TodoId
+    body TodoPatch
+    returns Todo
+    errors Unauthorized, NotFound, Invalid
+  }
+
+  endpoint remove: DELETE "/todos/{id}" {
+    path id: TodoId
+    returns 204
+    errors Unauthorized, NotFound
+  }
+}
+
+/// Everything the app keeps in memory.
+store app {
+  /// The signed-in user; the first screen waits for it.
+  eager me: api.todos.User from api.todos.me {
+    persist: true
+    refresh: [foreground, 1h]
+  }
+
+  /// UI-only state, never sent anywhere.
+  state filter: String = "all" { persist: true }
+  state draft: String = ""
+
+  /// The list, synced when a screen that needs it opens.
+  lazy todos: [api.todos.Todo] from api.todos.list {
+    key: id
+    page: cursor
+    stale: 30s
+    evict: 10m
+    persist: true
+  }
+
+  /// One todo, synced when its screen opens.
+  lazy todo(id: api.todos.TodoId): api.todos.Todo from api.todos.get(id) {
+    stale: 30s
+  }
+
+  /// Done todos, loaded only when the app asks for them.
+  lazy archive: [api.todos.Todo] from api.todos.list(done: true) {
+    key: id
+    page: cursor
+    sync: manual
+  }
+
+  mutation add(title: String) via api.todos.create(body: { title: title }) {
+    invalidates: todos
+  }
+
+  mutation toggle(id: api.todos.TodoId, done: Bool) via api.todos.update(id, body: { done: done }) {
+    optimistic: [todos, todo(id)]
+  }
+
+  mutation remove(id: api.todos.TodoId) via api.todos.remove(id) {
+    optimistic: todos
+    invalidates: archive
+  }
+
+  screen TodoList {
+    needs: todos
+  }
+
+  screen TodoDetail(id: api.todos.TodoId) {
+    needs: todo(id)
+    prefetch: todos
+  }
+}

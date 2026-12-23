@@ -1,0 +1,879 @@
+{
+  "delight": 1,
+  "uses": [
+    {
+      "keyword": "api",
+      "module": "delight/api"
+    },
+    {
+      "keyword": "store",
+      "module": "delight/store"
+    }
+  ],
+  "blocks": [
+    {
+      "keyword": "api",
+      "module": "delight/api",
+      "name": "todos",
+      "doc": "The todo service.",
+      "ast": {
+        "settings": {
+          "title": "Todos",
+          "version": "1.0.0",
+          "base": "/v1",
+          "auth": "bearer"
+        },
+        "types": [
+          {
+            "name": "TodoId",
+            "doc": null,
+            "params": [],
+            "alias": {
+              "name": "String"
+            },
+            "attributes": [
+              {
+                "name": "format",
+                "args": [
+                  "ulid"
+                ]
+              }
+            ]
+          },
+          {
+            "name": "Todo",
+            "doc": "A thing to do.",
+            "params": [],
+            "fields": [
+              {
+                "name": "id",
+                "doc": null,
+                "type": {
+                  "name": "TodoId"
+                },
+                "default": null,
+                "attributes": []
+              },
+              {
+                "name": "title",
+                "doc": "What to do, shown in the list.",
+                "type": {
+                  "name": "String"
+                },
+                "default": null,
+                "attributes": [
+                  {
+                    "name": "minLength",
+                    "args": [
+                      1
+                    ]
+                  },
+                  {
+                    "name": "maxLength",
+                    "args": [
+                      200
+                    ]
+                  }
+                ]
+              },
+              {
+                "name": "done",
+                "doc": null,
+                "type": {
+                  "name": "Bool"
+                },
+                "default": false,
+                "attributes": []
+              },
+              {
+                "name": "priority",
+                "doc": null,
+                "type": {
+                  "name": "Priority"
+                },
+                "default": "normal",
+                "attributes": []
+              },
+              {
+                "name": "due",
+                "doc": "When it is due, if ever.",
+                "type": {
+                  "optional": {
+                    "name": "Date"
+                  }
+                },
+                "default": null,
+                "attributes": []
+              },
+              {
+                "name": "tags",
+                "doc": null,
+                "type": {
+                  "list": {
+                    "name": "String"
+                  }
+                },
+                "default": null,
+                "attributes": []
+              },
+              {
+                "name": "createdAt",
+                "doc": null,
+                "type": {
+                  "name": "Timestamp"
+                },
+                "default": null,
+                "attributes": []
+              }
+            ]
+          },
+          {
+            "name": "NewTodo",
+            "doc": null,
+            "params": [],
+            "fields": [
+              {
+                "name": "title",
+                "doc": null,
+                "type": {
+                  "name": "String"
+                },
+                "default": null,
+                "attributes": [
+                  {
+                    "name": "minLength",
+                    "args": [
+                      1
+                    ]
+                  },
+                  {
+                    "name": "maxLength",
+                    "args": [
+                      200
+                    ]
+                  }
+                ]
+              },
+              {
+                "name": "priority",
+                "doc": null,
+                "type": {
+                  "name": "Priority"
+                },
+                "default": "normal",
+                "attributes": []
+              },
+              {
+                "name": "due",
+                "doc": null,
+                "type": {
+                  "optional": {
+                    "name": "Date"
+                  }
+                },
+                "default": null,
+                "attributes": []
+              }
+            ]
+          },
+          {
+            "name": "TodoPatch",
+            "doc": null,
+            "params": [],
+            "fields": [
+              {
+                "name": "title",
+                "doc": null,
+                "type": {
+                  "optional": {
+                    "name": "String"
+                  }
+                },
+                "default": null,
+                "attributes": []
+              },
+              {
+                "name": "done",
+                "doc": null,
+                "type": {
+                  "optional": {
+                    "name": "Bool"
+                  }
+                },
+                "default": null,
+                "attributes": []
+              },
+              {
+                "name": "priority",
+                "doc": null,
+                "type": {
+                  "optional": {
+                    "name": "Priority"
+                  }
+                },
+                "default": null,
+                "attributes": []
+              },
+              {
+                "name": "due",
+                "doc": null,
+                "type": {
+                  "optional": {
+                    "name": "Date"
+                  }
+                },
+                "default": null,
+                "attributes": []
+              }
+            ]
+          },
+          {
+            "name": "Page",
+            "doc": "One page of results and the cursor of the next page.",
+            "params": [
+              "T"
+            ],
+            "fields": [
+              {
+                "name": "items",
+                "doc": null,
+                "type": {
+                  "list": {
+                    "name": "T"
+                  }
+                },
+                "default": null,
+                "attributes": []
+              },
+              {
+                "name": "next",
+                "doc": null,
+                "type": {
+                  "optional": {
+                    "name": "String"
+                  }
+                },
+                "default": null,
+                "attributes": []
+              }
+            ]
+          },
+          {
+            "name": "User",
+            "doc": null,
+            "params": [],
+            "fields": [
+              {
+                "name": "id",
+                "doc": null,
+                "type": {
+                  "name": "String"
+                },
+                "default": null,
+                "attributes": []
+              },
+              {
+                "name": "name",
+                "doc": null,
+                "type": {
+                  "name": "String"
+                },
+                "default": null,
+                "attributes": []
+              },
+              {
+                "name": "avatar",
+                "doc": null,
+                "type": {
+                  "optional": {
+                    "name": "String"
+                  }
+                },
+                "default": null,
+                "attributes": [
+                  {
+                    "name": "format",
+                    "args": [
+                      "uri"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "enums": [
+          {
+            "name": "Priority",
+            "doc": null,
+            "members": [
+              {
+                "name": "low",
+                "value": "low",
+                "doc": null
+              },
+              {
+                "name": "normal",
+                "value": "normal",
+                "doc": null
+              },
+              {
+                "name": "high",
+                "value": "high",
+                "doc": null
+              }
+            ]
+          }
+        ],
+        "errors": [
+          {
+            "name": "Unauthorized",
+            "doc": "The token is missing or expired.",
+            "status": 401,
+            "fields": [
+              {
+                "name": "message",
+                "doc": null,
+                "type": {
+                  "name": "String"
+                },
+                "default": null,
+                "attributes": []
+              }
+            ]
+          },
+          {
+            "name": "NotFound",
+            "doc": null,
+            "status": 404,
+            "fields": [
+              {
+                "name": "message",
+                "doc": null,
+                "type": {
+                  "name": "String"
+                },
+                "default": null,
+                "attributes": []
+              }
+            ]
+          },
+          {
+            "name": "Invalid",
+            "doc": "The request body failed validation.",
+            "status": 422,
+            "fields": [
+              {
+                "name": "message",
+                "doc": null,
+                "type": {
+                  "name": "String"
+                },
+                "default": null,
+                "attributes": []
+              },
+              {
+                "name": "fields",
+                "doc": null,
+                "type": {
+                  "name": "Map",
+                  "args": [
+                    {
+                      "name": "String"
+                    },
+                    {
+                      "name": "String"
+                    }
+                  ]
+                },
+                "default": null,
+                "attributes": []
+              }
+            ]
+          }
+        ],
+        "endpoints": [
+          {
+            "name": "me",
+            "doc": "The signed-in user.",
+            "method": "GET",
+            "path": "/me",
+            "params": [],
+            "body": null,
+            "returns": {
+              "status": 200,
+              "type": {
+                "name": "User"
+              }
+            },
+            "errors": [
+              "Unauthorized"
+            ],
+            "settings": {}
+          },
+          {
+            "name": "list",
+            "doc": "Todos, newest first.",
+            "method": "GET",
+            "path": "/todos",
+            "params": [
+              {
+                "name": "cursor",
+                "in": "query",
+                "doc": "From the previous page's `next`.",
+                "type": {
+                  "optional": {
+                    "name": "String"
+                  }
+                },
+                "default": null,
+                "attributes": []
+              },
+              {
+                "name": "limit",
+                "in": "query",
+                "doc": null,
+                "type": {
+                  "name": "Int"
+                },
+                "default": 50,
+                "attributes": [
+                  {
+                    "name": "min",
+                    "args": [
+                      1
+                    ]
+                  },
+                  {
+                    "name": "max",
+                    "args": [
+                      100
+                    ]
+                  }
+                ]
+              },
+              {
+                "name": "done",
+                "in": "query",
+                "doc": null,
+                "type": {
+                  "optional": {
+                    "name": "Bool"
+                  }
+                },
+                "default": null,
+                "attributes": []
+              }
+            ],
+            "body": null,
+            "returns": {
+              "status": 200,
+              "type": {
+                "name": "Page",
+                "args": [
+                  {
+                    "name": "Todo"
+                  }
+                ]
+              }
+            },
+            "errors": [
+              "Unauthorized"
+            ],
+            "settings": {}
+          },
+          {
+            "name": "get",
+            "doc": null,
+            "method": "GET",
+            "path": "/todos/{id}",
+            "params": [
+              {
+                "name": "id",
+                "in": "path",
+                "doc": null,
+                "type": {
+                  "name": "TodoId"
+                },
+                "default": null,
+                "attributes": []
+              }
+            ],
+            "body": null,
+            "returns": {
+              "status": 200,
+              "type": {
+                "name": "Todo"
+              }
+            },
+            "errors": [
+              "Unauthorized",
+              "NotFound"
+            ],
+            "settings": {}
+          },
+          {
+            "name": "create",
+            "doc": null,
+            "method": "POST",
+            "path": "/todos",
+            "params": [],
+            "body": {
+              "name": "NewTodo"
+            },
+            "returns": {
+              "status": 201,
+              "type": {
+                "name": "Todo"
+              }
+            },
+            "errors": [
+              "Unauthorized",
+              "Invalid"
+            ],
+            "settings": {}
+          },
+          {
+            "name": "update",
+            "doc": null,
+            "method": "PATCH",
+            "path": "/todos/{id}",
+            "params": [
+              {
+                "name": "id",
+                "in": "path",
+                "doc": null,
+                "type": {
+                  "name": "TodoId"
+                },
+                "default": null,
+                "attributes": []
+              }
+            ],
+            "body": {
+              "name": "TodoPatch"
+            },
+            "returns": {
+              "status": 200,
+              "type": {
+                "name": "Todo"
+              }
+            },
+            "errors": [
+              "Unauthorized",
+              "NotFound",
+              "Invalid"
+            ],
+            "settings": {}
+          },
+          {
+            "name": "remove",
+            "doc": null,
+            "method": "DELETE",
+            "path": "/todos/{id}",
+            "params": [
+              {
+                "name": "id",
+                "in": "path",
+                "doc": null,
+                "type": {
+                  "name": "TodoId"
+                },
+                "default": null,
+                "attributes": []
+              }
+            ],
+            "body": null,
+            "returns": {
+              "status": 204,
+              "type": null
+            },
+            "errors": [
+              "Unauthorized",
+              "NotFound"
+            ],
+            "settings": {}
+          }
+        ]
+      }
+    },
+    {
+      "keyword": "store",
+      "module": "delight/store",
+      "name": "app",
+      "doc": "Everything the app keeps in memory.",
+      "ast": {
+        "state": [
+          {
+            "name": "filter",
+            "doc": "UI-only state, never sent anywhere.",
+            "type": {
+              "name": "String"
+            },
+            "default": "all",
+            "persist": true
+          },
+          {
+            "name": "draft",
+            "doc": null,
+            "type": {
+              "name": "String"
+            },
+            "default": "",
+            "persist": false
+          }
+        ],
+        "eager": [
+          {
+            "name": "me",
+            "doc": "The signed-in user; the first screen waits for it.",
+            "type": {
+              "name": "api.todos.User"
+            },
+            "source": {
+              "endpoint": "api.todos.me",
+              "args": {}
+            },
+            "blocking": true,
+            "persist": true,
+            "refresh": {
+              "everyMs": 3600000,
+              "onForeground": true
+            }
+          }
+        ],
+        "lazy": [
+          {
+            "name": "todos",
+            "doc": "The list, synced when a screen that needs it opens.",
+            "params": [],
+            "type": {
+              "list": {
+                "name": "api.todos.Todo"
+              }
+            },
+            "source": {
+              "endpoint": "api.todos.list",
+              "args": {}
+            },
+            "sync": "open",
+            "staleMs": 30000,
+            "evictMs": 600000,
+            "key": "id",
+            "page": "cursor",
+            "persist": true
+          },
+          {
+            "name": "todo",
+            "doc": "One todo, synced when its screen opens.",
+            "params": [
+              {
+                "name": "id",
+                "type": {
+                  "name": "api.todos.TodoId"
+                }
+              }
+            ],
+            "type": {
+              "name": "api.todos.Todo"
+            },
+            "source": {
+              "endpoint": "api.todos.get",
+              "args": {
+                "id": {
+                  "ref": "id"
+                }
+              }
+            },
+            "sync": "open",
+            "staleMs": 30000,
+            "evictMs": null,
+            "key": null,
+            "page": null,
+            "persist": false
+          },
+          {
+            "name": "archive",
+            "doc": "Done todos, loaded only when the app asks for them.",
+            "params": [],
+            "type": {
+              "list": {
+                "name": "api.todos.Todo"
+              }
+            },
+            "source": {
+              "endpoint": "api.todos.list",
+              "args": {
+                "done": {
+                  "value": true
+                }
+              }
+            },
+            "sync": "manual",
+            "staleMs": null,
+            "evictMs": null,
+            "key": "id",
+            "page": "cursor",
+            "persist": false
+          }
+        ],
+        "mutations": [
+          {
+            "name": "add",
+            "doc": null,
+            "params": [
+              {
+                "name": "title",
+                "type": {
+                  "name": "String"
+                }
+              }
+            ],
+            "target": {
+              "endpoint": "api.todos.create",
+              "args": {
+                "body": {
+                  "object": {
+                    "title": {
+                      "ref": "title"
+                    }
+                  }
+                }
+              }
+            },
+            "optimistic": [],
+            "invalidates": [
+              {
+                "ref": "todos",
+                "args": {}
+              }
+            ]
+          },
+          {
+            "name": "toggle",
+            "doc": null,
+            "params": [
+              {
+                "name": "id",
+                "type": {
+                  "name": "api.todos.TodoId"
+                }
+              },
+              {
+                "name": "done",
+                "type": {
+                  "name": "Bool"
+                }
+              }
+            ],
+            "target": {
+              "endpoint": "api.todos.update",
+              "args": {
+                "id": {
+                  "ref": "id"
+                },
+                "body": {
+                  "object": {
+                    "done": {
+                      "ref": "done"
+                    }
+                  }
+                }
+              }
+            },
+            "optimistic": [
+              {
+                "ref": "todos",
+                "args": {}
+              },
+              {
+                "ref": "todo",
+                "args": {
+                  "id": {
+                    "ref": "id"
+                  }
+                }
+              }
+            ],
+            "invalidates": []
+          },
+          {
+            "name": "remove",
+            "doc": null,
+            "params": [
+              {
+                "name": "id",
+                "type": {
+                  "name": "api.todos.TodoId"
+                }
+              }
+            ],
+            "target": {
+              "endpoint": "api.todos.remove",
+              "args": {
+                "id": {
+                  "ref": "id"
+                }
+              }
+            },
+            "optimistic": [
+              {
+                "ref": "todos",
+                "args": {}
+              }
+            ],
+            "invalidates": [
+              {
+                "ref": "archive",
+                "args": {}
+              }
+            ]
+          }
+        ],
+        "screens": [
+          {
+            "name": "TodoList",
+            "doc": null,
+            "params": [],
+            "needs": [
+              {
+                "ref": "todos",
+                "args": {}
+              }
+            ],
+            "prefetch": []
+          },
+          {
+            "name": "TodoDetail",
+            "doc": null,
+            "params": [
+              {
+                "name": "id",
+                "type": {
+                  "name": "api.todos.TodoId"
+                }
+              }
+            ],
+            "needs": [
+              {
+                "ref": "todo",
+                "args": {
+                  "id": {
+                    "ref": "id"
+                  }
+                }
+              }
+            ],
+            "prefetch": [
+              {
+                "ref": "todos",
+                "args": {}
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "diagnostics": []
+}

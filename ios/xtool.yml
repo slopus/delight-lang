@@ -1,4 +1,0 @@
-version: 1
-bundleID: dev.delight.counter
-product: DelightApp
-infoPath: App/Info.plist

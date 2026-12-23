@@ -1,9 +1,0 @@
-[package]
-name = "delight-ffi"
-version.workspace = true
-edition.workspace = true
-publish.workspace = true
-license.workspace = true
-
-[dependencies]
-delight-runtime = { path = "../runtime" }

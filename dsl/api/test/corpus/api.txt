@@ -1,0 +1,225 @@
+==================
+settings
+==================
+
+base: "/v1"
+auth: bearer
+
+---
+
+(source_file
+  (setting
+    (identifier)
+    (value
+      (string)))
+  (setting
+    (identifier)
+    (value
+      (qualified_name
+        (identifier)))))
+
+==================
+object type with docs, attributes and defaults
+==================
+
+/// A todo.
+type Todo {
+  /// Its id.
+  id: TodoId
+  title: String @maxLength(200)
+  done: Bool = false
+  type: String
+}
+
+---
+
+(source_file
+  (doc_comment)
+  (type_declaration
+    (identifier)
+    (fields
+      (doc_comment)
+      (field
+        (identifier)
+        (type
+          (named_type
+            (qualified_name
+              (identifier)))))
+      (field
+        (identifier)
+        (type
+          (named_type
+            (qualified_name
+              (identifier))))
+        (attribute
+          (identifier)
+          (value
+            (number))))
+      (field
+        (identifier)
+        (type
+          (named_type
+            (qualified_name
+              (identifier))))
+        (value
+          (boolean)))
+      (field
+        (identifier)
+        (type
+          (named_type
+            (qualified_name
+              (identifier))))))))
+
+==================
+generic type and alias
+==================
+
+type Page<T> { items: [T], next: String? }
+type Id = String @format("ulid")
+
+---
+
+(source_file
+  (type_declaration
+    (identifier)
+    (type_parameters
+      (identifier))
+    (fields
+      (field
+        (identifier)
+        (type
+          (list_type
+            (type
+              (named_type
+                (qualified_name
+                  (identifier)))))))
+      (field
+        (identifier)
+        (type
+          (optional_type
+            (named_type
+              (qualified_name
+                (identifier))))))))
+  (type_declaration
+    (identifier)
+    (type
+      (named_type
+        (qualified_name
+          (identifier))))
+    (attribute
+      (identifier)
+      (value
+        (string)))))
+
+==================
+enum and error
+==================
+
+enum Priority { low, high = "HIGH" }
+error NotFound 404 { message: String }
+
+---
+
+(source_file
+  (enum_declaration
+    (identifier)
+    (enum_member
+      (identifier))
+    (enum_member
+      (identifier)
+      (string)))
+  (error_declaration
+    (identifier)
+    (number)
+    (fields
+      (field
+        (identifier)
+        (type
+          (named_type
+            (qualified_name
+              (identifier))))))))
+
+==================
+endpoint
+==================
+
+endpoint get: GET "/todos/{id}" {
+  path id: TodoId
+  query expand: Bool = false
+  header etag: String?
+  returns Todo
+  errors NotFound, auth.Unauthorized
+  deprecated: true
+}
+
+---
+
+(source_file
+  (endpoint
+    (identifier)
+    (method)
+    (string)
+    (parameter
+      (identifier)
+      (type
+        (named_type
+          (qualified_name
+            (identifier)))))
+    (parameter
+      (identifier)
+      (type
+        (named_type
+          (qualified_name
+            (identifier))))
+      (value
+        (boolean)))
+    (parameter
+      (identifier)
+      (type
+        (optional_type
+          (named_type
+            (qualified_name
+              (identifier))))))
+    (returns
+      (type
+        (named_type
+          (qualified_name
+            (identifier)))))
+    (errors
+      (qualified_name
+        (identifier))
+      (qualified_name
+        (identifier)
+        (identifier)))
+    (setting
+      (identifier)
+      (value
+        (boolean)))))
+
+==================
+endpoint with body and status
+==================
+
+endpoint create: POST "/todos" {
+  body NewTodo
+  returns 201 Todo
+}
+
+---
+
+(source_file
+  (endpoint
+    (identifier)
+    (method)
+    (string)
+    (body
+      (type
+        (named_type
+          (qualified_name
+            (identifier)))))
+    (returns
+      (number)
+      (type
+        (named_type
+          (qualified_name
+            (identifier)))))))

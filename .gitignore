@@ -1,3 +1,3 @@
 /target
-target/
-.context/
+/.context
+dsl/node_modules/

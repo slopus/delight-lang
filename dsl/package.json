@@ -1,0 +1,14 @@
+{
+  "name": "delight-grammars",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The tree-sitter grammars of Delight. `npm run generate` after changing a grammar.js; `npm test` runs every corpus test.",
+  "license": "MIT",
+  "scripts": {
+    "generate": "for g in host store api; do (cd $g && tree-sitter generate) || exit 1; done",
+    "test": "for g in host store api; do (cd $g && tree-sitter test) || exit 1; done"
+  },
+  "devDependencies": {
+    "tree-sitter-cli": "0.27.3"
+  }
+}
