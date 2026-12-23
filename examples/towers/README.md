@@ -127,10 +127,11 @@ files: draw a new map, write two waves, and add a tower and an enemy. None had t
 
 | Writer | Map, waves and tower | What went wrong |
 |---|---|---|
-| first | valid at the first try | nothing |
+| first | valid | nothing of theirs; a check of ours refused `.` as ground, and ground is now a space |
 | second | valid at the first try | nothing |
 | third, a smaller model | valid | wrote `calls 1 Wisp`, which the grammar did not take; now it does |
 
+Each wrote in the language as it was then, and its wording changed a little between them.
 In all three maps, both ways led to the goal.
 
 ## What the checks catch
@@ -174,7 +175,9 @@ That interpreter and the code by hand then played the same 3,000 random games, 1
 million steps with 81,000 successful moves. After each step and each move everything was
 compared: money, lives, the random number, every enemy's place, health and effects, every
 tower. In the end there was no difference. The first runs found one thing the spec had
-forgotten, where the middle of a square is, and one slip in the code by hand.
+forgotten, where the middle of a square is, and one slip in the code by hand. When the spec
+changed after that, we changed the interpreter with it, in a few lines: the middle of a
+square, the moment an effect ends, and some names in the JSON.
 
 ## Best practices
 
