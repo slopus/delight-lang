@@ -133,7 +133,9 @@ The second engine described [below](#what-an-implementor-still-has-to-write), wh
 then played the last three for 20 matches each. All of their abilities were used.
 
 We also asked the fourth reader what happens in ten situations, such as who is hurt if two screens differ.
-All ten answers were right. The least certain one, at 65 percent, was whether a wall stops a bell.
+Nine answers were right. In the tenth, the reader knew that burning adds up, but guessed that each burn
+keeps its own time. The spec says that they share the longer one. Whether a wall stops a bell was a right
+answer, but at only 65 percent.
 
 What the readers misread, and what changed:
 
