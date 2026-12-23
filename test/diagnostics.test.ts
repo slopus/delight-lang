@@ -243,3 +243,32 @@ test('a broken definition is reported, not thrown', () => {
     rmSync(dir, { recursive: true });
   }
 });
+
+test('a check that says nothing the toolkit knows is reported, not ignored', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'delight-'));
+  const load = (checks: string) => {
+    writeFileSync(
+      join(dir, 'dsl.yaml'),
+      `module: x\ngrammar: x.ohm\nstart: X\nhighlight: { X: { $0: variable } }\nchecks: ${checks}\n`,
+    );
+    return () => loadDefinition(dir);
+  };
+  try {
+    writeFileSync(join(dir, 'x.ohm'), 'X <: Base { X = ident* }');
+    assert.doesNotThrow(load('[{ unique: name, on: x }]'));
+    for (const [checks, reason] of [
+      ['{ unique: name }', /`checks`: expected a list/],
+      ['[{ uniqe: name }]', /checks\[0\]: expected one of unique/],
+      ['[{ unique: name }, { unique: name, onn: x }]', /checks\[1\] \(unique\): unknown keys onn/],
+      ['[{ ref: name }]', /checks\[0\] \(ref\): `to` is missing/],
+      ['[{ unused: name }]', /checks\[0\] \(unused\): `by` is missing/],
+      ['[{ assert: { field: a, equal: 1 } }]', /checks\[0\]\.assert: unknown keys equal/],
+      ['[{ assert: { not: { any: [{ filed: a }] } } }]', /checks\[0\]\.assert\.not\.any\[0\]: unknown keys filed/],
+      ['[{ unique: name, severity: fatal }]', /`severity` is `error` or `warning`/],
+    ] as const) {
+      assert.throws(load(checks), (e) => e instanceof DefinitionError && reason.test(e.message), checks);
+    }
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});

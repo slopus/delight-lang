@@ -7,7 +7,7 @@ import * as ohm from 'ohm-js';
 import { parse as parseYaml } from 'yaml';
 
 import { readText, ROOT } from './assets.ts';
-import type { Check } from './checks.ts';
+import { type Check, readChecks } from './checks.ts';
 import { DefinitionError } from './diagnostics.ts';
 import { type Format, readFormat } from './format.ts';
 import { readHighlight, type RuleHighlight } from './highlight.ts';
@@ -48,9 +48,9 @@ function loadBase() {
   const dir = join(BUILTIN_DIR, 'base');
   const namespace = grammarsOf(join(dir, 'base.ohm'));
   const file = join(dir, 'base.yaml');
-  const yaml = readYaml(file) as { ast: Record<string, Template>; checks: Check[]; highlight: unknown; format: unknown };
+  const yaml = readYaml(file) as { ast: Record<string, Template>; checks: unknown; highlight: unknown; format: unknown };
   const format = readFormat(yaml.format, file, namespace['Base']!);
-  base = { namespace, ast: yaml.ast, checks: yaml.checks, highlight: readHighlight(yaml.highlight, file), format };
+  base = { namespace, ast: yaml.ast, checks: readChecks(yaml.checks, file), highlight: readHighlight(yaml.highlight, file), format };
   return base;
 }
 
@@ -104,9 +104,6 @@ export function loadDefinition(dir: string): Definition {
       throw new DefinitionError(`${file}: \`ast\` maps \`${rule}\`, which grammar ${grammar.name} has no rule for`);
     }
   }
-  if (d['checks'] !== undefined && !Array.isArray(d['checks'])) {
-    throw new DefinitionError(`${file}: \`checks\` must be a list`);
-  }
   if (d['highlight'] === undefined) {
     throw new DefinitionError(`${file}: \`highlight\` is missing: say which colour the names of each rule get`);
   }
@@ -119,7 +116,7 @@ export function loadDefinition(dir: string): Definition {
     start,
     ast: merged,
     format: new Map([...format, ...readFormat(d['format'], file, grammar)]),
-    checks: [...checks, ...((d['checks'] ?? []) as Check[])],
+    checks: [...checks, ...readChecks(d['checks'], file)],
     syntax: syntaxOf(file, {
       grammar,
       start,

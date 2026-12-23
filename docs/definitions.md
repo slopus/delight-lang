@@ -257,6 +257,7 @@ Without `field`, a condition tests the node itself.
 `delight verify <folder>` reports what is wrong with one.
 
 A definition that cannot be loaded (unreadable files, an invalid grammar, a
-start rule or mapped rule the grammar lacks, a name without a colour) is reported at the `use` line as
+start rule or mapped rule the grammar lacks, a name without a colour, a check
+that is not one of those above or has a key it does not take) is reported at the `use` line as
 `unknown-module`, with the reason. A mapping that refers to a child a rule
 does not have is reported at the block as `definition`.

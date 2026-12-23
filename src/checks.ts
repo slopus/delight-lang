@@ -112,6 +112,78 @@ interface Pending {
   span: Span;
 }
 
+const COMMON = ['on', 'within', 'when', 'unless', 'severity', 'code', 'message'];
+/** The keys of each check, by the one that names it, besides the common ones. */
+const KEYS: Record<string, string[]> = {
+  unique: ['namespace', 'declare', 'export'],
+  ref: ['to', 'builtins', 'arguments', 'target'],
+  same: [],
+  unused: ['by'],
+  assert: ['at'],
+};
+const REQUIRED: Record<string, string[]> = { unique: [], ref: ['to'], same: [], unused: ['by'], assert: [] };
+const CONDITION = ['field', 'exists', 'missing', 'equals', 'in', 'matches', 'min', 'max', 'rule', 'all', 'any', 'not'];
+
+/** A definition's `checks`, or a DefinitionError when one is not what docs/definitions.md describes. */
+export function readChecks(raw: unknown, file: string): Check[] {
+  const fail = (where: string, what: string): never => {
+    throw new DefinitionError(`${file}: ${where}: ${what}`);
+  };
+  const object = (value: unknown, where: string, known: string[]): Obj => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return fail(where, 'expected a mapping');
+    const unknown = Object.keys(value).filter((k) => !known.includes(k));
+    if (unknown.length) fail(where, `unknown keys ${unknown.join(', ')}; it takes ${known.join(', ')}`);
+    return value as Obj;
+  };
+  const list = (value: unknown, where: string): unknown[] => (Array.isArray(value) ? value : fail(where, 'expected a list'));
+  const condition = (value: unknown, where: string): void => {
+    const c = object(value, where, CONDITION);
+    if (!Object.keys(c).length) fail(where, 'expected a condition');
+    if (c['not'] !== undefined) condition(c['not'], `${where}.not`);
+    for (const key of ['all', 'any']) {
+      if (c[key] !== undefined) list(c[key], `${where}.${key}`).forEach((x, i) => condition(x, `${where}.${key}[${i}]`));
+    }
+  };
+  const common = (c: Obj, where: string): void => {
+    for (const key of ['when', 'unless']) if (c[key] !== undefined) condition(c[key], `${where}.${key}`);
+    if (c['severity'] !== undefined && c['severity'] !== 'error' && c['severity'] !== 'warning') {
+      fail(where, '`severity` is `error` or `warning`');
+    }
+  };
+
+  if (raw === undefined || raw === null) return [];
+  list(raw, '`checks`').forEach((value, i) => {
+    const where = `checks[${i}]`;
+    const kinds = Object.keys(KEYS);
+    const named = kinds.filter((k) => typeof value === 'object' && value !== null && k in value);
+    if (named.length !== 1) fail(where, `expected one of ${kinds.join(', ')}`);
+    const kind = named[0]!;
+    const check = object(value, `${where} (${kind})`, [kind, ...KEYS[kind]!, ...COMMON]);
+    common(check, where);
+    for (const key of REQUIRED[kind]!) if (check[key] === undefined) fail(`${where} (${kind})`, `\`${key}\` is missing`);
+    if (kind === 'assert') condition(check['assert'], `${where}.assert`);
+    if (kind === 'unused') object(check['by'], `${where}.by`, ['on', 'within']);
+    if (kind === 'same') {
+      const same = object(check['same'], `${where}.same`, ['left', 'right', 'missing', 'extra']);
+      for (const side of ['left', 'right']) object(same[side], `${where}.same.${side}`, ['field', 'regex']);
+    }
+    if (check['arguments'] !== undefined) {
+      object(check['arguments'], `${where}.arguments`, [
+        'ref', 'decl', 'optional', 'fields', 'partial', 'compare', 'message', 'code',
+      ]);
+    }
+    if (check['target'] !== undefined) {
+      list(check['target'], `${where}.target`).forEach((t, j) => {
+        const at = `${where}.target[${j}]`;
+        const target = object(t, at, COMMON);
+        if (target['when'] === undefined) fail(at, '`when` is missing');
+        common(target, at);
+      });
+    }
+  });
+  return raw as Check[];
+}
+
 const BLOCK = {};
 
 export class BlockChecker {
