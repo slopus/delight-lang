@@ -1,0 +1,291 @@
+// Deckbuilder games: single-player card battles, played as a run of fights.
+// The meaning of every line is in README.md.
+
+Deckbuilder <: Base {
+  Deckbuilder = Part*
+  Part = Hero | Turn | Limits | Level
+       | Card | Status | Keyword
+       | Enemy | Keepsake
+       | Road | Pool | Reward | Odds | Rest | Shop | Event
+
+  // Who plays, and by what rules.
+  Hero = kw<"hero"> title "{" HeroLine* "}"
+  HeroLine = Says
+           | kw<"has"> wholeNumber kw<"health">  -- health
+           | kw<"has"> wholeNumber kw<"coins">  -- coins
+           | kw<"carries"> title  -- carries
+           | startsWith wholeNumber title  -- card
+  Says = kw<"says"> string
+  Turn = everyTurn "{" Step* "}"
+  Step = kw<"gain"> wholeNumber kw<"energy">  -- energy
+       | kw<"draw"> wholeNumber cards  -- draw
+       | phase  -- named
+  Limits = everyFight "{" Limit* "}"
+  Limit = holdAtMost wholeNumber cards  -- hand
+        | faceAtMost wholeNumber kw<"enemies">  -- enemies
+        | roundDown  -- down
+        | roundUp  -- up
+  Level = kw<"level"> title Builds? "{" LevelLine* "}"
+  Builds = "," addsTo title
+  LevelLine = Change | AddToDeck
+            | changesNothing  -- nothing
+
+  // Cards, and the words on them.
+  Card = rarity cardType title "{" CardLine* "}"  -- normal
+       | kw<"burden"> title "{" CardLine* "}"  -- burden
+  rarity = kw<"starting"> | kw<"common"> | kw<"uncommon"> | kw<"rare"> | kw<"special">
+  cardType = kw<"attack"> | kw<"skill"> | kw<"habit">
+  CardLine = Cost | Upgrade | Has | When | If | Change | doesNothing | Do
+  Cost = kw<"costs"> wholeNumber kw<"energy"> NewAmount?  -- energy
+       | cannotBePlayed  -- never
+  Has = title Unless?
+  Unless = "," unlessUpgraded
+  Upgrade = alsoUpgraded title  -- keyword
+          | alsoUpgraded Act  -- act
+  Do = Act
+
+  Status = kw<"good"> kw<"status"> title "{" StatusLine* "}"  -- good
+         | kw<"bad"> kw<"status"> title "{" StatusLine* "}"  -- bad
+  StatusLine = WhenIt | Change | waits
+  Keyword = kw<"keyword"> title "{" KeywordLine* "}"
+  KeywordLine = afterPlaying "{" untilNextFight "}"  -- played
+              | stillHeld "{" untilNextFight "}"  -- held
+              | startsOnTop  -- first
+
+  // What happens by itself: to you, or to whoever has a status.
+  When = Moment Condition? Then
+  Condition = "," kw<"if"> Fact
+  Moment = at Edge ofYourTurn  -- turn
+         | at Edge ofEveryFight  -- fight
+         | wheneverYouPlay cardType  -- play
+         | wheneverYouPlay kw<"card">  -- card
+         | kw<"every"> nth cardType youPlayInTurn  -- nth
+         | wheneverYouAreHit  -- hit
+         | wheneverDefeated  -- defeated
+         | stillHeld  -- held
+  WhenIt = ItsMoment Then
+  ItsMoment = at Edge ofItsTurn  -- turn
+            | wheneverItIsHit  -- hit
+  Edge = kw<"start">  -- start
+       | kw<"end">  -- end
+  nth (a place such as 3rd) = places ("st" | "nd" | "rd" | "th")
+  places = digit+
+  Then = "," Act  -- one
+       | "{" Act+ "}"  -- many
+  If = kw<"if"> Fact Then
+  Fact = thisDefeatsIt  -- defeats
+       | anyEnemyPlans  -- plans
+       | itHas AtLeast? Thing  -- it
+       | youHave AtLeast? Thing  -- you
+  AtLeast = kw<"at"> kw<"least"> wholeNumber
+
+  // What a card, a move, a status or a keepsake does.
+  Act = kw<"deal"> wholeNumber kw<"damage"> Detail* NewAmount?  -- deal
+      | kw<"apply"> wholeNumber title Detail* NewAmount?  -- apply
+      | Actor? Verb wholeNumber Thing Each? NewAmount?  -- change
+      | Actor? (kw<"heals"> | kw<"heal">) wholeNumber kw<"health"> Each? NewAmount?  -- heal
+      | Actor? loseAll Thing  -- all
+      | loseBadStatuses  -- cleanse
+      | wholeNumber title wearsOff  -- wears
+      | kw<"draw"> wholeNumber cards Each? NewAmount?  -- draw
+      | kw<"add"> wholeNumber title Place NewAmount?  -- add
+      | kw<"shuffle"> wholeNumber title intoDrawPile NewAmount?  -- shuffle
+      | kw<"call"> wholeNumber title  -- call
+  Actor = kw<"it">  -- it
+        | theAttacker  -- attacker
+        | everyoneOnItsSide  -- side
+  Verb = (kw<"gains"> | kw<"gain">)  -- gain
+       | (kw<"loses"> | kw<"lose">)  -- lose
+  Thing = kw<"health">  -- health
+        | kw<"guard">  -- guard
+        | kw<"energy">  -- energy
+        | kw<"coins">  -- coins
+        | title  -- status
+  Place = toYourHand  -- hand
+        | toYourDiscardPile  -- discard
+  Detail = toAllEnemies  -- all
+         | toRandomEnemy  -- random
+         | toTheAttacker  -- attacker
+         | Each  -- each
+         | wholeNumber kw<"times">  -- times
+  Each = forEach Thing onIt  -- it
+       | forEach Thing youHave?  -- you
+  NewAmount = "," wholeNumber timesWhenUpgraded  -- times
+            | "," wholeNumber whenUpgraded  -- amount
+
+  // Rules that are different while something is there.
+  Change = Whose hitsDeal By kw<"damage"> Each? NewAmount?  -- dealt
+         | enemyHitsDeal By kw<"damage">  -- enemies
+         | hitsDeal By kw<"damage"> toIt  -- taken
+         | kw<"draw"> wholeNumber kw<"more"> cards everyTurn NewAmount?  -- draw
+         | kw<"gain"> wholeNumber kw<"more"> kw<"energy"> everyTurn NewAmount?  -- energy
+         | chooseFrom wholeNumber kw<"more"> cards afterEveryFight  -- offers
+         | restsHeal By kw<"health">  -- rests
+         | shopsCost By  -- shops
+         | enemiesHave By kw<"health">  -- health
+         | keepYourGuard  -- guard
+  Whose = kw<"your"> | kw<"its">
+  By = wholeNumber kw<"percent"> MoreOrLess  -- percent
+     | wholeNumber MoreOrLess  -- points
+  MoreOrLess = kw<"more">  -- more
+             | kw<"less">  -- less
+
+  // Enemies, and how they choose what to do next.
+  Enemy = kw<"enemy"> title "{" EnemyLine* "}"  -- normal
+        | kw<"boss"> title "{" EnemyLine* "}"  -- boss
+  EnemyLine = kw<"has"> Range kw<"health">  -- health
+            | firstTurn "," Pick  -- first
+            | theFirstTimeBelow wholeNumber kw<"percent"> kw<"health"> "," kw<"plan"> title kw<"instead">  -- below
+            | Move
+  Move = kw<"move"> title "{" MoveLine* "}"
+  MoveLine = nextTurn "," Pick  -- next
+           | doesNothing
+           | MoveDo
+  MoveDo = Act
+  Pick = Chance OtherChance* "," kw<"otherwise"> title  -- chances
+       | title  -- always
+  OtherChance = "," Chance
+  Chance = title wholeNumber percentOfTheTime
+  Range = wholeNumber kw<"to"> wholeNumber  -- between
+        | wholeNumber  -- exactly
+
+  Keepsake = kw<"starting"> kw<"keepsake"> title "{" KeepsakeLine* "}"  -- starting
+           | kw<"special"> kw<"keepsake"> title "{" KeepsakeLine* "}"  -- special
+           | kw<"keepsake"> title "{" KeepsakeLine* "}"  -- normal
+  KeepsakeLine = When | Change
+
+  // The run.
+  Road = theRoad "{" Stop* "}"
+  Stop = Visit OrVisit*
+  OrVisit = kw<"or"> Visit
+  Visit = (kw<"an"> | kw<"a"> | kw<"the">) Fight  -- fight
+        | (kw<"an"> | kw<"a">) kw<"event">  -- event
+        | kw<"a"> kw<"rest">  -- rest
+        | kw<"a"> kw<"shop">  -- shop
+  Fight = kw<"easy fight">  -- easy
+        | kw<"hard fight">  -- hard
+        | kw<"last fight">  -- last
+        | kw<"fight">  -- normal
+  Pool = Fights "{" Group* "}"
+  Fights = kw<"easy fights">  -- easy
+         | kw<"hard fights">  -- hard
+         | kw<"last fights">  -- last
+         | kw<"fights">  -- normal
+  Group = title AnotherEnemy*
+  AnotherEnemy = "," title
+  Reward = kw<"after"> (kw<"an"> | kw<"a">) Fight "{" RewardLine* "}"
+  RewardLine = kw<"gain"> Range kw<"coins">  -- coins
+             | chooseOneOf wholeNumber cards "," orNone  -- cards
+             | findRandomKeepsake  -- keepsake
+  Odds = eachCardIs "{" Odd* Otherwise "}"
+  Odd = rarity wholeNumber percentOfTheTime
+  Otherwise = kw<"otherwise"> rarity
+  Rest = everyRest "{" Choice* "}"
+  Shop = everyShop "{" ShopLine* "}"
+  ShopLine = kw<"sells"> wholeNumber rarity cards "," kw<"for"> Range coinsEach  -- cards
+           | kw<"sells"> wholeNumber (kw<"keepsakes"> | kw<"keepsake">) "," kw<"for"> Range coinsEach  -- keepsakes
+           | kw<"removes"> kw<"a"> kw<"card"> "," kw<"for"> wholeNumber kw<"coins">  -- removes
+  Event = kw<"event"> title "{" EventLine* "}"
+  EventLine = Says | Choice
+  Choice = kw<"choose"> string "{" ChoiceLine* "}"
+  ChoiceLine = kw<"costs"> wholeNumber kw<"coins">  -- costs
+             | Outcome
+  Outcome = kw<"heal"> wholeNumber ofYourFullHealth  -- part
+          | kw<"heal"> wholeNumber kw<"health">  -- heal
+          | kw<"lose"> wholeNumber kw<"health">  -- lose
+          | kw<"gain"> wholeNumber kw<"coins">  -- coins
+          | kw<"remove"> wholeNumber cards  -- remove
+          | kw<"upgrade"> wholeNumber cards  -- upgrade
+          | findRandomKeepsake  -- keepsake
+          | kw<"find"> title  -- find
+          | kw<"fight"> Group  -- fight
+          | wholeNumber percentOfTheTime "{" Outcome* "}" kw<"otherwise"> "{" Outcome* "}"  -- chance
+          | kw<"add"> wholeNumber title toYourDeck  -- add
+          | nothingHappens  -- nothing
+  AddToDeck = kw<"add"> wholeNumber title toYourDeck
+
+  cards = kw<"cards"> | kw<"card">
+  wholeNumber (a whole number) = digit+ ~(alnum | "_")
+
+  // Every word of a name has a capital, except little ones inside it, as in
+  // `Behind the Smoke`. That tells names from the words of the language.
+  title (a name with capitals, such as `Wax Wall`) = capital titleRest*
+  titleRest = " " (little " ")* capital
+  capital = "A".."Z" (alnum | "'" | "-")*
+  little = "an" | "a" | "and" | "at" | "by" | "for" | "from" | "in" | "of" | "on" | "the" | "to" | "with"
+
+  // Whole phrases of the language, each with one meaning.
+  everyTurn = kw<"every turn">
+  everyFight = kw<"every fight">
+  startsWith = kw<"starts with">
+  phase = kw<"everything at the start of your turn"> | kw<"play cards"> | kw<"everything at the end of your turn">
+       | kw<"discard your hand"> | kw<"lose unused energy"> | kw<"lose your guard">
+       | kw<"enemies lose their guard"> | kw<"enemies take their turns, from left to right">
+  holdAtMost = kw<"hold at most">
+  faceAtMost = kw<"face at most">
+  roundDown = kw<"round every fraction down">
+  roundUp = kw<"round every fraction up">
+  addsTo = kw<"adds to">
+  changesNothing = kw<"changes nothing">
+  cannotBePlayed = kw<"cannot be played">
+  doesNothing = kw<"does nothing">
+  unlessUpgraded = kw<"unless upgraded">
+  whenUpgraded = kw<"when upgraded">
+  timesWhenUpgraded = kw<"times when upgraded">
+  alsoUpgraded = "when upgraded, also" ~(alnum | "_")
+  waits = kw<"does nothing until a card uses it">
+  afterPlaying = kw<"after you play this">
+  stillHeld = kw<"if you still hold this at the end of your turn">
+  untilNextFight = kw<"it is gone until the next fight">
+  startsOnTop = kw<"this starts every fight on top of your draw pile">
+  at = kw<"at the">
+  ofYourTurn = kw<"of your turn">
+  ofItsTurn = kw<"of its turn">
+  ofEveryFight = kw<"of every fight">
+  wheneverYouPlay = kw<"whenever you play an"> | kw<"whenever you play a">
+  youPlayInTurn = kw<"you play in a turn">
+  wheneverYouAreHit = kw<"whenever you are hit">
+  wheneverItIsHit = kw<"whenever it is hit">
+  wheneverDefeated = kw<"whenever an enemy is defeated">
+  thisDefeatsIt = kw<"this defeats it">
+  anyEnemyPlans = kw<"any enemy plans to attack">
+  itHas = kw<"it has">
+  youHave = kw<"you have">
+  loseAll = kw<"loses all"> | kw<"lose all">
+  loseBadStatuses = kw<"lose every bad status">
+  wearsOff = kw<"wears off">
+  theAttacker = kw<"the attacker">
+  everyoneOnItsSide = kw<"everyone on its side">
+  toYourHand = kw<"to your hand">
+  toYourDiscardPile = kw<"to your discard pile">
+  toYourDeck = kw<"to your deck">
+  intoDrawPile = kw<"into your draw pile">
+  toAllEnemies = kw<"to all enemies">
+  toRandomEnemy = kw<"to a random enemy">
+  toTheAttacker = kw<"to the attacker">
+  toIt = kw<"to it">
+  onIt = kw<"on it">
+  forEach = kw<"for each">
+  hitsDeal = kw<"hits deal">
+  enemyHitsDeal = kw<"enemy hits deal">
+  chooseFrom = kw<"choose from">
+  afterEveryFight = kw<"after every fight">
+  restsHeal = kw<"rests heal">
+  shopsCost = kw<"shops cost">
+  enemiesHave = kw<"enemies have">
+  keepYourGuard = kw<"keep your guard every turn">
+  firstTurn = kw<"first turn">
+  nextTurn = kw<"next turn">
+  theFirstTimeBelow = kw<"the first time below">
+  percentOfTheTime = kw<"percent of the time">
+  theRoad = kw<"the road">
+  chooseOneOf = kw<"choose 1 of">
+  orNone = kw<"or none">
+  findRandomKeepsake = kw<"find a random keepsake">
+  eachCardIs = kw<"each card to choose from is">
+  everyRest = kw<"every rest">
+  everyShop = kw<"every shop">
+  coinsEach = kw<"coins each">
+  ofYourFullHealth = kw<"percent of your full health">
+  nothingHappens = kw<"nothing happens">
+}

@@ -1,0 +1,65 @@
+use "./defense"
+import "pier.delight"
+import "fishmarket.delight"
+import "breakwater.delight"
+import "lights.delight"
+import "harbour.delight"
+import "enemies.delight"
+import "effects.delight"
+import "art.delight"
+
+/// Every night the fog comes in from the sea, and wants the lighthouse dark.
+defense game
+
+title "Keep the Light"
+
+money is called "oil"
+lives are called "flames"
+
+play these maps in order {
+  The Pier
+  Fishmarket
+  Breakwater
+}
+
+legend {
+  A to Z are entrances
+  * is the goal
+  # is the path
+  + is a place to build
+  % is a blocked place to build, 50 money to clear
+  ~ looks like "water"
+  a space looks like "bare ground"
+}
+
+every map {
+  starts with 20 lives
+  gives 15 seconds to build before the first wave
+  gives 10 seconds to build after each cleared wave
+  one beat of a wave is 0.5 seconds
+}
+
+clearing a wave pays 5 percent interest, at most 40 money
+clearing a wave also pays 30 money
+calling a wave early pays 2 money for each second left to build
+selling a tower pays back 70 percent of all it cost
+
+stars {
+  1 star for winning
+  2 stars for keeping at least 60 percent of the lives
+  3 stars for keeping at least 90 percent of the lives
+}
+
+difficulty Calm {
+  enemies have 75 percent of their health
+}
+
+difficulty Rough {
+  is the normal game
+}
+
+difficulty Wild {
+  enemies have 140 percent of their health
+  enemies pay 80 percent of their money
+  starts with 10 lives
+}

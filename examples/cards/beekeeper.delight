@@ -1,0 +1,73 @@
+use "./deckbuilder"
+import "attacks.delight"
+import "skills.delight"
+import "habits.delight"
+import "words.delight"
+import "insects.delight"
+import "beasts.delight"
+import "queen.delight"
+import "keepsakes.delight"
+import "road.delight"
+import "events.delight"
+
+/// The Last Hive. Winter is coming, and one hive is still alive.
+/// Carry it to the warm valley, past everything that likes honey.
+deckbuilder beekeeper
+
+hero Tansy {
+  says "She hums to her bees, and they hum back."
+
+  has 70 health
+  has 60 coins
+  carries Old Smoker
+
+  starts with 5 Hive Tool
+  starts with 4 Wax Wall
+  starts with 1 Smoke Puff
+}
+
+hero Uncle Bram {
+  says "He has been stung by everything, and forgives nothing."
+
+  has 78 health
+  has 20 coins
+  carries Straw Hat
+
+  starts with 4 Hive Tool
+  starts with 4 Wax Wall
+  starts with 1 Poke the Nest
+  starts with 1 Flower Row
+}
+
+every turn {
+  gain 3 energy
+  draw 5 cards
+  everything at the start of your turn
+  play cards
+  everything at the end of your turn
+  discard your hand
+  lose unused energy
+  enemies lose their guard
+  enemies take their turns, from left to right
+  lose your guard
+}
+
+every fight {
+  hold at most 10 cards
+  face at most 4 enemies
+  round every fraction down
+}
+
+level Mild Autumn {
+  changes nothing
+}
+
+level Early Frost, adds to Mild Autumn {
+  enemies have 10 percent more health
+  rests heal 25 percent less health
+}
+
+level Hard Winter, adds to Early Frost {
+  enemy hits deal 15 percent more damage
+  add 1 Frostbite to your deck
+}

@@ -1,0 +1,43 @@
+use "./messenger"
+import "porch.delight"
+
+/// Starting a chat, and running one.
+messenger running
+
+to start a chat {
+  needs a connection "Connect to start a chat"
+  failed "The chat was not started"
+}
+
+to add people {
+  needs a connection "Connect to add people"
+  failed "Nobody was added"
+}
+
+to remove people {
+  needs a connection "Connect to remove people"
+  failed "Nobody was removed"
+}
+
+to leave {
+  needs a connection "Connect to leave"
+  failed "You are still in this chat"
+}
+
+to change the name or picture {
+  needs a connection "Connect to change this chat"
+  the first wins, others see "Someone just changed this chat"
+  failed "The chat was not changed"
+}
+
+to change disappearing messages {
+  needs a connection "Connect to change this"
+  the latest wins
+  failed "Disappearing messages were not changed"
+}
+
+to change roles {
+  needs a connection "Connect to change roles"
+  the first wins, others see "Someone just changed this role"
+  failed "The role was not changed"
+}

@@ -1,0 +1,47 @@
+use "./messenger"
+import "porch.delight"
+
+/// What people send. Any message can answer another and mention people. Its
+/// preview stands in the chat list, in notifications and above an answer.
+messenger messages
+
+message text {
+  words are text, at most 4000 characters
+
+  the sender can edit words
+  preview "{words}"
+}
+
+message photo {
+  photo is a picture
+  caption is text, optional, at most 1000 characters
+
+  the sender can edit caption
+  preview "Photo"
+  preview with caption "Photo: {caption}"
+}
+
+message voice {
+  recording is a sound
+
+  preview "Voice message"
+}
+
+message poll {
+  question is text, at most 300 characters
+  answers are 2 to 10 choices
+
+  each person picks one
+  preview "Poll: {question}"
+}
+
+deleted messages {
+  leave a mark for everyone
+  preview "This message was deleted"
+}
+
+disappearing messages {
+  a chat can choose 1 day, 7 days or 90 days
+  off in a new chat
+  the time starts at sending
+}

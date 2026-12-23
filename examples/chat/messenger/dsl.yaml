@@ -1,0 +1,599 @@
+module: example/messenger
+description: The state of a messaging app, its chats and messages, on every device and offline.
+grammar: messenger.ohm
+start: Messenger
+
+# The AST is described in README.md. Words may be left out on the page, never here.
+ast:
+  Messenger:
+    kind: messenger
+    chatList: { $single: $0, kind: chatList }
+    unread: { $single: $0, kind: unread }
+    notify: { $filter: $0, kind: notify }
+    muted: { $single: $0, kind: muted }
+    drafts: { $single: $0, kind: draft }
+    everyone: { $single: $0, kind: everyone, field: can, default: [] }
+    chats: { $filter: $0, kind: chat }
+    ends: { $filter: $0, kind: ends }
+    messages: { $filter: $0, kind: message }
+    deleted: { $single: $0, kind: deleted }
+    disappearing: { $single: $0, kind: disappearing }
+    changes: { $filter: $0, kind: change }
+    history: { $single: $0, kind: history }
+    keep: { $single: $0, kind: keep }
+
+  ChatList:
+    kind: chatList
+    first: { $single: $2, kind: first, field: value }
+    pins:
+      kind: pins
+      onTop: { $single: $2, kind: onTop, field: value, default: false }
+      most: { $single: $2, kind: pins, field: value }
+    archived: { $single: $2, kind: archived, field: value }
+  ChatListLine_newest: { kind: first, value: newest }
+  ChatListLine_unread: { kind: first, value: unread }
+  ChatListLine_pinned: { kind: onTop, value: true }
+  ChatListLine_pins: { kind: pins, value: $2 }
+  ChatListLine_returns: { kind: archived, value: { $or: [$1, returns] } }
+  ChatListLine_stay: { kind: archived, value: stays }
+  ExceptMuted: returns unless muted
+  Unread:
+    kind: unread
+    opensAt: { $single: $2, kind: opensAt, field: value }
+    icon: { $single: $2, kind: icon, field: value }
+  UnreadLine_unread: { kind: opensAt, value: first unread }
+  UnreadLine_newest: { kind: opensAt, value: newest }
+  UnreadLine_messages: { kind: icon, value: messages }
+  UnreadLine_chats: { kind: icon, value: chats }
+  Drafts:
+    kind: draft
+    everyDevice: { $single: $2, kind: follow, field: value, default: false }
+    preview: { $single: $2, kind: preview }
+  DraftLine_follow: { kind: follow, value: true }
+  DraftLine_preview: $0
+
+  Notify: { kind: notify, how: $0, about: $2 }
+  Loudness_sound: sound
+  Loudness_silent: silent
+  Loudness_never: never
+  Notice_message: { kind: notice, event: message, chat: $1 }
+  Notice_mention: { kind: notice, event: mention, chat: null }
+  Notice_reply: { kind: notice, event: reply, chat: null }
+  Notice_reaction: { kind: notice, event: reaction, chat: null }
+  Notice_vote: { kind: notice, event: vote, chat: null }
+  Notice_added: { kind: notice, event: added, chat: null }
+  Muted:
+    kind: muted
+    timesMs: { $single: $2, kind: times, field: ms, default: [] }
+    untilTurnedOn: { $single: $2, kind: times, field: always, default: false }
+    still: { $filter: $2, kind: still, field: value }
+    iconIgnoresRest: { $single: $2, kind: icon, field: value, default: false }
+  MutedLine_times: { kind: times, ms: $1, always: { $has: $2 } }
+  MutedLine_still: { kind: still, value: $1 }
+  MutedLine_icon: { kind: icon, value: true }
+  Still_mention: mention
+  Still_reply: reply
+
+  Everyone: { kind: everyone, can: [{ kind: right, name: $3 }] }
+  Chat:
+    kind: chat
+    name: $1
+    doc: $doc
+    people: { $single: $3, kind: people }
+    shows: { $filter: $3, kind: shows }
+    roles: { $filter: $3, kind: role }
+  ChatName: $0
+  Exactly: { kind: people, from: $0, to: $0 }
+  AtMost: { kind: people, from: 1, to: $2 }
+  Shows_typing: { kind: shows, what: typing }
+  Shows_online: { kind: shows, what: online }
+  Shows_read: { kind: shows, what: read }
+  Rank_all: { kind: role, name: everyone, rank: first, can: $3 }
+  Rank_first: { kind: role, name: $0, rank: first, can: $3 }
+  Rank_also: { kind: role, name: $0, rank: also, can: $4 }
+  May: { kind: right, name: $0 }
+  Ends_typing: { kind: ends, what: typing, afterMs: $2 }
+  Ends_online: { kind: ends, what: online, afterMs: $2 }
+
+  Message:
+    kind: message
+    name: $1
+    doc: $doc
+    fields: { $filter: $3, kind: field }
+    edits: { $filter: $3, kind: edit }
+    picks: { $single: $3, kind: picks, field: value }
+    preview: { $single: $3, kind: preview }
+    previewWith: { $filter: $3, kind: previewWith }
+  Holds_text: { kind: field, name: $0, optional: { $has: $3 }, type: text, atMost: $4, from: null, to: null }
+  Holds_picture: { kind: field, name: $0, optional: { $has: $4 }, type: picture, atMost: null, from: null, to: null }
+  Holds_sound: { kind: field, name: $0, optional: { $has: $4 }, type: sound, atMost: null, from: null, to: null }
+  Holds_choices: { kind: field, name: $0, optional: false, type: choices, atMost: null, from: $2, to: $4 }
+  Limit: $3
+  CanEdit: { kind: edit, field: $1 }
+  Picks_one: { kind: picks, value: one }
+  Picks_many: { kind: picks, value: any number }
+  Preview: { kind: preview, words: $1 }
+  PreviewWith: { kind: previewWith, field: $2, words: $3 }
+  Deleted:
+    kind: deleted
+    mark: { $single: $2, kind: mark, field: value }
+    preview: { $single: $2, kind: preview }
+  DeletedLine_mark: { kind: mark, value: true }
+  DeletedLine_none: { kind: mark, value: false }
+  DeletedLine_preview: $0
+  Disappearing:
+    kind: disappearing
+    timesMs: { $single: $2, kind: times, field: ms, default: [] }
+    newChatMs: { $get: { $single: $2, kind: newChat }, field: ms }
+    newChat: { $single: $2, kind: newChat, field: value }
+    from: { $single: $2, kind: from, field: value }
+  DisappearingLine_times: { kind: times, ms: $1 }
+  DisappearingLine_off: { kind: newChat, value: "off", ms: null }
+  DisappearingLine_on: { kind: newChat, value: "on", ms: $0 }
+  DisappearingLine_sending: { kind: from, value: sending }
+
+  Change:
+    kind: change
+    name: $1
+    doc: $doc
+    withinMs: { $single: $3, kind: within, field: value }
+    newReplacesOld: { $single: $3, kind: replaces, field: value, default: false }
+    offline: { $single: $3, kind: offline }
+    connection: { $single: $3, kind: connection, field: value }
+    wins: { $single: $3, kind: wins }
+    failed: { $single: $3, kind: failed, field: value }
+  ChangeLine_within: { kind: within, value: $2 }
+  ChangeLine_one: { kind: replaces, value: true }
+  ChangeLine_offline: { kind: offline, waitMs: $5 }
+  ChangeLine_online: { kind: connection, value: $1 }
+  ChangeLine_latest: { kind: wins, who: latest, othersSee: null }
+  ChangeLine_first: { kind: wins, who: first, othersSee: $3 }
+  ChangeLine_failed: { kind: failed, value: $1 }
+
+  History: { kind: history, atATime: $1 }
+  Keep: { kind: keep, kept: $2 }
+  Kept_chats: { kind: kept, what: chat, forMs: 0, after: leaving }
+  Kept_messages: { kind: kept, what: message, forMs: { $get: $1, field: forMs }, after: { $get: $1, field: after } }
+  Kept_pictures: { kind: kept, what: picture, forMs: { $get: $1, field: forMs }, after: { $get: $1, field: after } }
+  Kept_sounds: { kind: kept, what: sound, forMs: { $get: $1, field: forMs }, after: { $get: $1, field: after } }
+  Kept_drafts: { kind: kept, what: draft, forMs: { $get: $1, field: forMs }, after: { $get: $1, field: after } }
+  KeptFor_ever: { forMs: null, after: null }
+  KeptFor_time: { forMs: $1, after: $2 }
+  afterSending: sending
+  afterOpening: opening
+  afterChange: change
+
+  Durations: { $concat: [[$0], $1, { $or: [$2, []] }] }
+  AnotherDuration: $1
+  LastDuration: [$1]
+  Duration: { $duration: $text }
+  wholeNumber: { $number: $text }
+  sentence: $1
+  sentencePart: $0
+  hole: { kind: fieldUse, name: $1 }
+
+checks:
+  # Names. Every file of a program shares them.
+  - { unique: name, on: chat, declare: chat kind, export: shared }
+  - { unique: name, on: role, within: chat }
+  - { unique: name, on: message, declare: message, export: shared }
+  - { unique: name, on: field, within: message, declare: field }
+  - { unique: name, on: change, declare: change, export: shared }
+  - { unique: what, on: ends, declare: end, export: shared }
+  - { unique: what, on: kept, declare: kept, export: shared }
+  - { unique: what, on: shows, within: chat }
+  - unique: name
+    on: right
+    within: chat
+    code: already-can
+    message: "`{name}` is already allowed here; every role can do what the ones above it can"
+
+  # Every change: offline, failing, and two at once.
+  - assert: { any: [{ field: offline, missing: false }, { field: connection, missing: false }] }
+    on: change
+    at: name
+    code: needs-offline
+    message: "`{name}` does not say what happens offline: add `works offline` or `needs a connection`"
+  - assert: { any: [{ field: offline, missing: true }, { field: connection, missing: true }] }
+    on: change
+    at: connection
+    code: offline-or-not
+    message: "`{name}` works offline and needs a connection: keep one"
+  - assert: { field: failed, missing: false }
+    on: change
+    at: name
+    code: needs-failed
+    message: "`{name}` does not say what people see when it fails: add `failed`"
+  - assert: { field: wins, missing: false }
+    on: change
+    when:
+      field: name
+      in:
+        - edit their own message
+        - react
+        - vote
+        - change the name or picture
+        - change disappearing messages
+        - change roles
+    at: name
+    code: needs-winner
+    message: "two devices can `{name}` at once: say that `the latest wins` or `the first wins`"
+  - assert: { field: wins, missing: true }
+    on: change
+    unless:
+      field: name
+      in:
+        - edit their own message
+        - react
+        - vote
+        - change the name or picture
+        - change disappearing messages
+        - change roles
+    at: wins
+    code: no-contest
+    message: "two people who `{name}` do not get in each other's way, so nobody wins"
+  - assert: { not: { all: [{ field: offline, missing: false }, { field: wins.who, equals: first }] } }
+    on: change
+    at: wins
+    code: first-offline
+    message: "a change that waits offline is hardly ever the first: say `the latest wins`, or `needs a connection`"
+  - assert: { field: newReplacesOld, equals: false }
+    on: change
+    unless: { field: name, equals: react }
+    at: newReplacesOld
+    code: no-reaction
+    message: "only `react` is about reactions"
+  - assert: { field: withinMs, missing: true }
+    on: change
+    unless: { field: name, in: [edit their own message, delete their own message] }
+    at: withinMs
+    code: no-limit
+    message: "only editing and deleting a message of one's own can have a time limit"
+
+  # Rights.
+  - ref: name
+    on: right
+    to: change
+    code: undescribed
+    message: "nothing says how to `{value}`: add `to {value} {{ ... }}`"
+  - unused: name
+    on: change
+    by: { on: right }
+    code: nobody-can
+    message: "nobody can `{name}`"
+  - assert: { field: people, missing: false }
+    on: chat
+    at: name
+    code: needs-size
+    message: "`{name}` does not say how many people it holds: add `at most ... people`"
+  - assert: { field: "roles[*].can[name=send a message]", exists: true }
+    on: chat
+    at: name
+    code: nobody-sends
+    message: "nobody can `send a message` in a {name}"
+  - assert: { field: "roles[rank=first].can[name=leave]", exists: true }
+    on: chat
+    when: { field: people.from, equals: 1 }
+    at: name
+    code: cannot-leave
+    message: "the first role of a {name} cannot `leave` it"
+  - assert: { field: "roles[*].can[name=leave]", exists: false }
+    on: chat
+    when: { field: people.from, min: 2 }
+    at: name
+    code: cannot-leave
+    message: "a {name} always has the same people, so nobody can `leave` it"
+  - assert: { any: [{ field: "roles[*].can[name=change roles]", exists: false }, { field: "roles[rank=also]", exists: true }] }
+    on: chat
+    at: name
+    code: one-role
+    message: "a {name} has one role, so there are no roles to change"
+  - unique: rank
+    on: role
+    when: { field: rank, equals: first }
+    within: chat
+    code: role-order
+    message: "`{name}` is not the first role here: write `can also`"
+  - assert: { field: "roles[rank=first]", exists: true }
+    on: chat
+    at: name
+    code: role-order
+    message: "a {name} needs a first role, which everyone in it has: write `can`, not `can also`"
+
+  # Messages, and the words that stand for them.
+  - assert: { field: preview, missing: false }
+    on: message
+    at: name
+    code: needs-preview
+    message: "a {name} message has no `preview` for the chat list and notifications"
+  - assert: { field: preview, missing: false }
+    on: deleted
+    when: { field: mark, equals: true }
+    code: needs-preview
+    message: "a deleted message has no `preview` for the chat list"
+  - assert: { field: preview, missing: true }
+    on: deleted
+    when: { field: mark, equals: false }
+    at: preview
+    code: no-mark
+    message: "a message that leaves no mark has no preview"
+  - assert: { field: mark, missing: false }
+    on: deleted
+    code: needs-mark
+    message: "say whether deleted messages `leave a mark for everyone` or `leave no mark`"
+  - assert: { field: preview, missing: false }
+    on: draft
+    code: needs-preview
+    message: "a draft has no `preview` for the chat list"
+  - ref: name
+    on: fieldUse
+    within: preview
+    unless: { field: name, equals: draft }
+    to: field
+    target:
+      - when: { not: { field: type, equals: text } }
+        code: field-type
+        message: "a preview is text, and `{value}` is not"
+      - when: { field: optional, equals: true }
+        code: maybe-missing
+        message: "`{value}` may be missing: write `preview with {value}` for when it is there"
+  - ref: name
+    on: fieldUse
+    within: previewWith
+    to: field
+    target:
+      - when: { not: { field: type, equals: text } }
+        code: field-type
+        message: "a preview is text, and `{value}` is not"
+  - { unique: field, on: previewWith, within: message }
+  - ref: field
+    on: previewWith
+    to: field
+    target:
+      - when: { field: optional, equals: false }
+        code: always-there
+        message: "`{value}` is always there, so the plain `preview` would never be seen"
+  - ref: field
+    on: edit
+    to: field
+    target:
+      - when: { not: { field: type, equals: text } }
+        code: field-type
+        message: "only text can be edited, and `{value}` is not"
+  - assert: { field: atMost, missing: false }
+    on: field
+    when: { field: type, equals: text }
+    at: name
+    code: needs-limit
+    message: "`{name}` can be of any length: add `at most ... characters`"
+  - assert: { field: "fields[type=choices]", exists: false }
+    on: message
+    when: { field: picks, missing: true }
+    at: name
+    code: needs-picks
+    message: "say how many choices each person picks: add `each person picks one`"
+  - assert: { field: "fields[type=choices]", exists: true }
+    on: message
+    when: { field: picks, missing: false }
+    at: picks
+    code: needs-choices
+    message: "a {name} message has no choices to pick from"
+  - assert: { field: deleted, missing: false }
+    on: messenger
+    when: { field: messages, exists: true }
+    at: "messages[*]"
+    code: needs-deleted
+    message: "nothing says what a deleted message leaves: add `deleted messages`"
+  - assert:
+      all:
+        - { field: timesMs, exists: true }
+        - { field: newChat, missing: false }
+        - { field: from, missing: false }
+    on: disappearing
+    code: needs-times
+    message: "say the times `a chat can choose`, what holds `in a new chat`, and when `the time starts`"
+
+  # What rings.
+  - unique: event
+    on: notice
+    unless: { field: event, equals: message }
+    code: two-sounds
+    message: "`{event}` already has a place; it rings in one way"
+  - unique: chat
+    on: notice
+    when: { field: event, equals: message }
+    code: two-sounds
+    message: "a message in a {chat} already has a place; it rings in one way"
+  - { ref: chat, on: notice, to: chat kind }
+  - unused: name
+    on: chat
+    by: { on: notice }
+    code: needs-notify
+    message: "nothing says whether a message in a {name} notifies"
+  - assert:
+      all:
+        - { field: "notify[*].about[event=mention]", exists: true }
+        - { field: "notify[*].about[event=reply]", exists: true }
+        - { field: "notify[*].about[event=reaction]", exists: true }
+        - { field: "notify[*].about[event=vote]", exists: true }
+        - { field: "notify[*].about[event=added]", exists: true }
+    on: messenger
+    when: { field: chatList, missing: false }
+    at: chatList
+    code: needs-notify
+    message: "say whether a mention, a reply, a reaction, a vote and being added to a chat notify"
+  - { unique: "still[*]", on: muted }
+
+  # The chat list and what goes with it.
+  - assert:
+      all:
+        - { field: unread, missing: false }
+        - { field: muted, missing: false }
+        - { field: drafts, missing: false }
+    on: messenger
+    when: { field: chatList, missing: false }
+    at: chatList
+    code: needs-part
+    message: "next to `the chat list`, say what happens to `unread messages`, `muted chats` and `drafts`"
+  - assert: { all: [{ field: first, missing: false }, { field: archived, missing: false }] }
+    on: chatList
+    code: needs-part
+    message: "say which chat is first, and whether archived chats come back"
+  - assert:
+      any:
+        - all: [{ field: onTop, equals: true }, { field: most, missing: false }]
+        - all: [{ field: onTop, equals: false }, { field: most, missing: true }]
+    on: pins
+    code: needs-part
+    message: "say both that pinned chats are on top and how many pins there are at most"
+  - assert: { all: [{ field: opensAt, missing: false }, { field: icon, missing: false }] }
+    on: unread
+    code: needs-part
+    message: "say where a chat opens and what the app icon counts"
+  - assert: { field: timesMs, exists: true }
+    on: muted
+    code: needs-part
+    message: "say `for` how long a chat can be muted"
+
+  # What would be there forever.
+  - ref: what
+    on: shows
+    when: { field: what, in: [typing, online] }
+    to: end
+    code: never-ends
+    message: "nothing says when `{value}` ends, so it would show forever: add `{value} ends ...`"
+  - { unused: what, on: ends, by: { on: shows }, severity: warning, message: "no chat shows `{what}`" }
+  - ref: type
+    on: field
+    when: { field: type, in: [picture, sound] }
+    to: kept
+    code: kept-forever
+    message: "nothing says how long a {value} stays on the device: add it to `keep on the device`"
+  - ref: kind
+    on: draft
+    to: kept
+    code: kept-forever
+    message: "nothing says how long a draft stays on the device: add it to `keep on the device`"
+  - unused: what
+    on: kept
+    when: { field: what, in: [picture, sound] }
+    by: { on: field }
+    severity: warning
+    message: "no message has a {what}"
+  - assert:
+      all:
+        - { field: "kept[what=chat]", exists: true }
+        - { field: "kept[what=message]", exists: true }
+        - { field: "kept[what=draft]", exists: true }
+    on: keep
+    code: kept-forever
+    message: "say how long `chats`, `messages` and `drafts` stay on the device; `forever` is an answer"
+  - assert: { field: history, missing: false }
+    on: messenger
+    when: { field: keep, missing: false }
+    at: keep
+    code: needs-part
+    message: "what the device lets go of is loaded again: say how with `history loads ...`"
+
+# What a line is about is a type or a member, what people do is a function, and
+# what they read is a string. A whole phrase has one colour.
+highlight:
+  theChatList: keyword
+  unreadMessages: keyword
+  theDrafts: keyword
+  withSound: keyword
+  silently: keyword
+  neverNotify: keyword
+  mutedChats: keyword
+  deletedMessages: keyword
+  disappearingMessages: keyword
+  historyLoads: keyword
+  keepOnDevice: keyword
+  chatKind: type
+  Message: { $1: type }
+  Rank_first: { $0: label }
+  Rank_also: { $0: label }
+  Rank_all: { $0: label }
+
+  right: function
+  startChat: function
+
+  Holds_text: { $0: variable.member, $1: property, $2: type.builtin }
+  Holds_picture: { $0: variable.member, $1: property, $2: property, $3: type.builtin }
+  Holds_sound: { $0: variable.member, $1: property, $2: property, $3: type.builtin }
+  Holds_choices: { $0: variable.member, $1: property, $3: property, $5: type.builtin }
+  CanEdit: { $1: variable.member }
+  PreviewWith: { $0: property, $1: property, $2: variable.member }
+  Preview: { $0: property }
+  Optional: { $1: property }
+  Limit: { $1: property, $2: property, $4: property }
+  wholeNumber: number
+  unit: number
+  sentence: string
+  ChatListLine_pins: { $0: property, $1: property, $3: property }
+  Exactly: { $1: property }
+  AtMost: { $0: property, $1: property, $3: property }
+  MutedLine_times: { $0: property }
+  LastDuration: { $0: property }
+  ChangeLine_within: { $0: property, $1: property }
+  ChangeLine_offline: { $2: property, $3: property, $4: property }
+  ChangeLine_failed: { $0: property }
+  Kept_chats: { $0: variable.member }
+  Kept_messages: { $0: variable.member }
+  Kept_pictures: { $0: variable.member }
+  Kept_sounds: { $0: variable.member }
+  Kept_drafts: { $0: variable.member }
+  KeptFor_ever: { $0: constant.builtin }
+  KeptFor_time: { $0: property }
+
+  # Everything else is said in whole phrases.
+  newestFirst: property
+  unreadFirst: property
+  pinnedOnTop: property
+  latestPinFirst: property
+  oldestMakesRoom: property
+  archivedReturn: property
+  unlessMuted: property
+  archivedStay: property
+  opensAtUnread: property
+  opensAtNewest: property
+  iconMessages: property
+  iconChats: property
+  followYou: property
+  messageIn: property
+  mentionAnywhere: property
+  replyAnywhere: property
+  reactionToYours: property
+  voteInYours: property
+  youAreAdded: property
+  orUntilTurnedOn: property
+  stillNotify: property
+  aMention: property
+  aReply: property
+  iconCountsNothingElse: property
+  whoIsTyping: property
+  whoIsOnline: property
+  whoHasRead: property
+  afterLastKey: property
+  afterLastActivity: property
+  senderCanEdit: property
+  onePick: property
+  manyPicks: property
+  leaveMark: property
+  leaveNoMark: property
+  chatCanChoose: property
+  offInNewChat: property
+  inNewChat: property
+  startsAtSending: property
+  ofSending: property
+  newReplacesOld: property
+  worksOffline: property
+  needsConnection: property
+  latestWins: property
+  firstWins: property
+  othersSee: property
+  messagesAtATime: property
+  whileInThem: property
+  afterSending: property
+  afterOpening: property
+  afterChange: property
