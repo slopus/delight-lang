@@ -217,6 +217,57 @@ test('imports: problems are reported in their own file', () => {
   ]);
 });
 
+test('imports: a `shared` ref needs no block name', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'delight-'));
+  try {
+    writeFileSync(join(dir, 'x.ohm'), 'X <: Base { X = (Thing | Other | Use)*  Thing = kw<"thing"> ident  Other = kw<"other"> ident  Use = kw<"use"> ident }');
+    writeFileSync(
+      join(dir, 'dsl.yaml'),
+      `module: x
+grammar: x.ohm
+start: X
+ast:
+  Thing: { kind: thing, name: $1 }
+  Other: { kind: other, name: $1 }
+  Use: { kind: use, name: $1 }
+highlight: { Thing: { $1: type }, Other: { $1: type }, Use: { $1: variable } }
+checks:
+  - { unique: name, on: thing, namespace: names, declare: thing }
+  - { unique: name, on: other, namespace: names, declare: other }
+  - { ref: name, on: use, to: thing, shared: true }
+  - { unused: name, on: thing, by: { on: use } }
+`,
+    );
+    const use = `use "${dir}" as x\nuse "${dir}" as y\n`;
+    const output = program({
+      'main.delight': `${use}import "./a.delight"
+x main {
+  thing here
+  use here use far use both use other use none use mine
+  other mine
+}
+`,
+      'a.delight': `${use}import "./main.delight"
+x a { thing far thing both thing mine use here }
+y b { thing both other other thing idle }
+`,
+    });
+    assert.deepEqual(
+      output.diagnostics.map((d) => [d.file, d.range.start.line, d.range.start.column, d.code]),
+      [
+        ['a.delight', 4, 23, 'unused'],
+        ['a.delight', 5, 13, 'unused'],
+        ['a.delight', 5, 36, 'unused'],
+        ['main.delight', 6, 24, 'ambiguous'],
+        ['main.delight', 6, 33, 'wrong-kind'],
+        ['main.delight', 6, 43, 'unresolved'],
+      ],
+    );
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
 test('definitions from a folder', () => {
   const output = compile('use "./flags"\nflags f { flag x: Float = 1 }\n', {
     file: join(import.meta.dirname, '../examples/flags/app.delight'),

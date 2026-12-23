@@ -158,6 +158,7 @@ symbol `n` of block `b` with keyword `k` is visible elsewhere as `k.b.n`
 - ref: name                # path of the name; a list path checks each item
   on: named
   to: [type, typeParam]    # kinds of symbol it may resolve to
+  shared: true             # also look in the module's other blocks; false by default
   builtins: { String: 0, Map: 2 }   # names that always resolve, with their argument count
   arguments: { ref: "args[*]", decl: "params[*]", compare: count }   # see below
   target:                  # extra diagnostics depending on what it resolved to
@@ -171,7 +172,10 @@ An undotted name resolves through the scopes of enclosing nodes (from
 `unique ... within`), then the block; a declaration of an expected kind wins
 over one of another kind. A dotted name resolves against the exports of every
 block of the file and of the files it imports, directly or through another.
-Codes: `unresolved`, `wrong-kind`, `arguments`.
+With `shared`, an undotted name the block does not declare resolves the same way
+against the blocks of the same module, so a program split over several files
+reads as if it were one. A name that two of those blocks declare is `ambiguous`.
+Codes: `unresolved`, `wrong-kind`, `ambiguous`, `arguments`.
 
 `arguments` compares what the reference gives with what it resolved to:
 
