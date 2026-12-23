@@ -116,19 +116,22 @@ function formatFailed(file: string, e: unknown): number {
 
 function runVerify(args: string[]): number {
   const { files, definitions } = find(parse(args, {}).positionals);
-  let failed = false;
+  const broken: string[] = [];
   for (const id of definitions) {
     try {
       verifyDefinition(loadModule(id, process.cwd()));
     } catch (e) {
       if (!(e instanceof DefinitionError)) throw e;
-      failed = true;
       // The message starts with the file it is about, from the root.
-      console.error(e.message.replaceAll(process.cwd() + '/', ''));
+      const message = e.message.replaceAll(process.cwd() + '/', '');
+      broken.push(message);
+      console.error(message);
     }
   }
   const output = compileFiles(files);
-  if (report(output.diagnostics, '')) failed = true;
+  // What is wrong with a definition is said once, not for every file that uses it.
+  const said = (d: Diagnostic) => d.code === 'unknown-module' && broken.some((message) => d.message.endsWith(message));
+  const failed = report(output.diagnostics.filter((d) => !said(d)), '') || broken.length > 0;
   const errors = output.diagnostics.filter((d) => d.severity === 'error').length;
   const warnings = output.diagnostics.length - errors;
   const what = [

@@ -4,7 +4,7 @@
 
 import * as ohm from 'ohm-js';
 
-import { DefinitionError } from './diagnostics.ts';
+import { DefinitionError, didYouMean } from './diagnostics.ts';
 import type { Colour, RuleHighlight } from './highlight.ts';
 import type { Template } from './lower.ts';
 
@@ -132,7 +132,8 @@ class Converter {
 
   private known(rule: string): void {
     if (!(rule in this.source.grammar.rules)) {
-      throw new DefinitionError(`\`highlight\` colours \`${rule}\`, which the grammar has no rule for`);
+      const hint = didYouMean(rule, Object.keys(this.source.grammar.rules));
+      throw new DefinitionError(`\`highlight\` colours \`${rule}\`, which the grammar has no rule for${hint}`);
     }
     const h = this.source.highlight.get(rule)!;
     if (this.shapes.get(rule) === 'hidden' && ('whole' in h || [...h.children.keys()].some((n) => n !== 0))) {

@@ -55,13 +55,12 @@ Flags <: Base {
   misspelled option or a value of the wrong form is a syntax error that lists
   what was expected.
 - For names of several words, such as `the big storm`, write your own rule. List every
-  keyword that may follow such a name, also at the start of the next line's declaration if the
-  name can be the last thing on a line, or the name would swallow it:
+  keyword that can follow such a name on the same line, or the name would swallow it:
 
   ```ohm
   phrase (a name) = word (" " word)*
   word = ~reserved name
-  reserved = kw<"at"> | kw<"over"> | kw<"play"> | kw<"sound">
+  reserved = kw<"at"> | kw<"over">
   ```
 
   A reserved word can then not be part of any name, so keep the list short. The text in
@@ -356,20 +355,24 @@ Without `field`, a condition tests the node itself.
 
 ## Errors in a definition
 
-`delight verify <folder>` reports what is wrong with a definition, with the file and the line. That
-includes a mapping or a check that does not fit the rest:
+`delight verify <folder>` reports what is wrong with a definition, most of it with the line. That
+includes a mapping or a check that cannot fit the rest:
 
 - a mapped rule or case that the grammar lacks, a child that the rule does not have, or a
   template that does not exist
 - a check on a kind that no mapping makes, or on a field that kind does not have
-- a `ref` to a kind of symbol that is nearly one that is declared (it may be another module's, so
-  others pass)
 - a `{path}` in a message that is not there
 
-It cannot tell whether a mapping takes the *right* child: with `equals: $4` for `$3`, a
-keyword is where the value should be. So look at the output of `delight generate`, and verify a
-program with a mistake for every check.
+It reports only what is certain, so some mistakes are left for you to find:
+
+- **Kinds**, when a mapping takes one from the source (`kind: $0`): any kind may then exist.
+- **Later steps of a path.** For `type.name`, `name` only has to be a field of something. When a
+  program can write objects of its own (`Value`, or a mapping with `$object`), later steps are not
+  checked at all.
+- **The `to` of a `ref`**, since another module may declare it.
+- **The wrong child.** With `equals: $4` for `$3`, a keyword is where the value should be.
+
+So look at the output of `delight generate`, and verify a program with a mistake for every check.
 
 In a file that uses the definition, all of this is reported at the `use` line as `unknown-module`.
-What is wrong only for some programs, such as a list where a transform needs an object, is
-reported at the block as `definition`.
+What is wrong only for some programs is reported at the block as `definition`.

@@ -52,7 +52,7 @@ function loadBase() {
   const { value, place } = readYaml(file);
   const yaml = value as { ast: Record<string, Template>; checks: unknown; highlight: unknown; format: unknown };
   const format = readFormat(yaml.format, file, namespace['Base']!);
-  base = { namespace, ast: yaml.ast, checks: readChecks(yaml.checks, place), highlight: readHighlight(yaml.highlight, file), format };
+  base = { namespace, ast: yaml.ast, checks: readChecks(yaml.checks, place), highlight: readHighlight(yaml.highlight, place), format };
   return base;
 }
 
@@ -100,10 +100,11 @@ export function loadDefinition(dir: string): Definition {
   }
 
   const { namespace, ast, checks, highlight, format } = loadBase();
-  const grammar = grammarOf(join(dir, d['grammar'] as string), namespace, true);
+  const grammar = grammarOf(join(dir, d['grammar'] as string), namespace);
   const start = d['start'] as string;
   if (!Object.hasOwn(grammar.rules, start)) {
-    throw new DefinitionError(`${file}: start rule \`${start}\` is not in grammar ${grammar.name}`);
+    const hint = didYouMean(start, Object.keys(grammar.rules));
+    throw new DefinitionError(`${place(['start'])}: start rule \`${start}\` is not in grammar ${grammar.name}${hint}`);
   }
   const ownAst = (d['ast'] ?? {}) as Record<string, Template>;
   if (d['highlight'] === undefined) {
@@ -111,7 +112,15 @@ export function loadDefinition(dir: string): Definition {
   }
   const merged = { ...ast, ...ownAst };
   const ownChecks = readChecks(d['checks'], place);
-  const wrong = inconsistencies(grammar, ownAst, merged, ownChecks, checks, place);
+  const syntax = syntaxOf(file, {
+    grammar,
+    start,
+    ast: merged,
+    highlight: new Map([...highlight, ...readHighlight(d['highlight'], place)]),
+  });
+  // `$object` makes objects of any fields, here or for the `{ key: value }` of Base.
+  const open = JSON.stringify(ownAst).includes('"$object"') || syntax.rules.has('object');
+  const wrong = inconsistencies(grammar, ownAst, merged, ownChecks, checks, open, place);
   if (wrong.length) throw new DefinitionError(wrong.join('\n'));
   return {
     module: d['module'] as string,
@@ -122,12 +131,7 @@ export function loadDefinition(dir: string): Definition {
     ast: merged,
     format: new Map([...format, ...readFormat(d['format'], file, grammar)]),
     checks: [...checks, ...ownChecks],
-    syntax: syntaxOf(file, {
-      grammar,
-      start,
-      ast: merged,
-      highlight: new Map([...highlight, ...readHighlight(d['highlight'], file)]),
-    }),
+    syntax,
   };
 }
 
@@ -200,26 +204,33 @@ function grammarsOf(file: string, namespace?: ohm.Namespace): ohm.Namespace {
   }
 }
 
-function grammarOf(file: string, namespace: ohm.Namespace, extendsBase = false): ohm.Grammar {
+function grammarOf(file: string, namespace: ohm.Namespace): ohm.Grammar {
+  let source = '';
   try {
-    const source = readText(file);
-    if (extendsBase) grammarStart(source);
+    source = readText(file);
     return ohm.grammar(source, namespace);
   } catch (e) {
-    throw new DefinitionError(`${file}: ${(e as Error).message}`);
+    throw new DefinitionError(`${file}: ${grammarMistake(source) ?? (e as Error).message}`);
   }
 }
 
 
-/** Two mistakes for which Ohm reports dozens of others, or something unrelated. */
-function grammarStart(source: string): void {
-  const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, (comment) => comment.replace(/[^\n]/g, ' '));
+/** What is wrong with a grammar that Ohm refuses, for mistakes of which it reports only what follows. */
+function grammarMistake(source: string): string | null {
+  // Comments and strings may have brackets; each letter of them becomes a space.
+  const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*|"(?:\\.|[^"\\\n])*"/g, (text) => text.replace(/[^\n]/g, ' '));
   const head = /^\s*(\w+)\s*(?:<:\s*(\w+)\s*)?\{/.exec(code);
   if (head && head[2] !== 'Base') {
     const [, name, parent] = head;
-    throw new Error(`${parent ? `there is no grammar \`${parent}\` to extend` : 'the grammar must extend Base'}: write \`${name} <: Base {\``);
+    return `${parent ? `there is no grammar \`${parent}\` to extend` : 'the grammar must extend Base'}: write \`${name} <: Base {\``;
   }
-  // A rule's description, `phrase (a name) = ...`, is any text up to the next bracket.
-  const open = /^[ \t]*(\w+)(?:<[^>\n]*>)?[ \t]*\([^)\n]*$/m.exec(code);
-  if (open) throw new Error(`the description of \`${open[1]}\` is not closed: write \`${open[1]} (what it is) = ...\``);
+  const open: number[] = [];
+  const line = () => `line ${code.slice(0, open.at(-1)).split('\n').length}: this \`(\` is not closed`;
+  // The start of a rule, with its description, ends the one before.
+  for (const m of code.matchAll(/^[ \t]*\w+(?:<[^>\n]*>)?\s*(?:\([^)\n]*\))?\s*(?::=|\+=|=)|[()]/gm)) {
+    if (m[0] === '(') open.push(m.index);
+    else if (m[0] === ')') open.pop();
+    else if (open.length) return line();
+  }
+  return open.length ? line() : null;
 }

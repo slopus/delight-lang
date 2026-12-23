@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 
-import { BlockChecker, type Check, findCycles, type Shared, type Symbol, type Usages } from './checks.ts';
+import { BlockChecker, type Check, findCycles, isDotted, type Shared, type Symbol, type Usages } from './checks.ts';
 import { type Definition, hostGrammar, isBuiltin, loadModule, resolveModule } from './definition.ts';
 import { DefinitionError, type Diagnostic, didYouMean, Lines, type Severity, type Span } from './diagnostics.ts';
 import { lower, metaOf } from './lower.ts';
@@ -310,7 +310,7 @@ class Program {
       for (const { checker, module, checks } of unit.checkers) {
         const shares = checks.some((c) => 'unique' in c && c.export === 'shared');
         const lost = (name: string) =>
-          name.includes('.')
+          isDotted(name)
             ? unread || blocks.some((b) => name.startsWith(`${b.prefix}.`))
             : shares && (unread || blocks.some((b) => b.module === module));
         checker.link(visible, shared.get(module)!, lost);

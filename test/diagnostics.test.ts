@@ -562,7 +562,6 @@ test('a definition that disagrees with itself is reported with its line', () => 
     const cases: [file: 'dsl.yaml' | 'cues.ohm', from: string, to: string, message: string][] = [
       ['dsl.yaml', 'on: after, to', 'on: aftr, to', '14: this `ref` check: nothing has the kind `aftr`; did you mean `after`?'],
       ['dsl.yaml', 'ref: who', 'ref: whom', '15: this `ref` check: `leaves` has no field `whom`; did you mean `who`?'],
-      ['dsl.yaml', 'to: person', 'to: persn', '15: this `ref` check: no `unique` check declares `persn`; did you mean `person`?'],
       ['dsl.yaml', 'on: [after, leaves]', 'on: [after, leave]', '16: this `unused` check: nothing has the kind `leave`; did you mean `leaves`?'],
       ['dsl.yaml', 'severity: warning', 'message: "nobody uses {nme}"', '16: this `unused` check, in its message: `cue`, `person` have no field `nme`; did you mean `name`?'],
       ['dsl.yaml', 'severity: warning', 'when: { field: name, max: 2 minutes }', '16: this `unused` check: `max` is a number, such as a duration in milliseconds; not `2 minutes`'],
@@ -577,13 +576,16 @@ test('a definition that disagrees with itself is reported with its line', () => 
       ['dsl.yaml', 'ref: who', 'reff: who', '15: checks[3]: expected one of unique, ref, same, unused, cycle, assert, not reff, on, to; did you mean `ref`?'],
       ['cues.ohm', 'Cues <: Base', 'Cues', ' the grammar must extend Base: write `Cues <: Base {`'],
       ['cues.ohm', 'Cues <: Base', 'Cues <: Bas', ' there is no grammar `Bas` to extend: write `Cues <: Base {`'],
-      ['cues.ohm', 'Person = ', 'Person (somebody = ', ' the description of `Person` is not closed: write `Person (what it is) = ...`'],
+      ['cues.ohm', 'Person = ', 'Person (somebody = ', ' line 6: this `(` is not closed'],
+      ['cues.ohm', 'number After?', 'number (After?', ' line 3: this `(` is not closed'],
+      ['dsl.yaml', 'start: Cues', 'start: Cue_s', '3: start rule `Cue_s` is not in grammar Cues; did you mean `Cues`?'],
+      ['dsl.yaml', '$1: type', '$1: typ', '21: `highlight` of `Person`, `$1`: unknown colour `typ`; did you mean `type`?; use one of'],
     ];
     for (const [file, from, to, message] of cases) {
       assert.ok(CUES[file].includes(from), from);
       write({ ...CUES, [file]: CUES[file].replace(from, to) });
       assert.throws(() => loadDefinition(dir), (e) => {
-        assert.equal((e as Error).message, `${join(dir, file)}:${message}`);
+        assert.equal((e as Error).message.slice(0, dir.length + file.length + message.length + 2), `${join(dir, file)}:${message}`);
         return e instanceof DefinitionError;
       });
     }
@@ -640,4 +642,28 @@ test('a misspelled keyword', () => {
   assert.deepEqual(message('use "delight/store"\nstroe app { }\n'), ['`stroe` is not a module this file uses; did you mean `store`?']);
   assert.deepEqual(message('api a { }\n'), ['`api` is not a module this file uses; add `use "delight/api"`']);
   assert.deepEqual(message('show a { }\n'), ['`show` is not a module this file uses; add a `use` line for it']);
+});
+
+test('a definition that may be right loads', () => {
+  const cases: [grammar: string, yaml: string][] = [
+    // A rule over several lines, a bracket in a string, and a description with an apostrophe.
+    ['X = (kw<"play">\n    string (kw<"softly">\n      | kw<"loudly">)? "(")*\n  rest (a person\'s (name) = letter', 'ast: {}'],
+    // Base's `{ key: value }` has any fields.
+    ['X = kw<"set"> Value', 'ast: { X: { kind: x, opts: $1, shade: { $get: $1, field: shade } } }\nchecks: [{ assert: { field: opts.colour, exists: true }, on: x }]'],
+    // Another module may declare a kind of symbol with nearly the same name.
+    ['X = string', 'ast: { X: { kind: x, name: $0 } }\nchecks: [{ unique: name, on: x, declare: stage }, { ref: name, on: x, to: state }]'],
+    // Kinds from the source.
+    ['X = string', 'ast: { X: { kind: { $or: [$0, plain] }, name: $0 } }\nchecks: [{ unique: name, on: loud }]'],
+    ['X = string', 'ast: { X: { kind: { $literal: sound }, name: $0 } }\nchecks: [{ unique: name, on: sound }]'],
+    // Fields written out.
+    ['X = string', 'ast: { X: { kind: x, limits: { $literal: { most: 3 } } } }\nchecks: [{ assert: { field: limits.most, max: 3 }, on: x }]'],
+    // One of the checks that declare a symbol takes any node.
+    ['X = string', 'ast: { X: { kind: x, name: $0, big: true } }\nchecks: [{ unique: name, declare: d }, { ref: name, on: x, to: d, target: [{ when: { field: small, equals: 1 } }] }]'],
+  ];
+  inFolder((write, dir) => {
+    for (const [grammar, yaml] of cases) {
+      write({ 'x.ohm': `X <: Base {\n  ${grammar}\n}`, 'dsl.yaml': `module: x\ngrammar: x.ohm\nstart: X\nhighlight: {}\n${yaml}\n` });
+      assert.doesNotThrow(() => loadDefinition(dir), `${grammar}\n${yaml}`);
+    }
+  });
 });

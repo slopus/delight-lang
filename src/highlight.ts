@@ -1,6 +1,7 @@
 // Colours: what a definition's `highlight` may say. See docs/definitions.md.
 
-import { DefinitionError } from './diagnostics.ts';
+import type { Place } from './consistency.ts';
+import { DefinitionError, didYouMean } from './diagnostics.ts';
 
 /** The capture names a definition may use, the common ones of tree-sitter editors. */
 export const COLOURS = [
@@ -49,13 +50,13 @@ export interface Colour {
 export type RuleHighlight = { whole: Colour[] } | { children: Map<number, Colour[]> };
 
 /** Reads the `highlight` section of a definition file. */
-export function readHighlight(raw: unknown, file: string): Map<string, RuleHighlight> {
+export function readHighlight(raw: unknown, place: Place): Map<string, RuleHighlight> {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    throw new DefinitionError(`${file}: \`highlight\` must say which colour the names of each rule get`);
+    throw new DefinitionError(`${place(['highlight'])}: \`highlight\` must say which colour the names of each rule get`);
   }
   const out = new Map<string, RuleHighlight>();
   for (const [rule, value] of Object.entries(raw)) {
-    const where = `${file}: \`highlight\` of \`${rule}\``;
+    const where = `${place(['highlight', rule])}: \`highlight\` of \`${rule}\``;
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
       out.set(rule, { whole: colours(value, where) });
       continue;
@@ -79,7 +80,7 @@ function colours(raw: unknown, where: string): Colour[] {
       throw new DefinitionError(`${where}: expected a colour, or \`{ in: [...], as: colour }\``);
     }
     if (!COLOURS.includes(c['as'])) {
-      throw new DefinitionError(`${where}: unknown colour \`${c['as']}\`; use one of ${COLOURS.join(', ')}`);
+      throw new DefinitionError(`${where}: unknown colour \`${c['as']}\`${didYouMean(c['as'], COLOURS)}; use one of ${COLOURS.join(', ')}`);
     }
     const unknown = Object.keys(c).filter((k) => !['as', 'in', 'matches'].includes(k));
     if (unknown.length) throw new DefinitionError(`${where}: unknown keys ${unknown.join(', ')}`);

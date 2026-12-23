@@ -15,47 +15,61 @@ export type Place = (path: (string | number)[]) => string;
 const isObject = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const list = <T>(v: T | T[] | undefined): T[] => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
 
-/** The kinds a mapping makes, each with its fields; and every field of any object it makes. */
+/**
+ * The kinds a mapping makes, each with its fields; and every field of any object it makes.
+ * A kind that comes from the source, such as `kind: $0`, can be anything.
+ */
 class Shapes {
-  readonly kinds = new Map<string, Set<string>>();
   readonly fields = new Set<string>();
-  /** The words of the grammar: a kind taken from the source, such as `kind: $0`, is one of them. */
-  private readonly words: Set<string>;
-
-  constructor(words: Set<string>) {
-    this.words = words;
-  }
+  private readonly kinds = new Map<string, Set<string>>();
+  /** The fields of nodes whose kind comes from the source; null without such nodes. */
+  private computed: Set<string> | null = null;
 
   add(t: Template): void {
     if (Array.isArray(t)) t.forEach((x) => this.add(x));
-    if (!isObject(t) || Object.hasOwn(t, '$literal')) return;
-    if (!Object.keys(t).some((k) => k.startsWith('$'))) {
-      const keys = Object.keys(t);
-      for (const key of keys) this.fields.add(key);
-      const { kind } = t;
-      const literal = typeof kind === 'string' && !kind.startsWith('$');
-      const kinds = kind === undefined ? [] : literal ? [kind] : this.words;
-      for (const k of kinds) this.kinds.set(k, new Set([...(this.kinds.get(k) ?? []), ...keys]));
-    }
+    if (!isObject(t)) return;
+    if (!Object.keys(t).some((k) => k.startsWith('$'))) this.object(t);
     Object.values(t).forEach((x) => this.add(x));
+  }
+
+  private object(t: Obj): void {
+    const keys = Object.keys(t);
+    for (const key of keys) this.fields.add(key);
+    if (t['kind'] === undefined) return;
+    const kind = isObject(t['kind']) && Object.hasOwn(t['kind'], '$literal') ? t['kind']['$literal'] : t['kind'];
+    if (typeof kind === 'string' && !kind.startsWith('$')) this.kinds.set(kind, new Set([...(this.kinds.get(kind) ?? []), ...keys]));
+    else this.computed = new Set([...(this.computed ?? []), ...keys]);
+  }
+
+  /** What is certainly wrong with the kind `name`, or null. */
+  unknown(name: string): string | null {
+    return this.computed || this.kinds.has(name) ? null : `nothing has the kind \`${name}\`${didYouMean(name, this.kinds.keys())}`;
+  }
+
+  /** The fields nodes of `kinds` may have, or null when nobody knows. */
+  of(kinds: string[]): Set<string> | null {
+    if (!kinds.length) return this.fields;
+    if (!kinds.every((k) => this.kinds.has(k))) return null;
+    return new Set([...kinds.flatMap((k) => [...this.kinds.get(k)!]), ...(this.computed ?? [])]);
   }
 }
 
-/** Every way `own` and `checks` disagree with the rest of the definition, each with its place. */
+/**
+ * Every way `own` and `checks` certainly disagree with the rest of the definition, each with its
+ * place. What only might be wrong is not here, because a definition with one of these does not load.
+ * `open` says that a program can have objects with any fields.
+ */
 export function inconsistencies(
   grammar: Grammar,
   own: Record<string, Template>,
   ast: Record<string, Template>,
   checks: Check[],
   inherited: Check[],
+  open: boolean,
   place: Place,
 ): string[] {
   const found: string[] = [];
-  // Ohm keeps a grammar's text, though its types do not say so.
-  const { source } = grammar as unknown as { source: { contents: string } };
-  const shapes = new Shapes(new Set([...source.contents.matchAll(/"([^"\n]+)"/g)].map((m) => m[1]!)));
-  // Fields of an object made from entries are not known before there is a program.
-  const open = JSON.stringify(own).includes('"$object"');
+  const shapes = new Shapes();
   for (const t of Object.values(ast)) shapes.add(t);
 
   /** The names of the grammar's rules, those it inherits too, which `Object.keys` leaves out. */
@@ -63,9 +77,8 @@ export function inconsistencies(
   for (const rule in grammar.rules) rules.push(rule);
 
   const kind = (name: unknown, where: string) => {
-    if (typeof name === 'string' && !shapes.kinds.has(name)) {
-      found.push(`${where}: nothing has the kind \`${name}\`${didYouMean(name, shapes.kinds.keys())}`);
-    }
+    const wrong = typeof name === 'string' ? shapes.unknown(name) : null;
+    if (wrong) found.push(`${where}: ${wrong}`);
   };
   const anyField = (name: unknown, where: string) => {
     if (typeof name === 'string' && !open && !shapes.fields.has(name)) {
@@ -123,8 +136,7 @@ export function inconsistencies(
   /** `kinds` are those the path starts at; none given means any. */
   const path = (p: unknown, kinds: string[], where: string) => {
     if (typeof p !== 'string') return;
-    const known = kinds.filter((k) => shapes.kinds.has(k));
-    if (kinds.length && !known.length) return; // Reported as an unknown kind.
+    const own = shapes.of(kinds);
     p.split('.').forEach((segment, i) => {
       if (segment === '' || segment === '@keys') return;
       const m = /^([A-Za-z_]\w*)(?:\[(?:\*|(\w+)=[^\]]*)\])?$/.exec(segment);
@@ -133,10 +145,11 @@ export function inconsistencies(
         return;
       }
       if (i > 0 && open) return;
-      const fields = i > 0 || !known.length ? shapes.fields : new Set(known.flatMap((k) => [...shapes.kinds.get(k)!]));
-      if (!fields.has(m[1]!)) {
-        const owner = i > 0 || !known.length ? 'nothing' : known.map((k) => `\`${k}\``).join(', ');
-        const what = owner === 'nothing' ? 'nothing has a field' : `${owner} ${known.length > 1 ? 'have' : 'has'} no field`;
+      // What a field holds is not worked out, so a later step may be a field of anything.
+      const fields = i > 0 ? shapes.fields : own;
+      if (fields && !fields.has(m[1]!)) {
+        const owners = i > 0 ? [] : kinds.map((k) => `\`${k}\``);
+        const what = owners.length ? `${owners.join(', ')} ${owners.length > 1 ? 'have' : 'has'} no field` : 'nothing has a field';
         found.push(`${where}: ${what} \`${m[1]}\`${didYouMean(m[1]!, fields)}`);
       } else if (m[2] !== undefined) anyField(m[2], where);
     });
@@ -171,18 +184,13 @@ export function inconsistencies(
     }
   };
 
-  const all = [...inherited, ...checks];
-  const symbols = new Map<string, string[]>();
-  for (const c of all) {
-    if ('unique' in c && c.declare !== undefined) symbols.set(c.declare, [...(symbols.get(c.declare) ?? []), ...list(c.on)]);
+  /** The kinds that declare each symbol, or null when any kind may. Another module may declare others. */
+  const symbols = new Map<string, string[] | null>();
+  for (const c of [...inherited, ...checks]) {
+    if (!('unique' in c) || c.declare === undefined) continue;
+    const before = symbols.get(c.declare);
+    symbols.set(c.declare, c.on === undefined || before === null ? null : [...(before ?? []), ...list(c.on)]);
   }
-  const symbol = (names: string | string[], where: string) => {
-    for (const name of list(names)) {
-      // Another module may declare it, so only what looks like a slip is one.
-      const near = symbols.has(name) ? '' : didYouMean(name, symbols.keys());
-      if (near) found.push(`${where}: no \`unique\` check declares \`${name}\`${near}`);
-    }
-  };
 
   checks.forEach((c, i) => {
     const type = ['unique', 'ref', 'same', 'unused', 'cycle', 'assert'].find((k) => k in c)!;
@@ -212,14 +220,11 @@ export function inconsistencies(
     }
     if (!('ref' in c)) return;
     path(c.ref, on, where);
-    symbol(c.to, where);
-    // Nothing is known of what other modules declare.
-    const known = list(c.to).every((s) => symbols.has(s));
+    const known = list(c.to).every((s) => symbols.get(s));
     const target = list(c.to).flatMap((s) => symbols.get(s) ?? []);
     if (c.scope) {
       for (const k of list(c.scope.of)) kind(k, where);
       path(c.scope.name, list(c.scope.of), where);
-      symbol(c.scope.to, where);
     }
     for (const k of c.after?.branches ?? []) kind(k, where);
     for (const text of [c.after?.early, c.after?.skipped]) message(text, vars, on, where);

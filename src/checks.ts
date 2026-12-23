@@ -290,7 +290,7 @@ export class BlockChecker {
     for (const p of this.pending) {
       const { scope } = p.check;
       const to = list(p.check.to);
-      const dotted = p.name.includes('.') ? globals.get(p.name) : undefined;
+      const dotted = isDotted(p.name) ? globals.get(p.name) : undefined;
       if (scope && !dotted) {
         const from = [p.node, ...p.ancestors].find((a) => list(scope.of).includes(String(a['kind'])));
         const name = from && get(from, scope.name)[0]?.v;
@@ -310,7 +310,7 @@ export class BlockChecker {
       if (!symbol && lost(p.name)) continue;
       const near = symbol
         ? []
-        : p.name.includes('.')
+        : isDotted(p.name)
           ? [...globals].map(([name, s]) => ({ ...s, name }))
           : [...[...p.ancestors, BLOCK].flatMap((o) => [...(this.scopes.get(o)?.values() ?? [])].flat()), ...[...shared.values()].flat()];
       this.resolved(p, symbol, near);
@@ -465,7 +465,7 @@ export class BlockChecker {
     const { check, name, node, span } = p;
     const to = list(check.to);
     if (!symbol) {
-      const where = name.includes('.') ? 'by any block of this file or its imports' : 'here';
+      const where = isDotted(name) ? 'by any block of this file or its imports' : 'here';
       const hint = didYouMean(name, near.filter((s) => to.includes(s.kind)).map((s) => s.name));
       this.report(check, span, 'unresolved', `\`${name}\` is not declared ${where}`, node, { value: name }, hint);
       return;
@@ -642,6 +642,11 @@ export function findCycles(checkers: BlockChecker[], checks: Check[]): void {
     };
     for (const node of next.keys()) if (!done.has(node)) visit(node);
   });
+}
+
+/** Whether a name points into another block, such as `api.todos.Todo`; a number such as `2.5` does not. */
+export function isDotted(name: string): boolean {
+  return name.includes('.') && !/^-?\d/.test(name);
 }
 
 function list(v: string | string[]): string[] {
