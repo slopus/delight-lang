@@ -56,5 +56,5 @@ are in the git history.
 
 ## Mistakes
 
-24. A mistake in a definition is reported when it loads, with its file and line: a check or mapping that names a kind, field, rule or child that the definition does not have never passes silently.
+24. A mistake in a definition is reported when it loads, with its file and, where possible, its line: a check or mapping that names a kind, field, rule or child that the definition cannot have. A definition that may be right always loads. See [docs/definitions.md](docs/definitions.md#errors-in-a-definition).
 25. A problem is reported once, where it is. What only follows from it, such as names from a file that could not be read, is not reported. A misspelled name comes with the one that was probably meant.

@@ -64,7 +64,6 @@ export function inconsistencies(
   own: Record<string, Template>,
   ast: Record<string, Template>,
   checks: Check[],
-  inherited: Check[],
   open: boolean,
   place: Place,
 ): string[] {
@@ -184,14 +183,6 @@ export function inconsistencies(
     }
   };
 
-  /** The kinds that declare each symbol, or null when any kind may. Another module may declare others. */
-  const symbols = new Map<string, string[] | null>();
-  for (const c of [...inherited, ...checks]) {
-    if (!('unique' in c) || c.declare === undefined) continue;
-    const before = symbols.get(c.declare);
-    symbols.set(c.declare, c.on === undefined || before === null ? null : [...(before ?? []), ...list(c.on)]);
-  }
-
   checks.forEach((c, i) => {
     const type = ['unique', 'ref', 'same', 'unused', 'cycle', 'assert'].find((k) => k in c)!;
     const where = `${place(['checks', i])}: this \`${type}\` check`;
@@ -216,12 +207,10 @@ export function inconsistencies(
     }
     if ('unused' in c || 'cycle' in c) {
       path('unused' in c ? c.unused : c.cycle, on, where);
-      for (const k of [...list(c.by.on), ...list(c.by.within)]) kind(k, where);
     }
     if (!('ref' in c)) return;
     path(c.ref, on, where);
-    const known = list(c.to).every((s) => symbols.get(s));
-    const target = list(c.to).flatMap((s) => symbols.get(s) ?? []);
+    // `to`, and fields of what it resolves to, may be another module's.
     if (c.scope) {
       for (const k of list(c.scope.of)) kind(k, where);
       path(c.scope.name, list(c.scope.of), where);
@@ -232,17 +221,14 @@ export function inconsistencies(
       const a = c.arguments;
       path(a.ref, on, where);
       path(a.partial, on, where);
-      if (known) for (const p of [a.decl, a.optional, ...(a.fields ?? [])]) path(p, target, where);
       message(a.message, [...vars, 'expected', 'given'], on, where);
     }
     for (const t of c.target ?? []) {
-      if (known) condition(t.when, target, where);
       message(t.message, vars, on, where);
     }
     for (const x of c.compare ?? []) {
       for (const k of list(x.of)) kind(k, where);
       path(x.ref, x.of === undefined ? on : list(x.of), where);
-      if (known) path(x.decl, target, where);
       condition(x.when, on, where);
       condition(x.unless, on, where);
       message(x.message, [...vars, 'here', 'there'], on, where);

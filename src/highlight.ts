@@ -80,7 +80,7 @@ function colours(raw: unknown, where: string): Colour[] {
       throw new DefinitionError(`${where}: expected a colour, or \`{ in: [...], as: colour }\``);
     }
     if (!COLOURS.includes(c['as'])) {
-      throw new DefinitionError(`${where}: unknown colour \`${c['as']}\`${didYouMean(c['as'], COLOURS)}; use one of ${COLOURS.join(', ')}`);
+      throw new DefinitionError(`${where}: unknown colour \`${c['as']}\`${didYouMean(c['as'], COLOURS) || `; use one of ${COLOURS.join(', ')}`}`);
     }
     const unknown = Object.keys(c).filter((k) => !['as', 'in', 'matches'].includes(k));
     if (unknown.length) throw new DefinitionError(`${where}: unknown keys ${unknown.join(', ')}`);

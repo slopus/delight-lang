@@ -562,7 +562,6 @@ test('a definition that disagrees with itself is reported with its line', () => 
     const cases: [file: 'dsl.yaml' | 'cues.ohm', from: string, to: string, message: string][] = [
       ['dsl.yaml', 'on: after, to', 'on: aftr, to', '14: this `ref` check: nothing has the kind `aftr`; did you mean `after`?'],
       ['dsl.yaml', 'ref: who', 'ref: whom', '15: this `ref` check: `leaves` has no field `whom`; did you mean `who`?'],
-      ['dsl.yaml', 'on: [after, leaves]', 'on: [after, leave]', '16: this `unused` check: nothing has the kind `leave`; did you mean `leaves`?'],
       ['dsl.yaml', 'severity: warning', 'message: "nobody uses {nme}"', '16: this `unused` check, in its message: `cue`, `person` have no field `nme`; did you mean `name`?'],
       ['dsl.yaml', 'severity: warning', 'when: { field: name, max: 2 minutes }', '16: this `unused` check: `max` is a number, such as a duration in milliseconds; not `2 minutes`'],
       ['dsl.yaml', 'severity: warning', 'when: { field: name, rule: idnt }', '16: this `unused` check: grammar Cues has no rule `idnt`; did you mean `ident`?'],
@@ -579,7 +578,7 @@ test('a definition that disagrees with itself is reported with its line', () => 
       ['cues.ohm', 'Person = ', 'Person (somebody = ', ' line 6: this `(` is not closed'],
       ['cues.ohm', 'number After?', 'number (After?', ' line 3: this `(` is not closed'],
       ['dsl.yaml', 'start: Cues', 'start: Cue_s', '3: start rule `Cue_s` is not in grammar Cues; did you mean `Cues`?'],
-      ['dsl.yaml', '$1: type', '$1: typ', '21: `highlight` of `Person`, `$1`: unknown colour `typ`; did you mean `type`?; use one of'],
+      ['dsl.yaml', '$1: type', '$1: typ', '21: `highlight` of `Person`, `$1`: unknown colour `typ`; did you mean `type`?'],
     ];
     for (const [file, from, to, message] of cases) {
       assert.ok(CUES[file].includes(from), from);
@@ -657,6 +656,8 @@ test('a definition that may be right loads', () => {
     ['X = string', 'ast: { X: { kind: { $literal: sound }, name: $0 } }\nchecks: [{ unique: name, on: sound }]'],
     // Fields written out.
     ['X = string', 'ast: { X: { kind: x, limits: { $literal: { most: 3 } } } }\nchecks: [{ assert: { field: limits.most, max: 3 }, on: x }]'],
+    // Another module may refer to these, or declare one with a size.
+    ['X = string', 'ast: { X: { kind: x, name: $0 } }\nchecks: [{ unique: name, on: x, declare: d }, { unused: name, on: x, by: { on: scene } }, { ref: name, on: x, to: d, target: [{ when: { field: size, equals: xl } }] }]'],
     // One of the checks that declare a symbol takes any node.
     ['X = string', 'ast: { X: { kind: x, name: $0, big: true } }\nchecks: [{ unique: name, declare: d }, { ref: name, on: x, to: d, target: [{ when: { field: small, equals: 1 } }] }]'],
   ];

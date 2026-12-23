@@ -112,7 +112,7 @@ export function loadDefinition(dir: string): Definition {
   }
   const merged = { ...ast, ...ownAst };
   const ownChecks = readChecks(d['checks'], place);
-  const syntax = syntaxOf(file, {
+  const syntax = syntaxOf(place(['highlight']), {
     grammar,
     start,
     ast: merged,
@@ -120,7 +120,7 @@ export function loadDefinition(dir: string): Definition {
   });
   // `$object` makes objects of any fields, here or for the `{ key: value }` of Base.
   const open = JSON.stringify(ownAst).includes('"$object"') || syntax.rules.has('object');
-  const wrong = inconsistencies(grammar, ownAst, merged, ownChecks, checks, open, place);
+  const wrong = inconsistencies(grammar, ownAst, merged, ownChecks, open, place);
   if (wrong.length) throw new DefinitionError(wrong.join('\n'));
   return {
     module: d['module'] as string,

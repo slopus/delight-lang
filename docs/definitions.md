@@ -363,13 +363,15 @@ includes a mapping or a check that cannot fit the rest:
 - a check on a kind that no mapping makes, or on a field that kind does not have
 - a `{path}` in a message that is not there
 
-It reports only what is certain, so some mistakes are left for you to find:
+It reports only what is certain, with one exception: a kind that only a program writes, in an object
+of its own such as `{ kind: "lamp" }`, is reported as unknown. So some mistakes are left for you to find:
 
 - **Kinds**, when a mapping takes one from the source (`kind: $0`): any kind may then exist.
 - **Later steps of a path.** For `type.name`, `name` only has to be a field of something. When a
   program can write objects of its own (`Value`, or a mapping with `$object`), later steps are not
   checked at all.
-- **The `to` of a `ref`**, since another module may declare it.
+- **The `to` of a `ref`, fields of what it resolves to, and the kinds in `by`**, since they may be
+  another module's.
 - **The wrong child.** With `equals: $4` for `$3`, a keyword is where the value should be.
 
 So look at the output of `delight generate`, and verify a program with a mistake for every check.
