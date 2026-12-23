@@ -1,0 +1,126 @@
+// Actors: things that own what they remember, do one thing at a time and talk
+// only by messages. The meaning of every line is in README.md.
+
+Actors <: Base {
+  Program = Actor<Key>? Usual<Care>? (Outside | Word)*
+
+  // One kind of actor. What is given to a rule in `< >` lines up with what
+  // follows it, when the file is laid out.
+  Actor<key> = key ActorLine*
+  Key = kw<"one"> name kw<"for"> kw<"each"> phrase
+  ActorLine = Waits | Group | Awake | Saved | Hears | At | Care
+
+  Waits = kw<"other"> kw<"messages"> kw<"wait"> kw<"while"> kw<"it"> kw<"asks"> kw<"the"> name
+  Group = kw<"can"> kw<"be"> name Article name
+  Article = kw<"an"> | kw<"a">
+  Saved = kw<"remembers"> "{" Memory* "}"
+  Awake = kw<"remembers"> kw<"while"> kw<"awake"> "{" Memory* "}"
+  Memory = ValueName Each? First  -- first
+         | ValueName Each  -- each
+         | phrase  -- plain
+  Each = kw<"for"> kw<"each"> phrase
+  First = "," kw<"at"> kw<"first"> Operand<UseEnd>
+
+  // What it understands, and what it does.
+  Hears = kw<"on"> MessageName From? With<Given>? "{" Once? Reply* Line<When<If>>* "}"
+  From = kw<"from"> kw<"the"> name
+  With<value> = "," kw<"with"> NonemptyListOf<value, ",">
+  Given = ValueName
+  GivenEnd = phrase
+  Once = kw<"is"> kw<"never"> kw<"lost"> kw<"or"> kw<"repeated">
+  Reply = kw<"can"> kw<"answer"> phrase With<GivenEnd>?
+  At = kw<"at"> ValueName Block
+  Block = "{" Line<When<If>>* "}"
+  Then = "," Line<When<If>>  -- one
+       | Block  -- block
+
+  Line<when> = Answer | Send | Ask | Remember | Forget | Start | Stop | when | GoesUp | Becomes
+  Answer = kw<"answer"> phrase
+  Send = kw<"send"> MessageName kw<"to"> Target
+  Target = kw<"every"> name name TheEnd  -- group
+         | TheEnd  -- one
+  Ask = kw<"ask"> The kw<"to"> MessageName "{" AskLine* "}"
+  AskLine = Silence | OnAnswer
+  Silence = kw<"on"> kw<"no"> kw<"answer"> kw<"in"> Duration Then
+  OnAnswer = kw<"on"> AnswerName With<Given> Block  -- with
+           | kw<"on"> AnswerName Then  -- plain
+  Remember = kw<"remember"> NonemptyListOf<Kept, ",">
+  Kept = ValueName ForEnd  -- each
+       | phrase  -- plain
+  Forget = kw<"forget"> Kept
+  Start = kw<"start"> name TheEnd
+  Stop = kw<"stop"> name TheEnd
+  Becomes = ValueName For? kw<"becomes"> Operand<UseEnd>
+  GoesUp = ValueName For? kw<"goes"> kw<"up"> kw<"by"> number
+
+  When<first> = first Then Otherwise?
+  If = kw<"when"> Condition
+  Otherwise = kw<"otherwise"> Then
+  Condition = Use kw<"is"> kw<"below"> Operand<Use>  -- below
+            | Use kw<"is"> kw<"above"> Operand<Use>  -- above
+            | Use kw<"is"> kw<"within"> Duration  -- within
+            | Use kw<"is"> kw<"not"> Operand<Use>  -- not
+            | Use kw<"is"> Operand<Use>  -- same
+  Operand<use> = Later | Now | Nobody | number | use
+  Later = Duration kw<"from"> kw<"now">
+  Now = kw<"now">
+  Nobody = kw<"nobody">
+  Use = kw<"the">? ValueName For?
+  For = kw<"for"> The
+  // `the leading bidder`: the last word says which kind of actor it is.
+  The = kw<"the"> TheName
+  // The same where nothing follows it on its line.
+  UseEnd = ValueName ForEnd  -- each
+       | kw<"the">? phrase  -- plain
+  ForEnd = kw<"for"> TheEnd
+  TheEnd = kw<"the"> nameEnd
+
+  // Failing, a full mailbox and sleep.
+  Usual<care> = care+
+  Care = Failure | Mailbox | Sleeps
+  Failure = kw<"if"> kw<"it"> kw<"fails"> "," GiveUp  -- never
+          | kw<"if"> kw<"it"> kw<"fails"> "{" kw<"undo"> kw<"the"> kw<"message"> kw<"and"> kw<"try"> kw<"it"> kw<"again">
+              kw<"at"> kw<"most"> wholeNumber Times kw<"in"> Duration
+              kw<"after"> kw<"that"> "{" Send* GiveUp "}" "}"  -- again
+  GiveUp = kw<"give"> kw<"up">
+  Times = kw<"times"> | kw<"time">
+  Mailbox = kw<"mailbox"> "{" kw<"at"> kw<"most"> wholeNumber kw<"messages"> kw<"when"> kw<"full"> "," Full "}"
+  Full = kw<"refuse"> kw<"new"> kw<"ones">  -- refuse
+       | kw<"drop"> kw<"the"> kw<"oldest">  -- drop
+  Sleeps = kw<"sleeps"> kw<"after"> Duration kw<"without"> kw<"a"> kw<"message">
+
+  // Who else there is, and what the values are.
+  Outside = kw<"outside"> name "{" OutsideMessage* "}"
+  OutsideMessage = phrase With<GivenEnd>? Replies?
+  Replies = "{" Reply+ "}"
+  Word = ValueName kw<"is"> kw<"one"> kw<"of"> "{" Case+ "}"  -- choice
+       | ValueName kw<"is"> Sort "," kw<"worked"> kw<"out"> kw<"from"> NonemptyListOf<Input, ",">  -- rule
+       | ValueName kw<"is"> Sort  -- plain
+       | TheName kw<"is"> Article name  -- actor
+  Input = phrase
+  Sort = kw<"a"> kw<"number">  -- number
+        | kw<"a"> kw<"time">  -- time
+        | kw<"money">  -- money
+        | kw<"text">  -- text
+  Case = phrase
+
+  Duration = wholeNumber unit
+  wholeNumber (a whole number) = digit+
+  unit (a unit of time) = kw<"seconds"> | kw<"second"> | kw<"minutes"> | kw<"minute">
+                        | kw<"hours"> | kw<"hour"> | kw<"days"> | kw<"day">
+
+  // A name is one or more words on one line, with one space between them.
+  // These run to the end of their line, or to a comma.
+  phrase (a name) = name (" " name)*
+  nameEnd = name (" " name &(" " letter))* " " name  -- many
+          | name  -- one
+  // And these end before a word of the language, or a bracket.
+  ValueName = inner* last
+  TheName = inner* last
+  MessageName = part* last
+  AnswerName = part* last
+  inner = name &(" " ~stop letter)
+  part = name &(" " ~(kw<"to"> | kw<"from">) letter)
+  last (a name) = name
+  stop = kw<"for"> | kw<"is"> | kw<"becomes"> | kw<"goes"> | kw<"to"> | kw<"from">
+}

@@ -1,0 +1,1361 @@
+delight: 2
+files:
+  - file: values.delight
+    uses:
+      - keyword: actors
+        module: example/actors
+    imports:
+      - bidders.delight
+      - lots.delight
+  - file: outside.delight
+    uses:
+      - keyword: actors
+        module: example/actors
+    imports:
+      - bidders.delight
+      - lots.delight
+      - screens.delight
+      - values.delight
+  - file: usual.delight
+    uses:
+      - keyword: actors
+        module: example/actors
+    imports:
+      - outside.delight
+  - file: bidders.delight
+    uses:
+      - keyword: actors
+        module: example/actors
+    imports:
+      - lots.delight
+      - outside.delight
+      - usual.delight
+      - values.delight
+  - file: sales.delight
+    uses:
+      - keyword: actors
+        module: example/actors
+    imports:
+      - lots.delight
+      - outside.delight
+      - usual.delight
+      - values.delight
+  - file: invoices.delight
+    uses:
+      - keyword: actors
+        module: example/actors
+    imports:
+      - bidders.delight
+      - lots.delight
+      - sales.delight
+      - outside.delight
+      - usual.delight
+      - values.delight
+  - file: lots.delight
+    uses:
+      - keyword: actors
+        module: example/actors
+    imports:
+      - bidders.delight
+      - invoices.delight
+      - sales.delight
+      - screens.delight
+      - outside.delight
+      - usual.delight
+      - values.delight
+  - file: screens.delight
+    uses:
+      - keyword: actors
+        module: example/actors
+    imports:
+      - lots.delight
+      - outside.delight
+      - usual.delight
+      - values.delight
+blocks:
+  - keyword: actors
+    module: example/actors
+    name: values
+    file: values.delight
+    doc: What the values are, and which ones are worked out by a rule.
+    ast:
+      actor: null
+      usual: null
+      outside: []
+      values:
+        - kind: value
+          name: lot number
+          doc: Never used again, in this sale or another.
+          type: text
+          cases: []
+          of: null
+          lastWord: null
+          workedOutFrom: []
+        - kind: value
+          name: paddle number
+          doc: null
+          type: text
+          cases: []
+          of: null
+          lastWord: null
+          workedOutFrom: []
+        - kind: value
+          name: sale number
+          doc: null
+          type: text
+          cases: []
+          of: null
+          lastWord: null
+          workedOutFrom: []
+        - kind: value
+          name: visit
+          doc: null
+          type: text
+          cases: []
+          of: null
+          lastWord: null
+          workedOutFrom: []
+        - kind: value
+          name: opening price
+          doc: null
+          type: money
+          cases: []
+          of: null
+          lastWord: null
+          workedOutFrom: []
+        - kind: value
+          name: price
+          doc: null
+          type: money
+          cases: []
+          of: null
+          lastWord: null
+          workedOutFrom: []
+        - kind: value
+          name: amount
+          doc: null
+          type: money
+          cases: []
+          of: null
+          lastWord: null
+          workedOutFrom: []
+        - kind: value
+          name: limit
+          doc: null
+          type: money
+          cases: []
+          of: null
+          lastWord: null
+          workedOutFrom: []
+        - kind: value
+          name: pledge
+          doc: null
+          type: money
+          cases: []
+          of: null
+          lastWord: null
+          workedOutFrom: []
+        - kind: value
+          name: closing time
+          doc: null
+          type: time
+          cases: []
+          of: null
+          lastWord: null
+          workedOutFrom: []
+        - kind: value
+          name: notice time
+          doc: null
+          type: time
+          cases: []
+          of: null
+          lastWord: null
+          workedOutFrom: []
+        - kind: value
+          name: next try
+          doc: null
+          type: time
+          cases: []
+          of: null
+          lastWord: null
+          workedOutFrom: []
+        - kind: value
+          name: times outbid
+          doc: null
+          type: number
+          cases: []
+          of: null
+          lastWord: null
+          workedOutFrom: []
+        - kind: value
+          name: times declined
+          doc: null
+          type: number
+          cases: []
+          of: null
+          lastWord: null
+          workedOutFrom: []
+        - kind: value
+          name: leading bidder
+          doc: null
+          type: actor
+          cases: []
+          of: bidder
+          lastWord: bidder
+          workedOutFrom: []
+        - kind: value
+          name: status
+          doc: null
+          type: one of
+          cases:
+            - kind: case
+              name: waiting
+            - kind: case
+              name: open
+            - kind: case
+              name: passed
+            - kind: case
+              name: sold
+            - kind: case
+              name: paid
+            - kind: case
+              name: unpaid
+          of: null
+          lastWord: null
+          workedOutFrom: []
+        - kind: value
+          name: lowest bid
+          doc: |-
+            The opening price, and after the first bid one step above the price. The
+            house has a table of steps.
+          type: money
+          cases: []
+          of: null
+          lastWord: null
+          workedOutFrom:
+            - kind: input
+              name: opening price
+            - kind: input
+              name: price
+        - kind: value
+          name: money left
+          doc: The limit, less the pledges for all other lots. The premium does not count.
+          type: money
+          cases: []
+          of: null
+          lastWord: null
+          workedOutFrom:
+            - kind: input
+              name: limit
+            - kind: input
+              name: pledge
+            - kind: input
+              name: lot
+        - kind: value
+          name: total due
+          doc: The price and the buyer's premium.
+          type: money
+          cases: []
+          of: null
+          lastWord: null
+          workedOutFrom:
+            - kind: input
+              name: price
+        - kind: value
+          name: lots still open
+          doc: How many lots have the status open.
+          type: number
+          cases: []
+          of: null
+          lastWord: null
+          workedOutFrom:
+            - kind: input
+              name: status
+        - kind: value
+          name: total paid
+          doc: The prices of the lots that are paid, added up.
+          type: money
+          cases: []
+          of: null
+          lastWord: null
+          workedOutFrom:
+            - kind: input
+              name: status
+            - kind: input
+              name: price
+  - keyword: actors
+    module: example/actors
+    name: outside
+    file: outside.delight
+    doc: Who the auction talks to, besides its own actors.
+    ast:
+      actor: null
+      usual: null
+      outside:
+        - kind: outside
+          name: website
+          doc: null
+          hears:
+            - kind: message
+              name: show
+              doc: null
+              from: null
+              exactlyOnce: false
+              with:
+                - kind: given
+                  name: screen
+                - kind: given
+                  name: lot
+                - kind: given
+                  name: status
+                - kind: given
+                  name: price
+                - kind: given
+                  name: closing time
+              answers: []
+              do: []
+        - kind: outside
+          name: phone
+          doc: null
+          hears:
+            - kind: message
+              name: outbid notice
+              doc: null
+              from: null
+              exactlyOnce: false
+              with:
+                - kind: given
+                  name: bidder
+                - kind: given
+                  name: times outbid
+              answers: []
+              do: []
+            - kind: message
+              name: won notice
+              doc: null
+              from: null
+              exactlyOnce: false
+              with:
+                - kind: given
+                  name: leading bidder
+                - kind: given
+                  name: lot
+                - kind: given
+                  name: price
+              answers: []
+              do: []
+        - kind: outside
+          name: bank
+          doc: null
+          hears:
+            - kind: message
+              name: take payment
+              doc: Takes the money once for each lot, however often it is asked.
+              from: null
+              exactlyOnce: false
+              with:
+                - kind: given
+                  name: lot
+                - kind: given
+                  name: leading bidder
+                - kind: given
+                  name: total due
+              answers:
+                - kind: answer
+                  name: taken
+                  with: []
+                - kind: answer
+                  name: declined
+                  with: []
+              do: []
+        - kind: outside
+          name: staff
+          doc: null
+          hears:
+            - kind: message
+              name: help needed
+              doc: null
+              from: null
+              exactlyOnce: false
+              with: []
+              answers: []
+              do: []
+      values: []
+  - keyword: actors
+    module: example/actors
+    name: usual
+    file: usual.delight
+    doc: What holds for every kind of actor that does not say otherwise.
+    ast:
+      actor: null
+      usual:
+        kind: usual
+        failure:
+          kind: failure
+          restarts: 5
+          withinMs: 60000
+          then:
+            - kind: send
+              message: help needed
+              of: staff
+              to:
+                kind: one
+                name: staff
+                of: staff
+        mailbox:
+          kind: mailbox
+          max: 1000
+          full: refuse
+        sleeps:
+          kind: sleeps
+          afterMs: 600000
+      outside: []
+      values: []
+  - keyword: actors
+    module: example/actors
+    name: bidders
+    file: bidders.delight
+    doc: One person who bids. Money set aside for one lot cannot be bid on another.
+    ast:
+      actor:
+        kind: actor
+        name: bidder
+        key: paddle number
+        waitsFor: []
+        groups: []
+        saved:
+          - kind: memory
+            name: limit
+            each: null
+            first: 0
+          - kind: memory
+            name: pledge
+            each:
+              kind: each
+              name: lot
+            first: 0
+        awake:
+          - kind: memory
+            name: times outbid
+            each: null
+            first: 0
+          - kind: memory
+            name: notice time
+            each: null
+            first: null
+        hears:
+          - kind: message
+            name: register
+            doc: null
+            from: staff
+            exactlyOnce: true
+            with:
+              - kind: given
+                name: limit
+            answers: []
+            do:
+              - kind: remember
+                values:
+                  - kind: kept
+                    name: limit
+                    for: null
+          - kind: message
+            name: set money aside
+            doc: null
+            from: null
+            exactlyOnce: false
+            with:
+              - kind: given
+                name: lot
+              - kind: given
+                name: amount
+            answers:
+              - kind: answer
+                name: set aside
+                with: []
+              - kind: answer
+                name: refused
+                with: []
+            do:
+              - kind: when
+                if:
+                  kind: condition
+                  left:
+                    kind: use
+                    name: amount
+                    for: null
+                  is: above
+                  right:
+                    kind: use
+                    name: money left
+                    for: null
+                do:
+                  - kind: reply
+                    answer: refused
+                otherwise: []
+              - kind: becomes
+                name: pledge
+                for:
+                  kind: the
+                  name: lot
+                  of: lot
+                value:
+                  kind: use
+                  name: amount
+                  for: null
+              - kind: reply
+                answer: set aside
+          - kind: message
+            name: outbid
+            doc: null
+            from: null
+            exactlyOnce: true
+            with:
+              - kind: given
+                name: lot
+            answers: []
+            do:
+              - kind: forget
+                name: pledge
+                for:
+                  kind: the
+                  name: lot
+                  of: lot
+              - kind: when
+                if:
+                  kind: condition
+                  left:
+                    kind: use
+                    name: times outbid
+                    for: null
+                  is: same
+                  right: 0
+                do:
+                  - kind: becomes
+                    name: notice time
+                    for: null
+                    value:
+                      kind: fromNow
+                      ms: 10000
+                otherwise: []
+              - kind: goesUp
+                name: times outbid
+                for: null
+                by: 1
+          - kind: message
+            name: release
+            doc: null
+            from: null
+            exactlyOnce: true
+            with:
+              - kind: given
+                name: lot
+            answers: []
+            do:
+              - kind: forget
+                name: pledge
+                for:
+                  kind: the
+                  name: lot
+                  of: lot
+        timers:
+          - kind: timer
+            at: notice time
+            do:
+              - kind: send
+                message: outbid notice
+                of: phone
+                to:
+                  kind: one
+                  name: phone
+                  of: phone
+              - kind: becomes
+                name: times outbid
+                for: null
+                value: 0
+        failure:
+          kind: asUsual
+          rule: failure
+        mailbox:
+          kind: asUsual
+          rule: mailbox
+        sleeps:
+          kind: asUsual
+          rule: sleeps
+      usual: null
+      outside: []
+      values: []
+  - keyword: actors
+    module: example/actors
+    name: sales
+    file: sales.delight
+    doc: One sale, with all its lots.
+    ast:
+      actor:
+        kind: actor
+        name: sale
+        key: sale number
+        waitsFor: []
+        groups: []
+        saved:
+          - kind: memory
+            name: status
+            each:
+              kind: each
+              name: lot
+            first:
+              kind: use
+              name: waiting
+              for: null
+          - kind: memory
+            name: price
+            each:
+              kind: each
+              name: lot
+            first: 0
+        awake: []
+        hears:
+          - kind: message
+            name: add lot
+            doc: null
+            from: staff
+            exactlyOnce: true
+            with:
+              - kind: given
+                name: lot
+              - kind: given
+                name: opening price
+              - kind: given
+                name: closing time
+            answers: []
+            do:
+              - kind: when
+                if:
+                  kind: condition
+                  left:
+                    kind: use
+                    name: status
+                    for:
+                      kind: the
+                      name: lot
+                      of: lot
+                  is: same
+                  right:
+                    kind: use
+                    name: waiting
+                    for: null
+                do:
+                  - kind: becomes
+                    name: status
+                    for:
+                      kind: the
+                      name: lot
+                      of: lot
+                    value:
+                      kind: use
+                      name: open
+                      for: null
+                  - kind: send
+                    message: opening
+                    of: lot
+                    to:
+                      kind: one
+                      name: lot
+                      of: lot
+                otherwise: []
+          - kind: message
+            name: result
+            doc: null
+            from: null
+            exactlyOnce: true
+            with:
+              - kind: given
+                name: lot
+              - kind: given
+                name: status
+              - kind: given
+                name: price
+            answers: []
+            do:
+              - kind: remember
+                values:
+                  - kind: kept
+                    name: status
+                    for:
+                      kind: the
+                      name: lot
+                      of: lot
+              - kind: remember
+                values:
+                  - kind: kept
+                    name: price
+                    for:
+                      kind: the
+                      name: lot
+                      of: lot
+          - kind: message
+            name: tally
+            doc: null
+            from: staff
+            exactlyOnce: false
+            with: []
+            answers:
+              - kind: answer
+                name: totals
+                with:
+                  - kind: given
+                    name: lots still open
+                  - kind: given
+                    name: total paid
+            do:
+              - kind: reply
+                answer: totals
+        timers: []
+        failure:
+          kind: asUsual
+          rule: failure
+        mailbox:
+          kind: asUsual
+          rule: mailbox
+        sleeps:
+          kind: asUsual
+          rule: sleeps
+      usual: null
+      outside: []
+      values: []
+  - keyword: actors
+    module: example/actors
+    name: invoices
+    file: invoices.delight
+    doc: Collects the money for one lot that was sold.
+    ast:
+      actor:
+        kind: actor
+        name: invoice
+        key: lot
+        waitsFor:
+          - kind: waits
+            name: bank
+        groups: []
+        saved:
+          - kind: memory
+            name: sale
+            each: null
+            first: null
+          - kind: memory
+            name: leading bidder
+            each: null
+            first: null
+          - kind: memory
+            name: price
+            each: null
+            first: null
+          - kind: memory
+            name: status
+            each: null
+            first: null
+          - kind: memory
+            name: times declined
+            each: null
+            first: 0
+          - kind: memory
+            name: next try
+            each: null
+            first: null
+        awake: []
+        hears:
+          - kind: message
+            name: winning bid
+            doc: null
+            from: null
+            exactlyOnce: true
+            with:
+              - kind: given
+                name: sale
+              - kind: given
+                name: leading bidder
+              - kind: given
+                name: price
+              - kind: given
+                name: status
+            answers: []
+            do:
+              - kind: remember
+                values:
+                  - kind: kept
+                    name: sale
+                    for: null
+                  - kind: kept
+                    name: leading bidder
+                    for: null
+                  - kind: kept
+                    name: price
+                    for: null
+                  - kind: kept
+                    name: status
+                    for: null
+              - kind: becomes
+                name: next try
+                for: null
+                value:
+                  kind: fromNow
+                  ms: 0
+              - kind: send
+                message: result
+                of: sale
+                to:
+                  kind: one
+                  name: sale
+                  of: sale
+              - kind: send
+                message: won notice
+                of: phone
+                to:
+                  kind: one
+                  name: phone
+                  of: phone
+        timers:
+          - kind: timer
+            at: next try
+            do:
+              - kind: ask
+                message: take payment
+                of: bank
+                to:
+                  kind: one
+                  name: bank
+                  of: bank
+                answers:
+                  - kind: onAnswer
+                    answer: taken
+                    with: []
+                    do:
+                      - kind: becomes
+                        name: status
+                        for: null
+                        value:
+                          kind: use
+                          name: paid
+                          for: null
+                      - kind: send
+                        message: release
+                        of: bidder
+                        to:
+                          kind: one
+                          name: leading bidder
+                          of: bidder
+                      - kind: send
+                        message: result
+                        of: sale
+                        to:
+                          kind: one
+                          name: sale
+                          of: sale
+                  - kind: onAnswer
+                    answer: declined
+                    with: []
+                    do:
+                      - kind: goesUp
+                        name: times declined
+                        for: null
+                        by: 1
+                      - kind: when
+                        if:
+                          kind: condition
+                          left:
+                            kind: use
+                            name: times declined
+                            for: null
+                          is: below
+                          right: 3
+                        do:
+                          - kind: becomes
+                            name: next try
+                            for: null
+                            value:
+                              kind: fromNow
+                              ms: 86400000
+                        otherwise:
+                          - kind: becomes
+                            name: status
+                            for: null
+                            value:
+                              kind: use
+                              name: unpaid
+                              for: null
+                          - kind: send
+                            message: release
+                            of: bidder
+                            to:
+                              kind: one
+                              name: leading bidder
+                              of: bidder
+                          - kind: send
+                            message: result
+                            of: sale
+                            to:
+                              kind: one
+                              name: sale
+                              of: sale
+                silence:
+                  kind: silence
+                  afterMs: 30000
+                  do:
+                    - kind: send
+                      message: help needed
+                      of: staff
+                      to:
+                        kind: one
+                        name: staff
+                        of: staff
+                    - kind: becomes
+                      name: next try
+                      for: null
+                      value:
+                        kind: fromNow
+                        ms: 3600000
+        failure:
+          kind: asUsual
+          rule: failure
+        mailbox:
+          kind: asUsual
+          rule: mailbox
+        sleeps:
+          kind: asUsual
+          rule: sleeps
+      usual: null
+      outside: []
+      values: []
+  - keyword: actors
+    module: example/actors
+    name: lots
+    file: lots.delight
+    doc: One lot in an online auction, from opening until the hammer falls.
+    ast:
+      actor:
+        kind: actor
+        name: lot
+        key: lot number
+        waitsFor:
+          - kind: waits
+            name: bidder
+        groups: []
+        saved:
+          - kind: memory
+            name: sale
+            each: null
+            first: null
+          - kind: memory
+            name: opening price
+            each: null
+            first: null
+          - kind: memory
+            name: closing time
+            each: null
+            first: null
+          - kind: memory
+            name: status
+            each: null
+            first:
+              kind: use
+              name: waiting
+              for: null
+          - kind: memory
+            name: price
+            each: null
+            first: 0
+          - kind: memory
+            name: leading bidder
+            each: null
+            first:
+              kind: nobody
+        awake: []
+        hears:
+          - kind: message
+            name: opening
+            doc: null
+            from: null
+            exactlyOnce: true
+            with:
+              - kind: given
+                name: sale
+              - kind: given
+                name: opening price
+              - kind: given
+                name: closing time
+            answers: []
+            do:
+              - kind: remember
+                values:
+                  - kind: kept
+                    name: sale
+                    for: null
+                  - kind: kept
+                    name: opening price
+                    for: null
+                  - kind: kept
+                    name: closing time
+                    for: null
+              - kind: becomes
+                name: status
+                for: null
+                value:
+                  kind: use
+                  name: open
+                  for: null
+              - kind: send
+                message: news
+                of: screen
+                to:
+                  kind: group members
+                  group: watching
+                  of: screen
+                  about:
+                    kind: the
+                    name: lot
+                    of: lot
+          - kind: message
+            name: bid
+            doc: null
+            from: website
+            exactlyOnce: false
+            with:
+              - kind: given
+                name: bidder
+              - kind: given
+                name: amount
+            answers:
+              - kind: answer
+                name: leading
+                with: []
+              - kind: answer
+                name: already leading
+                with: []
+              - kind: answer
+                name: too low
+                with:
+                  - kind: given
+                    name: lowest bid
+              - kind: answer
+                name: over your limit
+                with: []
+              - kind: answer
+                name: not open
+                with: []
+              - kind: answer
+                name: try again
+                with: []
+            do:
+              - kind: when
+                if:
+                  kind: condition
+                  left:
+                    kind: use
+                    name: status
+                    for: null
+                  is: not
+                  right:
+                    kind: use
+                    name: open
+                    for: null
+                do:
+                  - kind: reply
+                    answer: not open
+                otherwise: []
+              - kind: when
+                if:
+                  kind: condition
+                  left:
+                    kind: use
+                    name: bidder
+                    for: null
+                  is: same
+                  right:
+                    kind: use
+                    name: leading bidder
+                    for: null
+                do:
+                  - kind: reply
+                    answer: already leading
+                otherwise: []
+              - kind: when
+                if:
+                  kind: condition
+                  left:
+                    kind: use
+                    name: amount
+                    for: null
+                  is: below
+                  right:
+                    kind: use
+                    name: lowest bid
+                    for: null
+                do:
+                  - kind: reply
+                    answer: too low
+                otherwise: []
+              - kind: ask
+                message: set money aside
+                of: bidder
+                to:
+                  kind: one
+                  name: bidder
+                  of: bidder
+                answers:
+                  - kind: onAnswer
+                    answer: set aside
+                    with: []
+                    do:
+                      - kind: send
+                        message: outbid
+                        of: bidder
+                        to:
+                          kind: one
+                          name: leading bidder
+                          of: bidder
+                      - kind: becomes
+                        name: price
+                        for: null
+                        value:
+                          kind: use
+                          name: amount
+                          for: null
+                      - kind: becomes
+                        name: leading bidder
+                        for: null
+                        value:
+                          kind: use
+                          name: bidder
+                          for: null
+                      - kind: when
+                        if:
+                          kind: condition
+                          left:
+                            kind: use
+                            name: closing time
+                            for: null
+                          is: within
+                          right:
+                            kind: duration
+                            ms: 120000
+                        do:
+                          - kind: becomes
+                            name: closing time
+                            for: null
+                            value:
+                              kind: fromNow
+                              ms: 120000
+                        otherwise: []
+                      - kind: send
+                        message: news
+                        of: screen
+                        to:
+                          kind: group members
+                          group: watching
+                          of: screen
+                          about:
+                            kind: the
+                            name: lot
+                            of: lot
+                      - kind: reply
+                        answer: leading
+                  - kind: onAnswer
+                    answer: refused
+                    with: []
+                    do:
+                      - kind: reply
+                        answer: over your limit
+                silence:
+                  kind: silence
+                  afterMs: 2000
+                  do:
+                    - kind: send
+                      message: release
+                      of: bidder
+                      to:
+                        kind: one
+                        name: bidder
+                        of: bidder
+                    - kind: reply
+                      answer: try again
+          - kind: message
+            name: news wanted
+            doc: null
+            from: null
+            exactlyOnce: false
+            with:
+              - kind: given
+                name: screen
+            answers: []
+            do:
+              - kind: send
+                message: news
+                of: screen
+                to:
+                  kind: one
+                  name: screen
+                  of: screen
+        timers:
+          - kind: timer
+            at: closing time
+            do:
+              - kind: when
+                if:
+                  kind: condition
+                  left:
+                    kind: use
+                    name: leading bidder
+                    for: null
+                  is: same
+                  right:
+                    kind: nobody
+                do:
+                  - kind: becomes
+                    name: status
+                    for: null
+                    value:
+                      kind: use
+                      name: passed
+                      for: null
+                  - kind: send
+                    message: result
+                    of: sale
+                    to:
+                      kind: one
+                      name: sale
+                      of: sale
+                otherwise:
+                  - kind: becomes
+                    name: status
+                    for: null
+                    value:
+                      kind: use
+                      name: sold
+                      for: null
+                  - kind: send
+                    message: winning bid
+                    of: invoice
+                    to:
+                      kind: one
+                      name: invoice
+                      of: invoice
+              - kind: send
+                message: news
+                of: screen
+                to:
+                  kind: group members
+                  group: watching
+                  of: screen
+                  about:
+                    kind: the
+                    name: lot
+                    of: lot
+        failure:
+          kind: asUsual
+          rule: failure
+        mailbox:
+          kind: asUsual
+          rule: mailbox
+        sleeps:
+          kind: asUsual
+          rule: sleeps
+      usual: null
+      outside: []
+      values: []
+  - keyword: actors
+    module: example/actors
+    name: screens
+    file: screens.delight
+    doc: One open page of the website, on which someone watches lots.
+    ast:
+      actor:
+        kind: actor
+        name: screen
+        key: visit
+        waitsFor: []
+        groups:
+          - kind: group
+            name: watching
+            of: lot
+        saved: []
+        awake: []
+        hears:
+          - kind: message
+            name: watch
+            doc: null
+            from: website
+            exactlyOnce: false
+            with:
+              - kind: given
+                name: lot
+            answers: []
+            do:
+              - kind: join
+                group: watching
+                about:
+                  kind: the
+                  name: lot
+                  of: lot
+              - kind: send
+                message: news wanted
+                of: lot
+                to:
+                  kind: one
+                  name: lot
+                  of: lot
+          - kind: message
+            name: leave
+            doc: null
+            from: website
+            exactlyOnce: false
+            with:
+              - kind: given
+                name: lot
+            answers: []
+            do:
+              - kind: leave
+                group: watching
+                about:
+                  kind: the
+                  name: lot
+                  of: lot
+          - kind: message
+            name: news
+            doc: null
+            from: null
+            exactlyOnce: false
+            with:
+              - kind: given
+                name: lot
+              - kind: given
+                name: status
+              - kind: given
+                name: price
+              - kind: given
+                name: closing time
+            answers: []
+            do:
+              - kind: send
+                message: show
+                of: website
+                to:
+                  kind: one
+                  name: website
+                  of: website
+        timers: []
+        failure:
+          kind: failure
+          restarts: 0
+          withinMs: 0
+          then: []
+        mailbox:
+          kind: mailbox
+          max: 10
+          full: drop oldest
+        sleeps:
+          kind: asUsual
+          rule: sleeps
+      usual: null
+      outside: []
+      values: []
+diagnostics: []

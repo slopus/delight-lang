@@ -1,0 +1,360 @@
+module: example/actors
+description: Actors, things that own what they remember and talk only by messages.
+grammar: actors.ohm
+start: Program
+
+# The AST is described in README.md; every default is written out.
+ast:
+  Program:
+    actor: $0
+    usual: $1
+    outside: { $filter: $2, kind: outside }
+    values: { $filter: $2, kind: value }
+
+  Actor:
+    kind: actor
+    name: { $get: $0, field: name }
+    key: { $get: $0, field: key }
+    waitsFor: { $filter: $1, kind: waits }
+    groups: { $filter: $1, kind: group }
+    saved: { $or: [{ $single: $1, kind: saved, field: values }, []] }
+    awake: { $or: [{ $single: $1, kind: awake, field: values }, []] }
+    hears: { $filter: $1, kind: message }
+    timers: { $filter: $1, kind: timer }
+    failure: { $or: [{ $single: $1, kind: failure }, { $get: $0, field: failure }] }
+    mailbox: { $or: [{ $single: $1, kind: mailbox }, { $get: $0, field: mailbox }] }
+    sleeps: { $or: [{ $single: $1, kind: sleeps }, { $get: $0, field: sleeps }] }
+  Key:
+    name: $1
+    key: $4
+    failure: { kind: asUsual, rule: failure }
+    mailbox: { kind: asUsual, rule: mailbox }
+    sleeps: { kind: asUsual, rule: sleeps }
+  Waits: { kind: waits, name: $7 }
+  Group: { kind: group, name: $2, of: $4 }
+  Saved: { kind: saved, values: $2 }
+  Awake: { kind: awake, values: $4 }
+  Memory_first: { kind: memory, name: $0, each: $1, first: $2 }
+  Memory_each: { kind: memory, name: $0, each: $1, first: null }
+  Memory_plain: { kind: memory, name: $0, each: null, first: null }
+  Each: { kind: each, name: $2 }
+  First: $3
+
+  Hears:
+    kind: message
+    name: $1
+    doc: $doc
+    from: $2
+    exactlyOnce: { $has: $5 }
+    with: { $or: [$3, []] }
+    answers: $6
+    do: $7
+  From: $2
+  With: $2
+  Given: &given { kind: given, name: $0 }
+  GivenEnd: *given
+  Reply: { kind: answer, name: $2, with: { $or: [$3, []] } }
+  At: { kind: timer, at: $1, do: $2 }
+  Block: $1
+  Then_one: [$1]
+  Then_block: $0
+
+  Answer: { kind: reply, answer: $1 }
+  Send: { kind: send, message: $1, of: { $get: $3, field: of }, to: $3 }
+  Target_group: { kind: group members, group: $2, of: $1, about: $3 }
+  Target_one: { kind: one, name: { $get: $0, field: name }, of: { $get: $0, field: of } }
+  Ask:
+    kind: ask
+    message: $3
+    of: { $get: $1, field: of }
+    to: { kind: one, name: { $get: $1, field: name }, of: { $get: $1, field: of } }
+    answers: { $filter: $5, kind: onAnswer }
+    silence: { $single: $5, kind: silence }
+  Silence: { kind: silence, afterMs: $4, do: $5 }
+  OnAnswer_with: { kind: onAnswer, answer: $1, with: $2, do: $3 }
+  OnAnswer_plain: { kind: onAnswer, answer: $1, with: [], do: $2 }
+  Remember: { kind: remember, values: $1 }
+  Kept_each: { kind: kept, name: $0, for: $1 }
+  Kept_plain: { kind: kept, name: $0, for: null }
+  Forget: { kind: forget, name: { $get: $1, field: name }, for: { $get: $1, field: for } }
+  Start: { kind: join, group: $1, about: $2 }
+  Stop: { kind: leave, group: $1, about: $2 }
+  Becomes: { kind: becomes, name: $0, for: $1, value: $3 }
+  GoesUp: { kind: goesUp, name: $0, for: $1, by: $5 }
+
+  When: { kind: when, if: $0, do: $1, otherwise: { $or: [$2, []] } }
+  If: $1
+  Otherwise: $1
+  Condition_below: { kind: condition, left: $0, is: below, right: $3 }
+  Condition_above: { kind: condition, left: $0, is: above, right: $3 }
+  Condition_within: { kind: condition, left: $0, is: within, right: { kind: duration, ms: $3 } }
+  Condition_not: { kind: condition, left: $0, is: not, right: $3 }
+  Condition_same: { kind: condition, left: $0, is: same, right: $2 }
+  Later: { kind: fromNow, ms: $0 }
+  Now: { kind: fromNow, ms: 0 }
+  Nobody: { kind: nobody }
+  Use: { kind: use, name: $1, for: $2 }
+  UseEnd_each: { kind: use, name: $0, for: $1 }
+  UseEnd_plain: { kind: use, name: $1, for: null }
+  For: $1
+  ForEnd: $1
+  The: $1
+  TheEnd: $1
+  TheName: { kind: the, name: $text, of: $1 }
+  nameEnd: $0
+  nameEnd_many: { kind: the, name: $text, of: $6 }
+  nameEnd_one: { kind: the, name: $text, of: $0 }
+
+  Usual:
+    kind: usual
+    failure: { $single: $0, kind: failure }
+    mailbox: { $single: $0, kind: mailbox }
+    sleeps: { $single: $0, kind: sleeps }
+  Failure_never: { kind: failure, restarts: 0, withinMs: 0, then: [] }
+  Failure_again: { kind: failure, restarts: $13, withinMs: $16, then: $20 }
+  Mailbox: { kind: mailbox, max: $4, full: $9 }
+  Full_refuse: refuse
+  Full_drop: drop oldest
+  Sleeps: { kind: sleeps, afterMs: $2 }
+
+  Outside: { kind: outside, name: $1, doc: $doc, hears: $3 }
+  OutsideMessage:
+    kind: message
+    name: $0
+    doc: $doc
+    from: null
+    exactlyOnce: false
+    with: { $or: [$1, []] }
+    answers: { $or: [$2, []] }
+    do: []
+  Replies: $1
+  Word_choice: { kind: value, name: $0, doc: $doc, type: one of, cases: $5, of: null, lastWord: null, workedOutFrom: [] }
+  Word_actor:
+    kind: value
+    name: { $get: $0, field: name }
+    doc: $doc
+    type: actor
+    cases: []
+    of: $3
+    lastWord: { $get: $0, field: of }
+    workedOutFrom: []
+  Input: { kind: input, name: $0 }
+  Word_rule: { kind: value, name: $0, doc: $doc, type: $2, cases: [], of: null, lastWord: null, workedOutFrom: $7 }
+  Word_plain: { kind: value, name: $0, doc: $doc, type: $2, cases: [], of: null, lastWord: null, workedOutFrom: [] }
+  Sort_number: number
+  Sort_time: time
+  Sort_money: money
+  Sort_text: text
+  Case: { kind: case, name: $0 }
+
+  Duration: { $duration: $text }
+  wholeNumber: { $number: $text }
+  ValueName: $text
+  MessageName: $text
+  AnswerName: $text
+
+checks:
+  # Names. An actor, a value and a case share one list of names, so a name
+  # means one thing wherever it is read.
+  - { unique: name, on: [actor, outside], namespace: names, declare: actor, export: shared }
+  - { unique: name, on: value, namespace: names, declare: value, export: shared, unless: &rule { field: workedOutFrom, exists: true } }
+  - { unique: name, on: value, namespace: names, declare: worked out value, export: shared, when: *rule }
+  - { unique: name, on: case, namespace: names, declare: case, export: shared }
+  - { unique: name, on: message, within: [actor, outside], declare: message }
+  - { unique: name, on: answer, within: message, declare: answer }
+  - { unique: name, on: given, within: [answer, onAnswer, message], declare: value the message brings }
+  - { unique: name, on: memory, within: actor, declare: remembered value }
+  - { unique: name, on: group, within: actor, declare: group }
+  - { unique: name, on: waits, within: actor, declare: actor it asks }
+  - { unique: at, on: timer, within: actor }
+  - { unique: answer, on: onAnswer, within: ask }
+
+  # What each kind says once, or leaves to the usual rules.
+  - { unique: failure.kind, on: usual, namespace: usual failure, declare: usual rule, export: shared }
+  - { unique: mailbox.kind, on: usual, namespace: usual mailbox, declare: usual rule, export: shared }
+  - { unique: sleeps.kind, on: usual, namespace: usual sleep, declare: usual rule, export: shared }
+  - ref: rule
+    on: asUsual
+    when: { field: rule, equals: failure }
+    to: usual rule
+    code: no-failure-rule
+    message: say what happens `if it fails`, here or in the usual rules
+  - ref: rule
+    on: asUsual
+    when: { field: rule, equals: mailbox }
+    to: usual rule
+    code: no-mailbox
+    message: say how large the `mailbox` is, here or in the usual rules
+  - ref: rule
+    on: asUsual
+    when: { field: rule, equals: sleeps }
+    to: usual rule
+    code: no-sleep
+    message: say when it `sleeps`, here or in the usual rules
+
+  # Messages.
+  - { ref: of, on: send, to: actor }
+  - { ref: name, on: the, to: [remembered value, value the message brings, actor] }
+  # With one word it is the kind of actor itself.
+  - { ref: name, on: one, when: { field: name, matches: " " }, to: [remembered value, value the message brings] }
+  - ref: message
+    on: send
+    to: message
+    scope: { of: send, name: of, to: actor }
+    code: not-understood
+    message: "`{of}` does not understand `{value}`"
+    target:
+      - when: { field: answers, exists: true }
+        code: must-ask
+        message: "`{value}` is answered; `ask` instead of `send`"
+  - ref: of
+    on: ask
+    to: actor it asks
+    scope: { of: actor, name: name, to: actor }
+    code: undeclared-wait
+    message: "say `other messages wait while it asks the {value}` at the top"
+  - ref: message
+    on: ask
+    to: message
+    scope: { of: ask, name: of, to: actor }
+    code: not-understood
+    message: "`{of}` does not understand `{value}`"
+    arguments:
+      ref: "answers[*].answer"
+      decl: "answers[*].name"
+      code: answers
+      message: "`{value}` can answer {expected}, and this handles {given}"
+    target:
+      - when: { field: answers, exists: false }
+        code: no-answer
+        message: "nothing answers `{value}`; `send` it instead"
+  - assert: { field: silence, exists: true }
+    on: ask
+    at: message
+    code: no-time-limit
+    message: say what follows `on no answer in` some time
+  - ref: name
+    on: waits
+    to: actor
+    target:
+      - when: { field: waitsFor, exists: true }
+        code: waits-in-turn
+        message: "`{value}` waits for others itself, so the two could wait for each other"
+  - { ref: answer, on: reply, to: answer }
+  - { ref: from, on: message, to: actor }
+  - assert: { any: [{ field: exactlyOnce, equals: false }, { field: answers, exists: false }] }
+    on: message
+    at: name
+    code: answered-or-saved
+    message: "`{name}` may be handled long after it was sent, so nobody can wait for its answer"
+  - assert: { field: "hears[*].exactlyOnce", equals: false }
+    on: actor
+    when: { all: [{ field: mailbox.full, equals: drop oldest }, { field: hears, exists: true }] }
+    at: mailbox
+    code: can-be-dropped
+    message: this can drop a message that is never lost
+
+  # Groups.
+  - { ref: of, on: group, to: actor }
+  - ref: group
+    on: [join, leave]
+    to: group
+    arguments: { ref: about.of, decl: of, code: group }
+  - ref: group
+    on: group members
+    to: group
+    scope: { of: send, name: of, to: actor }
+    arguments: { ref: about.of, decl: of, code: group }
+
+  # What is remembered, and what is known.
+  - ref: name
+    on: memory
+    to: [value, actor]
+  - { ref: name, on: each, to: [value, actor] }
+  - ref: name
+    on: [becomes, goesUp, kept, forget]
+    to: remembered value
+    arguments: { ref: for.of, decl: each.name, code: for-each }
+  - ref: name
+    on: use
+    when: { field: for, exists: true }
+    to: remembered value
+    arguments: { ref: for.of, decl: each.name, code: for-each }
+  - { ref: name, on: kept, to: value the message brings }
+  - ref: name
+    on: use
+    unless: { field: for, exists: true }
+    to: [remembered value, value the message brings, worked out value, case, actor]
+  - { ref: name, on: input, to: [value, actor] }
+  - { ref: name, on: given, to: [value, worked out value, actor] }
+  - { ref: at, on: timer, to: remembered value }
+  - ref: at
+    on: timer
+    to: value
+    target:
+      - when: { not: { field: type, equals: time } }
+        code: not-a-time
+        message: "`{value}` is not a time"
+  - { ref: key, on: actor, to: [value, actor] }
+  # `the leading bidder` is a bidder by its last word.
+  - ref: of
+    on: value
+    to: actor
+    arguments: { ref: lastWord, decl: name, code: last-word, message: "the name of a {value} must end in `{value}`" }
+
+  # What nobody sends, reaches or uses.
+  - unused: name
+    on: message
+    by: { on: [send, ask] }
+    unless: { field: from, exists: true }
+    code: never-sent
+    message: "nobody sends `{name}`"
+  - unused: name
+    on: [actor, outside]
+    by: { on: [send, waits, message] }
+    unless: { field: "hears[*].from", exists: true }
+    code: never-reached
+    message: "no message reaches a {name}, so there is never one"
+  - { unused: name, on: waits, by: { on: ask }, severity: warning }
+  - unused: name
+    on: answer
+    within: actor
+    by: { on: reply }
+    code: never-given
+    message: "nothing here answers `{name}`"
+  - { unused: name, on: group, by: { on: join }, code: nobody-joins, message: "nothing starts `{name}`" }
+  - { unused: name, on: group, by: { on: group members }, severity: warning }
+  - { unused: name, on: value, by: { on: [use, given, memory, actor, input] }, severity: warning }
+  - { unused: name, on: case, by: { on: use }, severity: warning }
+
+# Actors are types, messages are functions, and what is known is a variable.
+highlight:
+  Key: { $1: type, $4: variable.parameter }
+  Waits: { $7: type }
+  Group: { $2: label, $4: type }
+  Each: { $2: variable.parameter }
+  MessageName: function
+  AnswerName: string
+  From: { $2: type }
+  GivenEnd: { $0: variable.parameter }
+  Reply: { $2: string }
+  Answer: { $1: string }
+  OutsideMessage: { $0: function }
+  Input: { $0: variable.parameter }
+  Target_group: { $1: type, $2: label }
+  Start: { $1: label }
+  Stop: { $1: label }
+  TheName: type
+  nameEnd_many: type
+  nameEnd_one: type
+  Memory_plain: { $0: variable.parameter }
+  Kept_plain: { $0: variable.parameter }
+  UseEnd_plain: { $1: variable.parameter }
+  ValueName: variable.parameter
+  Outside: { $1: type }
+  Word_actor: { $3: type }
+  Case: { $0: constant }
+  Nobody: constant.builtin
+  Now: constant.builtin
+  wholeNumber: number
+  unit: number
