@@ -1,0 +1,57 @@
+use "./defense"
+import "game.delight"
+
+/// What stays on an enemy after a hit, and what the keeper can do in person.
+defense effects
+
+damage is light, fire, sound, cold or iron
+
+effect Chill {
+  slows by 35 percent
+  lasts 2 seconds after the last hit
+  does not stack
+}
+
+effect Frost {
+  slows by 20 percent
+  lasts 3 seconds after the last hit
+  stacks, up to 3 at once
+}
+
+effect Burning {
+  deals 4 fire every second
+  lasts 4 seconds after the last hit
+  stacks, up to 5 at once
+}
+
+effect Daze {
+  stops the enemy
+  lasts 0.8 seconds after the last hit
+  does not stack
+}
+
+effect Frozen {
+  stops the enemy
+  lasts 4 seconds after the last hit
+  does not stack
+}
+
+ability Flare {
+  about "One bright moment, where you need it."
+  ready again after 40 seconds
+  hits everything within 1.5 squares of a spot
+  deals 90 light
+}
+
+ability Cold Snap {
+  about "The harbour holds its breath."
+  ready again after 75 seconds
+  hits everything on the map
+  leaves Frozen
+}
+
+ability All Hands {
+  about "Everyone out of bed."
+  ready again after 60 seconds
+  makes every tower fire 2 times as fast, for 8 seconds
+}

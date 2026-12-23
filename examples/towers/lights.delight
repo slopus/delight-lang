@@ -1,0 +1,79 @@
+use "./defense"
+import "game.delight"
+
+/// Towers that shine. An upgrade keeps everything it does not mention.
+defense lights
+
+tower Lamp {
+  about "A small, steady light."
+  costs 60 money
+  reaches 3 squares
+  fires every 0.6 seconds
+  hits one enemy
+  deals 9 light
+  aims at whoever is closest to the goal
+
+  upgrade Bright Lamp {
+    costs 60 money
+    deals 17 light
+
+    upgrade Great Lamp {
+      costs 140 money
+      reaches 4 squares
+      deals 42 light
+    }
+  }
+
+  or upgrade Quick Lamp {
+    costs 70 money
+    fires every 0.3 seconds
+
+    upgrade Storm Lamp {
+      costs 150 money
+      fires every 0.2 seconds
+      deals 13 light
+      leaves Burning
+    }
+  }
+}
+
+tower Mirror {
+  about "One ray, many corners."
+  costs 130 money
+  reaches 3 squares
+  fires every 1.4 seconds
+  hits 3 enemies, each within 2 squares of the last
+  deals 20 light
+  aims at whoever is closest to the goal
+
+  upgrade Mirror Hall {
+    costs 160 money
+    hits 6 enemies, each within 2 squares of the last
+  }
+
+  or upgrade Burning Glass {
+    costs 150 money
+    deals 30 light
+    leaves Burning
+  }
+}
+
+tower Searchlight {
+  about "Shows what hides, and scorches everything on the way."
+  costs 180 money
+  reaches 4.5 squares
+  fires every 0.5 seconds
+  hits everything in a line through the target
+  deals 9 light
+  aims at whoever has the most health
+
+  upgrade Double Beam {
+    costs 190 money
+    deals 19 light
+  }
+
+  or upgrade Wide Eye {
+    costs 140 money
+    reaches 6.5 squares
+  }
+}

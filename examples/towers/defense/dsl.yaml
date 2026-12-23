@@ -1,0 +1,673 @@
+module: example/defense
+description: Tower defense games, their maps, waves, towers, enemies and rules.
+grammar: defense.ohm
+start: Defense
+
+# The AST is described in README.md. Words may be left out on the page, never here.
+ast:
+  Defense:
+    kind: defense
+    game:
+      kind: game
+      title: { $single: $0, kind: title, field: value }
+      money: { $single: $0, kind: moneyName, field: value }
+      lives: { $single: $0, kind: livesName, field: value }
+      maps: { $single: $0, kind: plays, field: maps, default: [] }
+      rules: { $single: $0, kind: rules }
+      waveMoney: { $single: $0, kind: waveMoney, field: value }
+      interestPercent: { $single: $0, kind: interest, field: percent }
+      interestMost: { $get: { $single: $0, kind: interest }, field: most }
+      earlyMoney: { $single: $0, kind: early, field: value }
+      sellPercent: { $single: $0, kind: selling, field: value }
+      stars: { $single: $0, kind: stars, field: stars, default: [] }
+      difficulties: { $filter: $0, kind: difficulty }
+      legend: { $single: $0, kind: legend, field: marks, default: [] }
+    level:
+      kind: level
+      map: { $single: $0, kind: map }
+      money: { $single: $0, kind: startMoney, field: value }
+      offers: { $single: $0, kind: offers, field: towers, default: [] }
+      waves: { $filter: $0, kind: wave }
+    damage: { $concat: { $filter: $0, kind: damageKinds, field: kinds } }
+    effects: { $filter: $0, kind: effect }
+    abilities: { $filter: $0, kind: ability }
+    enemies: { $filter: $0, kind: enemy }
+    towers: { $filter: $0, kind: tower }
+    pictures: { $concat: { $filter: $0, kind: pictures, field: lines } }
+    sounds: { $concat: { $filter: $0, kind: sounds, field: lines } }
+
+  Title: { kind: title, value: $1 }
+  MoneyName: { kind: moneyName, value: $3 }
+  LivesName: { kind: livesName, value: $3 }
+  Plays: { kind: plays, maps: $6 }
+  MapUse: { kind: mapUse, name: $0 }
+
+  Legend: { kind: legend, marks: $2 }
+  LegendLine_entrances: { kind: mark, mark: A to Z, is: entrance, clearMoney: null, looks: null }
+  LegendLine_goal: { kind: mark, mark: "*", is: goal, clearMoney: null, looks: null }
+  LegendLine_path: { kind: mark, mark: $0, is: path, clearMoney: null, looks: null }
+  LegendLine_place: { kind: mark, mark: $0, is: place, clearMoney: null, looks: null }
+  LegendLine_blocked: { kind: mark, mark: $0, is: blocked place, clearMoney: $8, looks: null }
+  LegendLine_scenery: { kind: mark, mark: $0, is: scenery, clearMoney: null, looks: $3 }
+  LegendLine_space: { kind: mark, mark: " ", is: scenery, clearMoney: null, looks: $4 }
+
+  EveryMap:
+    kind: rules
+    lives: { $single: $3, kind: startLives, field: value }
+    firstWaveSeconds: { $single: $3, kind: first, field: value }
+    betweenWavesSeconds: { $single: $3, kind: between, field: value }
+    beatSeconds: { $single: $3, kind: beat, field: value }
+  StartLives: { kind: startLives, value: $2 }
+  MapRule_first: { kind: first, value: $1 }
+  MapRule_between: { kind: between, value: $1 }
+  MapRule_beat: { kind: beat, value: $6 }
+  Clearing_also: { kind: waveMoney, value: $5 }
+  Clearing_money: { kind: waveMoney, value: $4 }
+  Clearing_interest: { kind: interest, percent: $4, most: $9 }
+  Early: { kind: early, value: $5 }
+  Selling: { kind: selling, value: $5 }
+  Stars: { kind: stars, stars: $2 }
+  Star_winning: { kind: star, stars: $0, livesPercent: 0 }
+  Star_keeping: { kind: star, stars: $0, livesPercent: $6 }
+  Difficulty:
+    kind: difficulty
+    name: $1
+    healthPercent: { $single: $3, kind: health, field: value, default: 100 }
+    payPercent: { $single: $3, kind: pay, field: value, default: 100 }
+    lives: { $single: $3, kind: startLives, field: value }
+  DifficultyLine_health: { kind: health, value: $2 }
+  DifficultyLine_pay: { kind: pay, value: $2 }
+  DifficultyLine_normal: { kind: normal }
+
+  Map: { kind: map, name: $1, rows: $3 }
+  row: { kind: row, squares: { $concat: [[$0], $1] } }
+  square: $0
+  ground: " "
+  entrance: { kind: entrance, name: $text }
+  goal: { kind: goal, mark: "*" }
+  letterMark: $text
+  StartMoney: { kind: startMoney, value: $2 }
+  Offers: { kind: offers, towers: $5 }
+  TowerUse: { kind: towerUse, name: $0 }
+  Wave: { kind: wave, name: $1, doc: $doc, lines: $3 }
+  WaveLine: { kind: line, bars: $0, enemy: $1, from: $2 }
+  From: $1
+  bars: $1
+  bar: { kind: bar, beats: $0 }
+  beats: $text
+
+  Damage: { kind: damageKinds, kinds: { $concat: [[$2], $3, { $or: [$4, []] }] } }
+  DamageMore: $1
+  DamageLast: [$1]
+  DamageKind: { kind: damage, name: $0 }
+  Effect:
+    kind: effect
+    name: $1
+    slowsPercent: { $single: $3, kind: slows, field: value, default: 0 }
+    stops: { $single: $3, kind: stops, field: value, default: false }
+    deals: { $single: $3, kind: deals }
+    seconds: { $single: $3, kind: lasts, field: value }
+    layers: { $single: $3, kind: stacks, field: value }
+  EffectLine_slows: { kind: slows, value: $2 }
+  EffectLine_stops: { kind: stops, value: true }
+  EffectLine_deals: { kind: deals, amount: $1, damage: $2 }
+  EffectLine_lasts: { kind: lasts, value: $1 }
+  EffectLine_stacks: { kind: stacks, value: $4 }
+  EffectLine_once: { kind: stacks, value: 1 }
+
+  About: { kind: about, value: $1 }
+  Deals: { kind: deals, amount: $1, damage: $2 }
+  Leaves: { kind: leaves, effect: $1, chance: { $or: [{ $get: $2, field: chance }, 1] }, of: { $or: [{ $get: $2, field: of }, 1] } }
+  Chance: { chance: $5, of: $7 }
+
+  Ability:
+    kind: ability
+    name: $1
+    about: { $single: $3, kind: about, field: value }
+    readySeconds: { $single: $3, kind: ready, field: value }
+    hits: { $single: $3, kind: hits }
+    deals: { $single: $3, kind: deals }
+    leaves: { $single: $3, kind: leaves }
+    faster: { $single: $3, kind: faster }
+  AbilityLine_ready: { kind: ready, value: $3 }
+  AbilityLine_spot: { kind: hits, shape: spot, squares: $3 }
+  AbilityLine_map: { kind: hits, shape: map, squares: null }
+  AbilityLine_faster: { kind: faster, times: $4, seconds: $10 }
+
+  Enemy:
+    kind: enemy
+    name: $1
+    boss: false
+    about: { $single: $3, kind: about, field: value }
+    flies: { $single: $3, kind: flies, field: value, default: false }
+    seenBy: { $single: $3, kind: hides, field: by, default: [] }
+    health: { $single: $3, kind: health, field: value }
+    armour: { $single: $3, kind: armour, field: value, default: 0 }
+    speed: { $single: $3, kind: moves, field: value }
+    against: { $filter: $3, kind: against }
+    steady: { $single: $3, kind: steady, field: value, default: false }
+    splits: { $single: $3, kind: splits }
+    calls: { $single: $3, kind: calls }
+    heals: { $single: $3, kind: heals }
+    money: { $single: $3, kind: pays, field: value }
+    lives: { $single: $3, kind: takes, field: value, default: 1 }
+  Boss:
+    kind: enemy
+    name: $1
+    boss: true
+    about: { $single: $3, kind: about, field: value }
+    flies: { $single: $3, kind: flies, field: value, default: false }
+    seenBy: { $single: $3, kind: hides, field: by, default: [] }
+    health: { $single: $3, kind: health, field: value }
+    armour: { $single: $3, kind: armour, field: value, default: 0 }
+    speed: { $single: $3, kind: moves, field: value }
+    against: { $filter: $3, kind: against }
+    steady: { $single: $3, kind: steady, field: value, default: false }
+    splits: { $single: $3, kind: splits }
+    calls: { $single: $3, kind: calls }
+    heals: { $single: $3, kind: heals }
+    money: { $single: $3, kind: pays, field: value }
+    lives: { $single: $3, kind: takes, field: value, default: 1 }
+  EnemyLine_flies: { kind: flies, value: true }
+  EnemyLine_hides: { kind: hides, by: { $concat: [[$9], $10] } }
+  EnemyLine_health: { kind: health, value: $1 }
+  EnemyLine_armour: { kind: armour, value: $2 }
+  EnemyLine_moves: { kind: moves, value: $1 }
+  EnemyLine_resists: { kind: against, how: resists, damage: $1, percent: $3 }
+  EnemyLine_weak: { kind: against, how: weak, damage: $2, percent: $4 }
+  EnemyLine_immune: { kind: against, how: resists, damage: $2, percent: 100 }
+  EnemyLine_steady: { kind: steady, value: true }
+  EnemyLine_splits: { kind: splits, count: { $get: $2, field: count }, enemy: { $get: $2, field: enemy } }
+  EnemyLine_calls: { kind: calls, count: { $get: $1, field: count }, enemy: { $get: $1, field: enemy }, seconds: $2 }
+  EnemyLine_heals: { kind: heals, squares: $3, health: $5, seconds: $7 }
+  EnemyLine_takes: { kind: takes, value: $1 }
+  OrTower: $1
+  Several_one: { count: 1, enemy: $1 }
+  Several_anOne: { count: 1, enemy: $1 }
+  Several_more: { count: $0, enemy: $1 }
+  things: $0
+  single: $text
+  Every_second: 1
+  Every_seconds: $1
+  Pays: { kind: pays, value: $1 }
+
+  Tower:
+    kind: tower
+    name: $1
+    about: { $single: $3, kind: about, field: value }
+    money: { $single: $3, kind: costs, field: value }
+    reach: { $single: $3, kind: reaches, field: value }
+    seconds: { $single: $3, kind: fires, field: value }
+    hits: { $single: $3, kind: hits }
+    deals: { $single: $3, kind: deals }
+    leaves: { $single: $3, kind: leaves }
+    aims: { $single: $3, kind: aims, field: value }
+    ignoresArmour: { $single: $3, kind: ignores, field: value, default: false }
+    onlyGround: { $single: $3, kind: ground, field: value, default: false }
+    upgrades: { $filter: { $concat: [[$4], $5] }, kind: upgrade }
+  OrUpgrade: $1
+  Upgrade:
+    kind: upgrade
+    name: $1
+    about: { $single: $3, kind: about, field: value }
+    money: { $single: $3, kind: costs, field: value }
+    reach: { $single: $3, kind: reaches, field: value }
+    seconds: { $single: $3, kind: fires, field: value }
+    hits: { $single: $3, kind: hits }
+    deals: { $single: $3, kind: deals }
+    leaves: { $single: $3, kind: leaves }
+    aims: { $single: $3, kind: aims, field: value }
+    ignoresArmour: { $single: $3, kind: ignores, field: value }
+    onlyGround: { $single: $3, kind: ground, field: value }
+    upgrades: { $filter: { $concat: [[$4], $5] }, kind: upgrade }
+  TowerLine_costs: { kind: costs, value: $1 }
+  TowerLine_reaches: { kind: reaches, value: $1 }
+  TowerLine_fires: { kind: fires, value: $1 }
+  TowerLine_ignores: { kind: ignores, value: true }
+  TowerLine_ground: { kind: ground, value: true }
+  Hits_one: { kind: hits, shape: one, squares: null, count: 1 }
+  Hits_around: { kind: hits, shape: around, squares: $3, count: null }
+  Hits_reach: { kind: hits, shape: reach, squares: null, count: null }
+  Hits_line: { kind: hits, shape: line, squares: null, count: null }
+  Hits_chain: { kind: hits, shape: chain, squares: $6, count: $1 }
+  Aims: { kind: aims, value: $2 }
+  Whom_first: closest to goal
+  Whom_last: farthest from goal
+  Whom_strongest: most health
+  Whom_nearest: closest to tower
+  Whom_random: random
+
+  Picture: { kind: pictures, lines: $2 }
+  PictureLine: { kind: picture, of: $0, name: $1 }
+  Sound: { kind: sounds, lines: $2 }
+  SoundLine_fires: { kind: sound, when: fires, of: $0, name: $2 }
+  SoundLine_dies: { kind: sound, when: dies, of: $0, name: $2 }
+  SoundLine_wave: { kind: moment, when: wave begins, name: $3 }
+  SoundLine_life: { kind: moment, when: life lost, name: $4 }
+  SoundLine_won: { kind: moment, when: game won, name: $4 }
+  SoundLine_lost: { kind: moment, when: game lost, name: $4 }
+
+  Money: $0
+  Lives: $0
+  Percent: $0
+  Seconds: $0
+  Squares: $0
+  whole: { $number: $text }
+  tenths: { $number: $text }
+
+checks:
+  # Names. Every file of a game shares them. A picture or a sound is given by the
+  # name of a tower, an upgrade or an enemy, so those three may not share one.
+  - { unique: name, on: [tower], namespace: things, declare: tower, export: shared }
+  - { unique: name, on: [upgrade], namespace: things, declare: upgrade, export: shared }
+  - { unique: name, on: [enemy], namespace: things, declare: enemy, export: shared }
+  - { unique: name, on: map, declare: map, export: shared }
+  - { unique: name, on: damage, declare: damage, export: shared }
+  - { unique: name, on: effect, declare: effect, export: shared }
+  - { unique: name, on: ability, declare: ability, export: shared }
+  - { unique: name, on: difficulty, declare: difficulty, export: shared }
+  - { unique: mark, on: mark, declare: mark, export: shared }
+  - { unique: name, on: entrance, within: level, declare: entrance }
+  - { unique: mark, on: goal, within: map }
+  - { unique: name, on: wave, within: level }
+  - { unique: name, on: towerUse, within: level }
+  - { unique: name, on: mapUse, within: game }
+  - { unique: damage, on: against, within: enemy }
+  - { unique: stars, on: star, within: game }
+  - { unique: of, on: picture }
+  - { unique: of, on: sound }
+  - { unique: when, on: moment, declare: moment, export: shared }
+
+  # Names that must exist.
+  - ref: "squares[*]"
+    on: row
+    to: mark
+    code: not-in-legend
+    message: "`{value}` is not in the legend"
+  - { ref: name, on: mapUse, to: map }
+  - { ref: name, on: towerUse, to: tower }
+  - { ref: enemy, on: [line, splits, calls], to: enemy }
+  - ref: from
+    on: line
+    to: entrance
+    code: no-entrance
+    message: "the map has no entrance `{value}`"
+  - { ref: damage, on: [deals, against], to: damage }
+  - { ref: effect, on: leaves, to: effect }
+  - { ref: of, on: picture, to: [tower, upgrade, enemy] }
+  - { ref: of, on: sound, when: { field: when, equals: fires }, to: tower }
+  - { ref: of, on: sound, when: { field: when, equals: dies }, to: enemy }
+
+  # What flies has its own way to the goal, so it cannot turn into what walks.
+  - ref: splits.enemy
+    on: enemy
+    when: { field: flies, equals: true }
+    to: enemy
+    target:
+      - when: { field: flies, equals: false }
+        code: other-way
+        message: "`{value}` walks, but what it comes from flies"
+  - ref: splits.enemy
+    on: enemy
+    when: { field: flies, equals: false }
+    to: enemy
+    target:
+      - when: { field: flies, equals: true }
+        code: other-way
+        message: "`{value}` flies, but what it comes from walks"
+  - ref: calls.enemy
+    on: enemy
+    when: { field: flies, equals: true }
+    to: enemy
+    target:
+      - when: { field: flies, equals: false }
+        code: other-way
+        message: "`{value}` walks, but what it comes from flies"
+  - ref: calls.enemy
+    on: enemy
+    when: { field: flies, equals: false }
+    to: enemy
+    target:
+      - when: { field: flies, equals: true }
+        code: other-way
+        message: "`{value}` flies, but what it comes from walks"
+
+  # A map.
+  - assert: { field: "rows[*].squares[kind=goal]", exists: true }
+    on: map
+    at: name
+    code: no-goal
+    message: "`{name}` has no goal: draw a `*`"
+  - assert: { field: "rows[*].squares[kind=entrance]", exists: true }
+    on: map
+    at: name
+    code: no-entrance
+    message: "`{name}` has no entrance: draw an `A`"
+  - assert: { field: waves, exists: true }
+    on: level
+    when: { field: map, missing: false }
+    at: map.name
+    code: no-waves
+    message: "`{map.name}` has no waves"
+  - assert: { field: map, missing: false }
+    on: level
+    when: { any: [{ field: waves, exists: true }, { field: offers, exists: true }, { field: money, missing: false }] }
+    code: no-map
+    message: "waves, money and what can be built belong to a map: draw it in the same file"
+
+  # A wave.
+  - assert: { field: beats, matches: "^.{10}$" }
+    on: bar
+    at: beats
+    code: bar-length
+    message: "a bar has 10 beats"
+  - assert: { not: { field: "bars[*].beats", matches: "^\\.*$" } }
+    on: line
+    code: empty-line
+    message: "no `{enemy}` comes in: put an `o` where one should"
+  - assert: { field: lines, exists: true }
+    on: wave
+    at: name
+    code: empty-line
+    message: "nothing comes in this wave"
+
+  # Everything a thing needs.
+  - assert: { field: money, missing: false }
+    on: level
+    when: { field: map, missing: false }
+    at: map.name
+    code: incomplete
+    message: "say `starts with ... money` for `{map.name}`"
+  - assert: { field: offers, exists: true }
+    on: level
+    when: { field: map, missing: false }
+    at: map.name
+    code: incomplete
+    message: "nothing can be built on `{map.name}`: add `can be built here {{ ... }}`"
+  - assert: { field: maps, exists: true }
+    on: game
+    when: { field: title, missing: false }
+    at: title
+    code: incomplete
+    message: "the game does not say `play these maps in order {{ ... }}`"
+  - assert: { field: rules, exists: true }
+    on: game
+    when: { field: title, missing: false }
+    at: title
+    code: incomplete
+    message: "the game does not say `every map {{ ... }}`"
+  - assert: { field: "legend[is=path]", exists: true }
+    on: game
+    when: { field: legend, exists: true }
+    at: legend
+    code: incomplete
+    message: "no character of the legend `is the path`"
+  - assert: { field: "legend[is=place]", exists: true }
+    on: game
+    when: { field: legend, exists: true }
+    at: legend
+    code: incomplete
+    message: "no character of the legend `is a place to build`"
+  - assert: { field: lives, missing: false }
+    on: rules
+    code: incomplete
+    message: "say `starts with ... lives`"
+  - assert: { field: firstWaveSeconds, missing: false }
+    on: rules
+    code: incomplete
+    message: "say `gives ... seconds to build before the first wave`"
+  - assert: { field: beatSeconds, missing: false }
+    on: rules
+    code: incomplete
+    message: "say `one beat of a wave is ... seconds`"
+  - assert: { field: betweenWavesSeconds, missing: false }
+    on: rules
+    code: incomplete
+    message: "say `gives ... seconds to build after each cleared wave`"
+  - assert: { field: money, missing: false }
+    on: [tower, upgrade]
+    at: name
+    code: incomplete
+    message: "`{name}` does not say `costs ... money`"
+  - assert: { field: reach, missing: false }
+    on: tower
+    at: name
+    code: incomplete
+    message: "`{name}` does not say `reaches ... squares`"
+  - assert: { field: seconds, missing: false }
+    on: tower
+    at: name
+    code: incomplete
+    message: "`{name}` does not say `fires every ... seconds`"
+  - assert: { field: hits, missing: false }
+    on: tower
+    at: name
+    code: incomplete
+    message: "`{name}` does not say `hits ...`"
+  - assert: { any: [{ field: deals, missing: false }, { field: leaves, missing: false }] }
+    on: tower
+    at: name
+    code: harmless
+    message: "`{name}` does nothing to what it hits: add `deals` or `leaves`"
+  - assert: { field: aims, missing: false }
+    on: tower
+    unless: { any: [{ field: hits.shape, equals: reach }, { field: hits, missing: true }] }
+    at: name
+    code: incomplete
+    message: "`{name}` does not say what it `aims at`"
+  - assert: { field: aims, missing: true }
+    on: tower
+    when: { field: hits.shape, equals: reach }
+    at: aims
+    code: needless-aim
+    message: "`{name}` hits everything in reach, so it does not aim"
+  - assert:
+      any:
+        - { field: reach, missing: false }
+        - { field: seconds, missing: false }
+        - { field: hits, missing: false }
+        - { field: deals, missing: false }
+        - { field: leaves, missing: false }
+        - { field: aims, missing: false }
+        - { field: ignoresArmour, missing: false }
+        - { field: onlyGround, missing: false }
+    on: upgrade
+    at: name
+    code: leads-nowhere
+    message: "`{name}` changes nothing"
+  - assert: { field: health, missing: false }
+    on: enemy
+    at: name
+    code: incomplete
+    message: "`{name}` does not say `has ... health`"
+  - assert: { field: speed, missing: false }
+    on: enemy
+    at: name
+    code: incomplete
+    message: "`{name}` does not say `moves ... squares a second`"
+  - assert: { field: money, missing: false }
+    on: enemy
+    at: name
+    code: incomplete
+    message: "`{name}` does not say `pays ... money`"
+  - assert: { field: seconds, missing: false }
+    on: effect
+    at: name
+    code: incomplete
+    message: "`{name}` does not say how long it `lasts ... seconds after the last hit`"
+  - assert: { field: layers, missing: false }
+    on: effect
+    at: name
+    code: incomplete
+    message: "what if `{name}` lands twice? Say `does not stack` or `stacks, up to ... at once`"
+  - assert: { any: [{ field: slowsPercent, min: 1 }, { field: stops, equals: true }, { field: deals, missing: false }] }
+    on: effect
+    at: name
+    code: harmless
+    message: "`{name}` does nothing: add `slows`, `stops` or `deals`"
+  - assert: { field: readySeconds, missing: false }
+    on: ability
+    at: name
+    code: incomplete
+    message: "`{name}` does not say `ready again after ... seconds`"
+  - assert: { any: [{ field: deals, missing: false }, { field: leaves, missing: false }, { field: faster, missing: false }] }
+    on: ability
+    at: name
+    code: harmless
+    message: "`{name}` does nothing: add `deals`, `leaves` or `makes every tower fire`"
+  - assert: { field: hits, missing: false }
+    on: ability
+    when: { any: [{ field: deals, missing: false }, { field: leaves, missing: false }] }
+    at: name
+    code: incomplete
+    message: "`{name}` does not say what it `hits`"
+
+  # Numbers that make no sense.
+  - assert: { field: slowsPercent, max: 100 }
+    on: effect
+    at: slowsPercent
+    code: percent
+    message: "this is a part of 100 percent, not more"
+  - assert: { field: percent, max: 100 }
+    on: against
+    when: { field: how, equals: resists }
+    at: percent
+    code: percent
+    message: "this is a part of 100 percent, not more"
+  - assert: { field: livesPercent, max: 100 }
+    on: star
+    at: livesPercent
+    code: percent
+    message: "this is a part of 100 percent, not more"
+  - assert: { field: interestPercent, max: 100 }
+    on: game
+    when: { field: interestPercent, missing: false }
+    at: interestPercent
+    code: percent
+    message: "this is a part of 100 percent, not more"
+  - assert: { field: sellPercent, max: 100 }
+    on: game
+    when: { field: sellPercent, missing: false }
+    at: sellPercent
+    code: percent
+    message: "this is a part of 100 percent, not more"
+  - assert: { field: seconds, min: 0.1 }
+    on: [tower, upgrade]
+    when: { field: seconds, missing: false }
+    at: seconds
+    code: zero
+    message: "this cannot be 0"
+  - assert: { field: reach, min: 0.1 }
+    on: [tower, upgrade]
+    when: { field: reach, missing: false }
+    at: reach
+    code: zero
+    message: "this cannot be 0"
+  - assert: { field: seconds, min: 0.1 }
+    on: [effect]
+    when: { field: seconds, missing: false }
+    at: seconds
+    code: zero
+    message: "this cannot be 0"
+  - assert: { field: health, min: 0.1 }
+    on: [enemy]
+    when: { field: health, missing: false }
+    at: health
+    code: zero
+    message: "this cannot be 0"
+  - assert: { field: speed, min: 0.1 }
+    on: [enemy]
+    when: { field: speed, missing: false }
+    at: speed
+    code: zero
+    message: "this cannot be 0"
+  - assert: { field: readySeconds, min: 0.1 }
+    on: [ability]
+    when: { field: readySeconds, missing: false }
+    at: readySeconds
+    code: zero
+    message: "this cannot be 0"
+  - assert: { field: seconds, min: 0.1 }
+    on: [calls, heals]
+    when: { field: seconds, missing: false }
+    at: seconds
+    code: zero
+    message: "this cannot be 0"
+  - assert: { field: amount, min: 0.1 }
+    on: [deals]
+    when: { field: amount, missing: false }
+    at: amount
+    code: zero
+    message: "this cannot be 0"
+  - assert: { field: count, min: 0.1 }
+    on: [hits, splits, calls]
+    when: { field: count, missing: false }
+    at: count
+    code: zero
+    message: "this cannot be 0"
+  - assert: { field: chance, min: 0.1 }
+    on: [leaves]
+    when: { field: chance, missing: false }
+    at: chance
+    code: zero
+    message: "this cannot be 0"
+  - assert: { field: of, min: 0.1 }
+    on: [leaves]
+    when: { field: of, missing: false }
+    at: of
+    code: zero
+    message: "this cannot be 0"
+  - assert: { field: beatSeconds, min: 0.1 }
+    on: [rules]
+    when: { field: beatSeconds, missing: false }
+    at: beatSeconds
+    code: zero
+    message: "this cannot be 0"
+
+  # What is declared, and never seen in the game.
+  - unused: name
+    on: map
+    by: { on: mapUse }
+    code: never-played
+    message: "no game plays `{name}`"
+  - unused: name
+    on: tower
+    by: { on: towerUse, within: level }
+    code: never-built
+    message: "`{name}` can be built on no map"
+  - unused: name
+    on: enemy
+    by: { on: [line, splits, calls] }
+    severity: warning
+    code: never-comes
+    message: "`{name}` comes in no wave"
+  - { unused: name, on: effect, by: { on: leaves }, severity: warning }
+  - unused: name
+    on: damage
+    by: { on: deals, within: [tower, ability] }
+    severity: warning
+    message: "no tower and no ability deals `{name}`"
+  - unused: name
+    on: [tower, enemy]
+    by: { on: picture }
+    severity: warning
+    code: no-picture
+    message: "`{name}` has no picture"
+
+# What people name is a type. Numbers, words in quotes and the drawing stand out;
+# the language's own words step back.
+highlight:
+  thing: type
+  things: type
+  whole: number
+  tenths: number
+  row: string.special
+  bars: string.special
+  mark: string.special
+  letterMark: constant
+  DamageKind: { $0: constant }
+  EffectLine_deals: { $2: constant }
+  Deals: { $2: constant }
+  EnemyLine_resists: { $1: constant }
+  EnemyLine_weak: { $2: constant }
+  EnemyLine_immune: { $2: constant }
