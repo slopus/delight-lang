@@ -1,0 +1,38 @@
+use "./backend"
+import "encore.delight"
+
+/// Who the customers are. What is personal stays in their region.
+backend customers
+
+service Customers
+
+owns the customers {
+  one record for each customer
+  holds name, email
+
+  kept together for each customer
+  lives in the region of the customer
+  never leaves the region
+  survives the loss of a data centre
+}
+
+offers change my details {
+  for customers
+
+  takes name, email
+  never leaves the region
+  safe to repeat
+
+  answers within 2 seconds, 99.9 percent of the time
+}
+
+offers find address {
+  for Mail
+
+  takes customer
+  gives name, email
+  never leaves the region
+
+  may be 1 minute old
+  answers within 1 second, 99.9 percent of the time
+}

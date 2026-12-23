@@ -1,0 +1,376 @@
+module: example/protocol
+description: Network protocols, what two sides of a connection say and what each may rely on.
+grammar: protocol.ohm
+start: Protocol
+
+# The AST is described in README.md; every default is written out.
+ast:
+  Protocol:
+    kind: protocol
+    initial: { $get: $0, field: initial }
+    stages: { $or: [{ $get: $0, field: stages }, []] }
+    requests: { $filter: $1, kind: request }
+    messages: { $filter: $1, kind: message }
+    things: { $filter: $1, kind: thing }
+    connection: { $single: $1, kind: connection }
+    lost: { $single: $1, kind: lost }
+    broken: { $single: $1, kind: broken }
+    numbers: { $single: $1, kind: numbers }
+
+  Stages:
+    initial: { kind: initial, stage: { $get: $0, field: name } }
+    stages: { $concat: [[$0], $1] }
+  Stage:
+    kind: stage
+    name: $1
+    doc: $doc
+    client:
+      kind: clientMay
+      ask: { $concat: { $filter: $3, kind: clientAsks, field: list } }
+      send: { $concat: { $filter: $3, kind: clientSends, field: list } }
+    server:
+      kind: serverMay
+      ask: { $concat: { $filter: $3, kind: serverAsks, field: list } }
+      send: { $concat: { $filter: $3, kind: serverSends, field: list } }
+    closesAfterMs: { $single: $3, kind: closes, field: ms }
+  StageLine_clientAsks: { kind: clientAsks, list: $5 }
+  StageLine_clientSends: { kind: clientSends, list: $4 }
+  StageLine_serverAsks: { kind: serverAsks, list: $5 }
+  StageLine_serverSends: { kind: serverSends, list: $4 }
+  StageLine_closes: { kind: closes, ms: $2 }
+  AskUse: { kind: ask, request: $0, to: $1 }
+  SendUse: { kind: send, message: $0, to: $1 }
+  Goto: { kind: goto, stage: $1 }
+
+  Request:
+    kind: request
+    name: $1
+    doc: $doc
+    fields: { $filter: $3, kind: field }
+    retired: { $filter: $3, kind: retired }
+    answer: { $single: $4, kind: answer }
+    pauseAfter: { $single: $4, kind: pause, field: parts }
+    errors: { $single: $4, kind: errors }
+    cannotFail: { $has: { $single: $4, kind: cannotFail } }
+    priority: { $single: $4, kind: priority, field: sent, default: normal }
+  RequestLine_answer: { kind: answer, withinMs: $2, inParts: false, fields: { $or: [{ $get: $3, field: fields }, []] }, retired: { $or: [{ $get: $3, field: retired }, []] } }
+  RequestLine_parts: { kind: answer, withinMs: $6, inParts: true, fields: { $get: $7, field: fields }, retired: { $get: $7, field: retired } }
+  RequestLine_pause: { kind: pause, parts: $2 }
+  RequestLine_errors: { kind: errors, errors: { $filter: $2, kind: error }, retired: { $filter: $2, kind: retired } }
+  RequestLine_never: { kind: cannotFail }
+  RequestLine_priority: $0
+  Fields: { fields: { $filter: $1, kind: field }, retired: { $filter: $1, kind: retired } }
+  Error: { kind: error, number: $0, name: $1, to: $2 }
+
+  Message:
+    kind: message
+    name: $1
+    doc: $doc
+    fields: { $filter: $3, kind: field }
+    retired: { $filter: $3, kind: retired }
+    delivery: { $single: $4, kind: delivery }
+    perSecond: { $single: $4, kind: rate, field: messages }
+    priority: { $single: $4, kind: priority, field: sent, default: normal }
+    since: { $single: $4, kind: since, field: version, default: 1 }
+  Delivery_all: { kind: delivery, arrives: all, forEach: null }
+  Delivery_latest: { kind: delivery, arrives: latest, forEach: $4 }
+  Delivery_some: { kind: delivery, arrives: some, forEach: null }
+  ForEach: $3
+  Rate: { kind: rate, messages: $2 }
+  Priority_first: { kind: priority, sent: first }
+  Priority_last: { kind: priority, sent: last }
+  Since: { kind: since, version: $3 }
+
+  Thing:
+    kind: thing
+    name: $1
+    doc: $doc
+    fields: { $filter: $4, kind: field }
+    retired: { $filter: $4, kind: retired }
+  Field:
+    kind: field
+    number: $0
+    name: $1
+    type: $3
+    optional: { $has: $4 }
+    since: { $or: [{ $get: $5, field: version }, 1] }
+  Retired: { kind: retired, number: $1 }
+  FieldType_list: { kind: list, each: $4, max: $5 }
+  PlainType_number: { kind: wholeNumber }
+  PlainType_text: { kind: text, max: $1 }
+  PlainType_yesNo: { kind: yesOrNo }
+  PlainType_thing: { kind: thingUse, thing: $1 }
+  MostCharacters: $3
+  AtMost: $3
+  FieldSince: $1
+
+  Connection:
+    kind: connection
+    versions: $2
+    maxKilobytes: $3
+    maxUnconfirmed: $4
+    aliveMs: $5
+    missed: $6
+  Versions_range: { lowest: $2, highest: $4 }
+  Versions_one: { lowest: $2, highest: $2 }
+  MessageSize: $2
+  Unconfirmed: $2
+  Alive: $4
+  Missed: $2
+
+  Lost: { kind: lost, tryAgain: $6, resume: $7 }
+  Again:
+    kind: tryAgain
+    waitMs: { $single: $4, kind: wait, field: ms }
+    maxWaitMs: { $single: $4, kind: wait, field: maxMs }
+    percentSooner: { $single: $4, kind: sooner, field: percent }
+    times: { $single: $4, kind: times, field: times }
+  AgainLine_doubling: { kind: wait, ms: $1, maxMs: $6 }
+  AgainLine_same: { kind: wait, ms: $1, maxMs: $1 }
+  AgainLine_random: { kind: sooner, percent: $2 }
+  AgainLine_times: { kind: times, times: $2 }
+  Continue: { kind: resume, withinMs: $8, maxWaiting: $12 }
+
+  Broken:
+    kind: broken
+    ignore: { $concat: { $filter: $8, kind: ignore, field: rules } }
+    close: { $concat: { $filter: $8, kind: close, field: rules } }
+  Treatment_ignore: { kind: ignore, rules: $2 }
+  Treatment_close: { kind: close, rules: $6 }
+  Breach: { kind: breach, rule: $0 }
+
+  Numbers: { kind: numbers, numbers: { $filter: $5, kind: wireNumber }, retired: { $filter: $5, kind: retired } }
+  Number: { kind: wireNumber, number: $0, name: $1 }
+
+  FieldName: $text
+  OwnerName: $text
+  Duration: { $duration: $text }
+  wholeNumber: { $number: $text }
+
+checks:
+  # Names, shared by the files of a program.
+  - { unique: name, on: stage, declare: stage, export: shared }
+  - { unique: name, on: request, namespace: said, declare: request, export: shared }
+  - { unique: name, on: message, namespace: said, declare: message, export: shared }
+  - { unique: name, on: thing, declare: thing, export: shared }
+  - unique: name
+    on: field
+    within: [request, message, answer, thing]
+    namespace: inside
+    declare: field
+  - { unique: name, on: error, within: errors }
+  - { unique: name, on: wireNumber, within: numbers }
+  - { unique: rule, on: breach, within: broken }
+
+  # A number means one thing for ever.
+  - unique: number
+    on: [field, error, wireNumber, retired]
+    within: [request, message, answer, thing, errors, numbers]
+    code: number-reused
+    message: "number {value} is taken; a number keeps its meaning for ever"
+  - assert: { field: number, min: 1 }
+    on: [field, error, wireNumber]
+    at: number
+    code: number-reserved
+    message: numbers start at 1; 0 belongs to the language
+  - unused: name
+    on: [request, message]
+    by: { on: wireNumber }
+    code: no-number
+    message: "`{name}` has no number on the wire"
+
+  # References.
+  - { ref: stage, on: initial, to: stage }
+  - { ref: stage, on: goto, to: stage, builtins: { closed: 0 } }
+  - { ref: request, on: ask, to: request }
+  - { ref: message, on: send, within: serverMay, unless: &moves { field: to, exists: true }, to: message }
+  - ref: message
+    on: send
+    within: serverMay
+    when: *moves
+    to: message
+    target:
+      - &certain
+        when: { any: [{ field: delivery.arrives, in: [latest, some] }, { field: since, min: 2 }] }
+        code: uncertain-stage
+        message: "`{value}` may not arrive, so it cannot lead to another stage"
+  - ref: message
+    on: send
+    within: clientMay
+    unless: *moves
+    to: message
+    target:
+      - &limited
+        when: { field: perSecond, missing: true }
+        code: no-rate
+        message: "a client may send `{value}` without a limit; give it `at most ... per second`"
+  - { ref: message, on: send, within: clientMay, when: *moves, to: message, target: [*certain, *limited] }
+  - { ref: name, on: wireNumber, to: [request, message] }
+  - { ref: thing, on: thingUse, to: thing }
+  - ref: forEach
+    on: delivery
+    to: field
+    target:
+      - when: { any: [{ field: optional, equals: true }, { field: since, min: 2 }] }
+        code: may-be-missing
+        message: "`{value}` may be missing, so it cannot tell one from another"
+
+  # Every message has its place, and every stage a way in and out.
+  - unused: name
+    on: message
+    by: { on: send }
+    code: never-sent
+    message: "nobody may send `{name}` in any stage"
+  - unused: name
+    on: request
+    by: { on: ask }
+    code: never-asked
+    message: "nobody may ask to `{name}` in any stage"
+  - { unused: name, on: thing, by: { on: thingUse }, severity: warning }
+  - unused: name
+    on: stage
+    by: { on: [initial, goto] }
+    code: unreachable
+    message: "nothing leads to the stage `{name}`"
+  - assert:
+      any:
+        - { field: "client.ask[*].to", exists: true }
+        - { field: "client.send[*].to", exists: true }
+        - { field: "server.ask[*].to", exists: true }
+        - { field: "server.send[*].to", exists: true }
+        - { field: closesAfterMs, exists: true }
+    on: stage
+    at: name
+    code: dead-end
+    message: "nothing leads out of the stage `{name}`"
+  # The answerer decides about a request, the sender about a message.
+  - assert:
+      not:
+        all:
+          - any: [{ field: "client.ask[*].to", exists: true }, { field: "server.send[*].to", exists: true }]
+          - any: [{ field: "server.ask[*].to", exists: true }, { field: "client.send[*].to", exists: true }]
+    on: stage
+    at: name
+    code: two-deciders
+    message: "both sides can end the stage `{name}`, so they could end up in different ones"
+  - assert: { not: { field: name, equals: closed } }
+    on: stage
+    at: name
+    code: closed
+    message: "`closed` is always there, and means that the connection is over"
+
+  # Requests.
+  - assert: { field: answer, exists: true }
+    on: request
+    at: name
+    code: no-answer
+    message: "`{name}` has no answer; say `answer within ...`"
+  - assert: { any: [{ field: "errors.errors", exists: true }, { field: cannotFail, equals: true }] }
+    on: request
+    at: name
+    code: no-errors
+    message: "say which errors `{name}` has, or `cannot fail`"
+  - assert: { not: { all: [{ field: errors, exists: true }, { field: cannotFail, equals: true }] } }
+    on: request
+    at: name
+    code: contradiction
+    message: "`{name}` has errors and `cannot fail`"
+  - assert: { field: pauseAfter, min: 1 }
+    on: request
+    when: { field: answer.inParts, equals: true }
+    at: name
+    code: no-pause
+    message: "a slow reader of `{name}` would be flooded; say `pause after ... unread parts`"
+  - assert: { field: pauseAfter, missing: true }
+    on: request
+    unless: { field: answer.inParts, equals: true }
+    at: pauseAfter
+    code: contradiction
+    message: "`{name}` is not answered in parts"
+
+  # Messages.
+  - assert: { field: delivery, exists: true }
+    on: message
+    at: name
+    code: no-promise
+    message: "say what `{name}` can rely on: every one arrives, only the latest matters, or some may be lost"
+  - assert: { any: [{ field: priority, equals: normal }, { field: delivery.arrives, equals: all }] }
+    on: message
+    at: priority
+    code: contradiction
+    message: "`{name}` does not wait in line, so it is never sent before or after others"
+  - assert: { field: max, min: 1 }
+    on: [text, list]
+    code: no-size
+    message: say how long this may be, with `at most`
+
+  # Trying again.
+  - assert: { field: times, min: 1 }
+    on: tryAgain
+    code: no-limit
+    message: "say when to give up, with `at most ... times`"
+  - assert: { field: waitMs, min: 1 }
+    on: tryAgain
+    code: no-wait
+    message: "say how long to wait before a try, with `after ...`"
+  - assert: { field: percentSooner, exists: true }
+    on: tryAgain
+    severity: warning
+    code: no-jitter
+    message: everyone who lost the connection returns at the same moment; add `sooner, at random`
+
+  # Every broken rule has an answer.
+  - assert: { any: [{ field: "ignore[rule=unknown message]", exists: true }, { field: "close[rule=unknown message]", exists: true }] }
+    on: broken
+    code: no-reaction
+    message: say what happens after `unknown message`
+  - assert: { any: [{ field: "ignore[rule=unreadable message]", exists: true }, { field: "close[rule=unreadable message]", exists: true }] }
+    on: broken
+    code: no-reaction
+    message: say what happens after `unreadable message`
+  - assert: { any: [{ field: "ignore[rule=message too large]", exists: true }, { field: "close[rule=message too large]", exists: true }] }
+    on: broken
+    code: no-reaction
+    message: say what happens after `message too large`
+  - assert: { any: [{ field: "ignore[rule=message in the wrong stage]", exists: true }, { field: "close[rule=message in the wrong stage]", exists: true }] }
+    on: broken
+    code: no-reaction
+    message: say what happens after `message in the wrong stage`
+  - assert: { any: [{ field: "ignore[rule=too many messages per second]", exists: true }, { field: "close[rule=too many messages per second]", exists: true }] }
+    on: broken
+    code: no-reaction
+    message: say what happens after `too many messages per second`
+  - assert: { any: [{ field: "ignore[rule=too many parts unread]", exists: true }, { field: "close[rule=too many parts unread]", exists: true }] }
+    on: broken
+    code: no-reaction
+    message: say what happens after `too many parts unread`
+
+# Stages are types and what is said is a function, wherever they are named.
+# What a message holds is a variable, and what its sender may rely on is text.
+highlight:
+  Stage: { $1: type }
+  Goto: { $1: type }
+
+  AskUse: { $0: function }
+  SendUse: { $0: function }
+  Request: { $1: function }
+  Message: { $1: function }
+  Number: { $1: function }
+  Error: { $1: constant }
+  mistake: constant
+
+  OwnerName: type.definition
+  FieldName: variable.parameter
+  Field: { $2: keyword }
+  ForEach: { $3: variable.parameter }
+  PlainType_thing: { $1: type.definition }
+  aWholeNumber: type.builtin
+  wholeNumber: number
+  unit: number
+
+  Delivery_all: { $0: string, $1: string, $2: string, $4: string, $5: string }
+  Delivery_latest: { $0: string, $1: string, $2: string, $3: string }
+  Delivery_some: { $0: string, $1: string, $2: string, $3: string }
+
+format:
+  Goto: { $0: spaced }

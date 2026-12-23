@@ -290,6 +290,64 @@ highlight: { Thing: { $1: type }, Part: { $0: variable }, View: { $1: type }, Us
   }
 });
 
+test('circles, and values compared with those of what a name means', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'delight-'));
+  try {
+    writeFileSync(
+      join(dir, 'x.ohm'),
+      `X <: Base { X = Thing*  Thing = kw<"thing"> ident number? For* "{" Use* "}"  For = kw<"for"> ident
+        Use = kw<"use"> ident kw<"later">? }`,
+    );
+    writeFileSync(
+      join(dir, 'dsl.yaml'),
+      `module: x
+grammar: x.ohm
+start: X
+highlight: { Thing: { $1: variable }, For: { $1: variable }, Use: { $1: variable } }
+ast:
+  X: $0
+  Thing: { kind: thing, name: $1, size: $2, for: $3, uses: $5 }
+  For: { kind: for, name: $1 }
+  Use: { kind: use, name: $1, later: { $has: $2 } }
+checks:
+  - { unique: name, on: thing, declare: thing, export: shared }
+  - ref: name
+    on: use
+    to: thing
+    compare:
+      - { of: thing, ref: size, is: at least, decl: size, unless: { field: later, equals: true }, message: "{here} < {there}" }
+      - { of: thing, ref: name, is: one of, decl: "for[*].name", code: not-for }
+  - { ref: "uses[*].name", on: thing, to: thing }
+  - { cycle: name, on: thing, by: { on: use }, message: "circle {circle}" }
+`,
+    );
+    const main = (body: string, other = '') =>
+      compile(`use "${dir}" as x\nimport "o.delight"\nx main {\n${body}\n}`, {
+        file: '/app/main.delight',
+        read: () => `use "${dir}" as x\nimport "main.delight"\nx o {\n${other}\n}`,
+      }).diagnostics.map((d) => `${d.file}:${d.range.start.line}:${d.range.start.column} ${d.code} ${d.message}`);
+
+    assert.deepEqual(main('thing a { use b use c }\nthing b { use c }\nthing c { }'), []);
+    // Two checks find it, and it is one mistake.
+    assert.deepEqual(main('thing a { use z }'), ['main.delight:4:15 unresolved `z` is not declared here']);
+    assert.deepEqual(main('thing a { use a }'), ['main.delight:4:15 cycle circle a -> a']);
+    // Once, and in the file that closes it.
+    assert.deepEqual(main('thing a { use b }\nthing c { use a }', 'thing b { use c }'), [
+      'main.delight:4:15 cycle circle b -> c -> a -> b',
+    ]);
+    assert.deepEqual(main('thing a { use b }\nthing b { use a use a }'), ['main.delight:5:15 cycle circle a -> b -> a']);
+
+    // Nothing is compared when one of the two has no size, or is for nobody in particular.
+    assert.deepEqual(main('thing a 2 { use b use c use d later }\nthing b 2 { }\nthing c { }\nthing d 3 { }'), []);
+    assert.deepEqual(main('thing a 2 { use b }', 'thing b 3 { }'), ['main.delight:4:17 compare 2 < 3']);
+    assert.deepEqual(main('thing a { use b }\nthing c { use b }\nthing b for a { }'), [
+      'main.delight:5:15 not-for c is not one of a, of `b`',
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
 test('a check that says nothing the toolkit knows is reported, not ignored', () => {
   const dir = mkdtempSync(join(tmpdir(), 'delight-'));
   const load = (checks: string) => {
@@ -309,6 +367,9 @@ test('a check that says nothing the toolkit knows is reported, not ignored', () 
       ['[{ ref: name }]', /checks\[0\] \(ref\): `to` is missing/],
       ['[{ unused: name }]', /checks\[0\] \(unused\): `by` is missing/],
       ['[{ unique: [name, 3] }]', /`unique` is a path or a list of paths/],
+      ['[{ cycle: name, on: x }]', /checks\[0\] \(cycle\): `by` is missing/],
+      ['[{ ref: name, to: x, compare: [{ ref: a, is: at least }] }]', /compare\[0\]: `decl` is missing/],
+      ['[{ ref: name, to: x, compare: [{ ref: a, is: over, decl: a }] }]', /compare\[0\]: `is` is `at least`, `at most` or `one of`/],
       ['[{ unique: name, export: everywhere }]', /`export` is `true`, `false` or `shared`/],
       ['[{ ref: name, to: x, scope: { of: view } }]', /checks\[0\]\.scope: `name` is missing/],
       ['[{ assert: { field: a, equal: 1 } }]', /checks\[0\]\.assert: unknown keys equal/],
@@ -359,7 +420,7 @@ checks:
 `,
     );
     const files: Record<string, string> = {
-      'b.delight': `use "${dir}" as x\nx b { thing far 2 minutes { thing inner 1 day { } } thing both 1 second { } }`,
+      'b.delight': `use "${dir}" as x\nx b { thing far 2 minutes { thing soon 5 milliseconds { } thing inner 1 day { } } thing both 1 second { } }`,
       'c.delight': `use "${dir}" as x\nx c { thing both 3 hours { } thing near 5 seconds { } }`,
     };
     const output = compile(
@@ -367,7 +428,7 @@ checks:
       { file: '/app/a.delight', read: (path) => files[path.replace('/app/', '')]! },
     );
     assert.deepEqual(output.diagnostics.map((d) => `${d.range.start.line}:${d.code}`), ['2:duplicate', '5:duplicate', '9:unresolved', '10:unresolved']);
-    assert.match(JSON.stringify(output.blocks), /"far","ms":120000.*"inner","ms":86400000.*"both","ms":10800000/);
+    assert.match(JSON.stringify(output.blocks), /"far","ms":120000.*"soon","ms":5,.*"inner","ms":86400000.*"both","ms":10800000/);
   } finally {
     rmSync(dir, { recursive: true });
   }

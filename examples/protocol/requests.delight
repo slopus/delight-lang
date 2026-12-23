@@ -1,0 +1,59 @@
+use "./protocol"
+import "document.delight"
+
+/// What the client asks, and what the server answers.
+protocol requests
+
+request sign in {
+  1 token is text, at most 2000 characters
+  2 name is text, at most 80 characters
+
+  answer within 5 seconds {
+    1 person id is a whole number
+  }
+
+  errors {
+    1 wrong token -> closed
+    2 too many people
+  }
+}
+
+request open a document {
+  1 document id is text, at most 40 characters
+
+  answer within 5 seconds {
+    1 version is a whole number
+    2 content is text, at most 100000 characters
+  }
+
+  errors {
+    1 no such document
+    2 not allowed
+  }
+}
+
+request read the history {
+  1 oldest version is a whole number
+
+  answer in parts, each within 5 seconds {
+    1 version is a whole number
+    2 person id is a whole number
+    3 content is text, at most 100000 characters
+  }
+  pause after 8 unread parts
+  is sent after others
+
+  errors {
+    1 history is gone
+  }
+}
+
+request close the document {
+  answer within 5 seconds
+  cannot fail
+}
+
+request leave {
+  answer within 5 seconds
+  cannot fail
+}

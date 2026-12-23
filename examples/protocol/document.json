@@ -1,0 +1,1054 @@
+{
+  "delight": 2,
+  "files": [
+    {
+      "file": "requests.delight",
+      "uses": [
+        {
+          "keyword": "protocol",
+          "module": "example/protocol"
+        }
+      ],
+      "imports": [
+        "document.delight"
+      ]
+    },
+    {
+      "file": "messages.delight",
+      "uses": [
+        {
+          "keyword": "protocol",
+          "module": "example/protocol"
+        }
+      ],
+      "imports": [
+        "document.delight"
+      ]
+    },
+    {
+      "file": "connection.delight",
+      "uses": [
+        {
+          "keyword": "protocol",
+          "module": "example/protocol"
+        }
+      ],
+      "imports": [
+        "document.delight"
+      ]
+    },
+    {
+      "file": "document.delight",
+      "uses": [
+        {
+          "keyword": "protocol",
+          "module": "example/protocol"
+        }
+      ],
+      "imports": [
+        "requests.delight",
+        "messages.delight",
+        "connection.delight"
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "keyword": "protocol",
+      "module": "example/protocol",
+      "name": "requests",
+      "file": "requests.delight",
+      "doc": "What the client asks, and what the server answers.",
+      "ast": {
+        "kind": "protocol",
+        "initial": null,
+        "stages": [],
+        "requests": [
+          {
+            "kind": "request",
+            "name": "sign in",
+            "doc": null,
+            "fields": [
+              {
+                "kind": "field",
+                "number": 1,
+                "name": "token",
+                "type": {
+                  "kind": "text",
+                  "max": 2000
+                },
+                "optional": false,
+                "since": 1
+              },
+              {
+                "kind": "field",
+                "number": 2,
+                "name": "name",
+                "type": {
+                  "kind": "text",
+                  "max": 80
+                },
+                "optional": false,
+                "since": 1
+              }
+            ],
+            "retired": [],
+            "answer": {
+              "kind": "answer",
+              "withinMs": 5000,
+              "inParts": false,
+              "fields": [
+                {
+                  "kind": "field",
+                  "number": 1,
+                  "name": "person id",
+                  "type": {
+                    "kind": "wholeNumber"
+                  },
+                  "optional": false,
+                  "since": 1
+                }
+              ],
+              "retired": []
+            },
+            "pauseAfter": null,
+            "errors": {
+              "kind": "errors",
+              "errors": [
+                {
+                  "kind": "error",
+                  "number": 1,
+                  "name": "wrong token",
+                  "to": {
+                    "kind": "goto",
+                    "stage": "closed"
+                  }
+                },
+                {
+                  "kind": "error",
+                  "number": 2,
+                  "name": "too many people",
+                  "to": null
+                }
+              ],
+              "retired": []
+            },
+            "cannotFail": false,
+            "priority": "normal"
+          },
+          {
+            "kind": "request",
+            "name": "open a document",
+            "doc": null,
+            "fields": [
+              {
+                "kind": "field",
+                "number": 1,
+                "name": "document id",
+                "type": {
+                  "kind": "text",
+                  "max": 40
+                },
+                "optional": false,
+                "since": 1
+              }
+            ],
+            "retired": [],
+            "answer": {
+              "kind": "answer",
+              "withinMs": 5000,
+              "inParts": false,
+              "fields": [
+                {
+                  "kind": "field",
+                  "number": 1,
+                  "name": "version",
+                  "type": {
+                    "kind": "wholeNumber"
+                  },
+                  "optional": false,
+                  "since": 1
+                },
+                {
+                  "kind": "field",
+                  "number": 2,
+                  "name": "content",
+                  "type": {
+                    "kind": "text",
+                    "max": 100000
+                  },
+                  "optional": false,
+                  "since": 1
+                }
+              ],
+              "retired": []
+            },
+            "pauseAfter": null,
+            "errors": {
+              "kind": "errors",
+              "errors": [
+                {
+                  "kind": "error",
+                  "number": 1,
+                  "name": "no such document",
+                  "to": null
+                },
+                {
+                  "kind": "error",
+                  "number": 2,
+                  "name": "not allowed",
+                  "to": null
+                }
+              ],
+              "retired": []
+            },
+            "cannotFail": false,
+            "priority": "normal"
+          },
+          {
+            "kind": "request",
+            "name": "read the history",
+            "doc": null,
+            "fields": [
+              {
+                "kind": "field",
+                "number": 1,
+                "name": "oldest version",
+                "type": {
+                  "kind": "wholeNumber"
+                },
+                "optional": false,
+                "since": 1
+              }
+            ],
+            "retired": [],
+            "answer": {
+              "kind": "answer",
+              "withinMs": 5000,
+              "inParts": true,
+              "fields": [
+                {
+                  "kind": "field",
+                  "number": 1,
+                  "name": "version",
+                  "type": {
+                    "kind": "wholeNumber"
+                  },
+                  "optional": false,
+                  "since": 1
+                },
+                {
+                  "kind": "field",
+                  "number": 2,
+                  "name": "person id",
+                  "type": {
+                    "kind": "wholeNumber"
+                  },
+                  "optional": false,
+                  "since": 1
+                },
+                {
+                  "kind": "field",
+                  "number": 3,
+                  "name": "content",
+                  "type": {
+                    "kind": "text",
+                    "max": 100000
+                  },
+                  "optional": false,
+                  "since": 1
+                }
+              ],
+              "retired": []
+            },
+            "pauseAfter": 8,
+            "errors": {
+              "kind": "errors",
+              "errors": [
+                {
+                  "kind": "error",
+                  "number": 1,
+                  "name": "history is gone",
+                  "to": null
+                }
+              ],
+              "retired": []
+            },
+            "cannotFail": false,
+            "priority": "last"
+          },
+          {
+            "kind": "request",
+            "name": "close the document",
+            "doc": null,
+            "fields": [],
+            "retired": [],
+            "answer": {
+              "kind": "answer",
+              "withinMs": 5000,
+              "inParts": false,
+              "fields": [],
+              "retired": []
+            },
+            "pauseAfter": null,
+            "errors": null,
+            "cannotFail": true,
+            "priority": "normal"
+          },
+          {
+            "kind": "request",
+            "name": "leave",
+            "doc": null,
+            "fields": [],
+            "retired": [],
+            "answer": {
+              "kind": "answer",
+              "withinMs": 5000,
+              "inParts": false,
+              "fields": [],
+              "retired": []
+            },
+            "pauseAfter": null,
+            "errors": null,
+            "cannotFail": true,
+            "priority": "normal"
+          }
+        ],
+        "messages": [],
+        "things": [],
+        "connection": null,
+        "lost": null,
+        "broken": null,
+        "numbers": null
+      }
+    },
+    {
+      "keyword": "protocol",
+      "module": "example/protocol",
+      "name": "messages",
+      "file": "messages.delight",
+      "doc": "What each side tells the other without waiting for an answer.",
+      "ast": {
+        "kind": "protocol",
+        "initial": null,
+        "stages": [],
+        "requests": [],
+        "messages": [
+          {
+            "kind": "message",
+            "name": "edit",
+            "doc": null,
+            "fields": [
+              {
+                "kind": "field",
+                "number": 1,
+                "name": "based on version",
+                "type": {
+                  "kind": "wholeNumber"
+                },
+                "optional": false,
+                "since": 1
+              },
+              {
+                "kind": "field",
+                "number": 2,
+                "name": "position",
+                "type": {
+                  "kind": "wholeNumber"
+                },
+                "optional": false,
+                "since": 1
+              },
+              {
+                "kind": "field",
+                "number": 3,
+                "name": "removed characters",
+                "type": {
+                  "kind": "wholeNumber"
+                },
+                "optional": false,
+                "since": 1
+              },
+              {
+                "kind": "field",
+                "number": 4,
+                "name": "added text",
+                "type": {
+                  "kind": "text",
+                  "max": 2000
+                },
+                "optional": false,
+                "since": 1
+              }
+            ],
+            "retired": [],
+            "delivery": {
+              "kind": "delivery",
+              "arrives": "all",
+              "forEach": null
+            },
+            "perSecond": 20,
+            "priority": "first",
+            "since": 1
+          },
+          {
+            "kind": "message",
+            "name": "change",
+            "doc": null,
+            "fields": [
+              {
+                "kind": "field",
+                "number": 1,
+                "name": "version",
+                "type": {
+                  "kind": "wholeNumber"
+                },
+                "optional": false,
+                "since": 1
+              },
+              {
+                "kind": "field",
+                "number": 2,
+                "name": "person id",
+                "type": {
+                  "kind": "wholeNumber"
+                },
+                "optional": false,
+                "since": 1
+              },
+              {
+                "kind": "field",
+                "number": 3,
+                "name": "position",
+                "type": {
+                  "kind": "wholeNumber"
+                },
+                "optional": false,
+                "since": 1
+              },
+              {
+                "kind": "field",
+                "number": 4,
+                "name": "removed characters",
+                "type": {
+                  "kind": "wholeNumber"
+                },
+                "optional": false,
+                "since": 1
+              },
+              {
+                "kind": "field",
+                "number": 5,
+                "name": "added text",
+                "type": {
+                  "kind": "text",
+                  "max": 2000
+                },
+                "optional": false,
+                "since": 1
+              }
+            ],
+            "retired": [],
+            "delivery": {
+              "kind": "delivery",
+              "arrives": "all",
+              "forEach": null
+            },
+            "perSecond": null,
+            "priority": "first",
+            "since": 1
+          },
+          {
+            "kind": "message",
+            "name": "all saved",
+            "doc": null,
+            "fields": [
+              {
+                "kind": "field",
+                "number": 1,
+                "name": "version",
+                "type": {
+                  "kind": "wholeNumber"
+                },
+                "optional": false,
+                "since": 1
+              }
+            ],
+            "retired": [],
+            "delivery": {
+              "kind": "delivery",
+              "arrives": "all",
+              "forEach": null
+            },
+            "perSecond": null,
+            "priority": "normal",
+            "since": 1
+          },
+          {
+            "kind": "message",
+            "name": "who is here",
+            "doc": null,
+            "fields": [
+              {
+                "kind": "field",
+                "number": 1,
+                "name": "everyone",
+                "type": {
+                  "kind": "list",
+                  "each": {
+                    "kind": "thingUse",
+                    "thing": "person"
+                  },
+                  "max": 200
+                },
+                "optional": false,
+                "since": 1
+              }
+            ],
+            "retired": [],
+            "delivery": {
+              "kind": "delivery",
+              "arrives": "latest",
+              "forEach": null
+            },
+            "perSecond": null,
+            "priority": "normal",
+            "since": 1
+          },
+          {
+            "kind": "message",
+            "name": "cursor",
+            "doc": null,
+            "fields": [
+              {
+                "kind": "field",
+                "number": 1,
+                "name": "position",
+                "type": {
+                  "kind": "wholeNumber"
+                },
+                "optional": false,
+                "since": 1
+              },
+              {
+                "kind": "field",
+                "number": 2,
+                "name": "selected characters",
+                "type": {
+                  "kind": "wholeNumber"
+                },
+                "optional": true,
+                "since": 1
+              }
+            ],
+            "retired": [],
+            "delivery": {
+              "kind": "delivery",
+              "arrives": "latest",
+              "forEach": null
+            },
+            "perSecond": 10,
+            "priority": "normal",
+            "since": 1
+          },
+          {
+            "kind": "message",
+            "name": "someone's cursor",
+            "doc": null,
+            "fields": [
+              {
+                "kind": "field",
+                "number": 1,
+                "name": "person id",
+                "type": {
+                  "kind": "wholeNumber"
+                },
+                "optional": false,
+                "since": 1
+              },
+              {
+                "kind": "field",
+                "number": 2,
+                "name": "position",
+                "type": {
+                  "kind": "wholeNumber"
+                },
+                "optional": false,
+                "since": 1
+              },
+              {
+                "kind": "field",
+                "number": 3,
+                "name": "selected characters",
+                "type": {
+                  "kind": "wholeNumber"
+                },
+                "optional": true,
+                "since": 1
+              }
+            ],
+            "retired": [],
+            "delivery": {
+              "kind": "delivery",
+              "arrives": "latest",
+              "forEach": "person id"
+            },
+            "perSecond": 100,
+            "priority": "normal",
+            "since": 1
+          },
+          {
+            "kind": "message",
+            "name": "reaction",
+            "doc": null,
+            "fields": [
+              {
+                "kind": "field",
+                "number": 1,
+                "name": "emoji",
+                "type": {
+                  "kind": "text",
+                  "max": 10
+                },
+                "optional": false,
+                "since": 1
+              }
+            ],
+            "retired": [],
+            "delivery": {
+              "kind": "delivery",
+              "arrives": "some",
+              "forEach": null
+            },
+            "perSecond": 5,
+            "priority": "normal",
+            "since": 2
+          },
+          {
+            "kind": "message",
+            "name": "someone's reaction",
+            "doc": null,
+            "fields": [
+              {
+                "kind": "field",
+                "number": 1,
+                "name": "person id",
+                "type": {
+                  "kind": "wholeNumber"
+                },
+                "optional": false,
+                "since": 1
+              },
+              {
+                "kind": "field",
+                "number": 2,
+                "name": "emoji",
+                "type": {
+                  "kind": "text",
+                  "max": 10
+                },
+                "optional": false,
+                "since": 1
+              }
+            ],
+            "retired": [],
+            "delivery": {
+              "kind": "delivery",
+              "arrives": "some",
+              "forEach": null
+            },
+            "perSecond": 50,
+            "priority": "normal",
+            "since": 2
+          }
+        ],
+        "things": [
+          {
+            "kind": "thing",
+            "name": "person",
+            "doc": null,
+            "fields": [
+              {
+                "kind": "field",
+                "number": 1,
+                "name": "person id",
+                "type": {
+                  "kind": "wholeNumber"
+                },
+                "optional": false,
+                "since": 1
+              },
+              {
+                "kind": "field",
+                "number": 2,
+                "name": "name",
+                "type": {
+                  "kind": "text",
+                  "max": 80
+                },
+                "optional": false,
+                "since": 1
+              },
+              {
+                "kind": "field",
+                "number": 4,
+                "name": "cursor colour",
+                "type": {
+                  "kind": "text",
+                  "max": 20
+                },
+                "optional": false,
+                "since": 2
+              }
+            ],
+            "retired": [
+              {
+                "kind": "retired",
+                "number": 3
+              }
+            ]
+          }
+        ],
+        "connection": null,
+        "lost": null,
+        "broken": null,
+        "numbers": null
+      }
+    },
+    {
+      "keyword": "protocol",
+      "module": "example/protocol",
+      "name": "connection",
+      "file": "connection.delight",
+      "doc": "When the connection is healthy, when it is lost, and when it is misused.",
+      "ast": {
+        "kind": "protocol",
+        "initial": null,
+        "stages": [],
+        "requests": [],
+        "messages": [],
+        "things": [],
+        "connection": {
+          "kind": "connection",
+          "versions": {
+            "lowest": 1,
+            "highest": 2
+          },
+          "maxKilobytes": 500,
+          "maxUnconfirmed": 64,
+          "aliveMs": 15000,
+          "missed": 3
+        },
+        "lost": {
+          "kind": "lost",
+          "tryAgain": {
+            "kind": "tryAgain",
+            "waitMs": 1000,
+            "maxWaitMs": 30000,
+            "percentSooner": 50,
+            "times": 20
+          },
+          "resume": {
+            "kind": "resume",
+            "withinMs": 300000,
+            "maxWaiting": 1000
+          }
+        },
+        "broken": {
+          "kind": "broken",
+          "ignore": [
+            {
+              "kind": "breach",
+              "rule": "unknown message"
+            }
+          ],
+          "close": [
+            {
+              "kind": "breach",
+              "rule": "unreadable message"
+            },
+            {
+              "kind": "breach",
+              "rule": "message too large"
+            },
+            {
+              "kind": "breach",
+              "rule": "message in the wrong stage"
+            },
+            {
+              "kind": "breach",
+              "rule": "too many messages per second"
+            },
+            {
+              "kind": "breach",
+              "rule": "too many parts unread"
+            }
+          ]
+        },
+        "numbers": {
+          "kind": "numbers",
+          "numbers": [
+            {
+              "kind": "wireNumber",
+              "number": 1,
+              "name": "sign in"
+            },
+            {
+              "kind": "wireNumber",
+              "number": 2,
+              "name": "open a document"
+            },
+            {
+              "kind": "wireNumber",
+              "number": 3,
+              "name": "read the history"
+            },
+            {
+              "kind": "wireNumber",
+              "number": 4,
+              "name": "close the document"
+            },
+            {
+              "kind": "wireNumber",
+              "number": 5,
+              "name": "leave"
+            },
+            {
+              "kind": "wireNumber",
+              "number": 11,
+              "name": "edit"
+            },
+            {
+              "kind": "wireNumber",
+              "number": 12,
+              "name": "change"
+            },
+            {
+              "kind": "wireNumber",
+              "number": 13,
+              "name": "cursor"
+            },
+            {
+              "kind": "wireNumber",
+              "number": 14,
+              "name": "someone's cursor"
+            },
+            {
+              "kind": "wireNumber",
+              "number": 15,
+              "name": "who is here"
+            },
+            {
+              "kind": "wireNumber",
+              "number": 17,
+              "name": "all saved"
+            },
+            {
+              "kind": "wireNumber",
+              "number": 18,
+              "name": "reaction"
+            },
+            {
+              "kind": "wireNumber",
+              "number": 19,
+              "name": "someone's reaction"
+            }
+          ],
+          "retired": [
+            {
+              "kind": "retired",
+              "number": 16
+            }
+          ]
+        }
+      }
+    },
+    {
+      "keyword": "protocol",
+      "module": "example/protocol",
+      "name": "document",
+      "file": "document.delight",
+      "doc": "People write one document together and see each other's cursors.",
+      "ast": {
+        "kind": "protocol",
+        "initial": {
+          "kind": "initial",
+          "stage": "greeting"
+        },
+        "stages": [
+          {
+            "kind": "stage",
+            "name": "greeting",
+            "doc": null,
+            "client": {
+              "kind": "clientMay",
+              "ask": [
+                {
+                  "kind": "ask",
+                  "request": "sign in",
+                  "to": {
+                    "kind": "goto",
+                    "stage": "signed in"
+                  }
+                }
+              ],
+              "send": []
+            },
+            "server": {
+              "kind": "serverMay",
+              "ask": [],
+              "send": []
+            },
+            "closesAfterMs": 10000
+          },
+          {
+            "kind": "stage",
+            "name": "signed in",
+            "doc": null,
+            "client": {
+              "kind": "clientMay",
+              "ask": [
+                {
+                  "kind": "ask",
+                  "request": "open a document",
+                  "to": {
+                    "kind": "goto",
+                    "stage": "live"
+                  }
+                },
+                {
+                  "kind": "ask",
+                  "request": "leave",
+                  "to": {
+                    "kind": "goto",
+                    "stage": "closed"
+                  }
+                }
+              ],
+              "send": []
+            },
+            "server": {
+              "kind": "serverMay",
+              "ask": [],
+              "send": []
+            },
+            "closesAfterMs": 600000
+          },
+          {
+            "kind": "stage",
+            "name": "live",
+            "doc": null,
+            "client": {
+              "kind": "clientMay",
+              "ask": [
+                {
+                  "kind": "ask",
+                  "request": "read the history",
+                  "to": null
+                },
+                {
+                  "kind": "ask",
+                  "request": "close the document",
+                  "to": {
+                    "kind": "goto",
+                    "stage": "signed in"
+                  }
+                },
+                {
+                  "kind": "ask",
+                  "request": "leave",
+                  "to": {
+                    "kind": "goto",
+                    "stage": "closing"
+                  }
+                }
+              ],
+              "send": [
+                {
+                  "kind": "send",
+                  "message": "edit",
+                  "to": null
+                },
+                {
+                  "kind": "send",
+                  "message": "cursor",
+                  "to": null
+                },
+                {
+                  "kind": "send",
+                  "message": "reaction",
+                  "to": null
+                }
+              ]
+            },
+            "server": {
+              "kind": "serverMay",
+              "ask": [],
+              "send": [
+                {
+                  "kind": "send",
+                  "message": "change",
+                  "to": null
+                },
+                {
+                  "kind": "send",
+                  "message": "who is here",
+                  "to": null
+                },
+                {
+                  "kind": "send",
+                  "message": "someone's cursor",
+                  "to": null
+                },
+                {
+                  "kind": "send",
+                  "message": "someone's reaction",
+                  "to": null
+                }
+              ]
+            },
+            "closesAfterMs": null
+          },
+          {
+            "kind": "stage",
+            "name": "closing",
+            "doc": null,
+            "client": {
+              "kind": "clientMay",
+              "ask": [],
+              "send": []
+            },
+            "server": {
+              "kind": "serverMay",
+              "ask": [],
+              "send": [
+                {
+                  "kind": "send",
+                  "message": "change",
+                  "to": null
+                },
+                {
+                  "kind": "send",
+                  "message": "all saved",
+                  "to": {
+                    "kind": "goto",
+                    "stage": "closed"
+                  }
+                }
+              ]
+            },
+            "closesAfterMs": 10000
+          }
+        ],
+        "requests": [],
+        "messages": [],
+        "things": [],
+        "connection": null,
+        "lost": null,
+        "broken": null,
+        "numbers": null
+      }
+    }
+  ],
+  "diagnostics": []
+}

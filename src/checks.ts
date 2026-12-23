@@ -63,6 +63,16 @@ export interface RefCheck extends Common {
     code?: string;
   };
   target?: (Common & { when: Condition })[];
+  compare?: Comparison[];
+}
+
+/** Compares a value where the reference stands with one of what it resolved to. */
+interface Comparison extends Pick<Common, 'when' | 'unless' | 'severity' | 'code' | 'message'> {
+  /** Take `ref` from the nearest node of these kinds around the reference, which counts too. */
+  of?: string | string[];
+  ref: string;
+  is: 'at least' | 'at most' | 'one of';
+  decl: string;
 }
 
 export interface SameCheck extends Common {
@@ -79,12 +89,17 @@ export interface UnusedCheck extends Common {
   by: { on: string | string[]; within?: string | string[] };
 }
 
+export interface CycleCheck extends Common {
+  cycle: string;
+  by: { on: string | string[]; within?: string | string[] };
+}
+
 export interface AssertCheck extends Common {
   assert: Condition;
   at?: string;
 }
 
-export type Check = UniqueCheck | RefCheck | SameCheck | UnusedCheck | AssertCheck;
+export type Check = UniqueCheck | RefCheck | SameCheck | UnusedCheck | CycleCheck | AssertCheck;
 
 export interface Found {
   span: Span;
@@ -103,6 +118,9 @@ export interface Symbol {
 interface Usage {
   ref: Obj;
   ancestors: Obj[];
+  /** The name that refers to it, and who reports what is wrong with that. */
+  span: Span;
+  owner: BlockChecker;
 }
 
 /** Resolutions across the whole file: who uses each declaration. */
@@ -130,12 +148,13 @@ const COMMON = ['on', 'within', 'when', 'unless', 'severity', 'code', 'message']
 /** The keys of each check, by the one that names it, besides the common ones. */
 const KEYS: Record<string, string[]> = {
   unique: ['namespace', 'declare', 'export'],
-  ref: ['to', 'builtins', 'arguments', 'scope', 'target'],
+  ref: ['to', 'builtins', 'arguments', 'scope', 'target', 'compare'],
   same: [],
   unused: ['by'],
+  cycle: ['by'],
   assert: ['at'],
 };
-const REQUIRED: Record<string, string[]> = { unique: [], ref: ['to'], same: [], unused: ['by'], assert: [] };
+const REQUIRED: Record<string, string[]> = { unique: [], ref: ['to'], same: [], unused: ['by'], cycle: ['by'], assert: [] };
 const CONDITION = ['field', 'exists', 'missing', 'equals', 'in', 'matches', 'min', 'max', 'rule', 'all', 'any', 'not'];
 
 /** A definition's `checks`, or a DefinitionError when one is not what docs/definitions.md describes. */
@@ -184,7 +203,7 @@ export function readChecks(raw: unknown, file: string): Check[] {
       const scope = object(check['scope'], `${where}.scope`, ['of', 'name', 'to']);
       for (const key of ['of', 'name', 'to']) if (scope[key] === undefined) fail(`${where}.scope`, `\`${key}\` is missing`);
     }
-    if (kind === 'unused') object(check['by'], `${where}.by`, ['on', 'within']);
+    if (kind === 'unused' || kind === 'cycle') object(check['by'], `${where}.by`, ['on', 'within']);
     if (kind === 'same') {
       const same = object(check['same'], `${where}.same`, ['left', 'right', 'missing', 'extra']);
       for (const side of ['left', 'right']) object(same[side], `${where}.same.${side}`, ['field', 'regex']);
@@ -193,6 +212,17 @@ export function readChecks(raw: unknown, file: string): Check[] {
       object(check['arguments'], `${where}.arguments`, [
         'ref', 'decl', 'optional', 'fields', 'partial', 'compare', 'message', 'code',
       ]);
+    }
+    if (check['compare'] !== undefined) {
+      list(check['compare'], `${where}.compare`).forEach((c, j) => {
+        const at = `${where}.compare[${j}]`;
+        const compare = object(c, at, ['of', 'ref', 'is', 'decl', 'when', 'unless', 'severity', 'code', 'message']);
+        for (const key of ['ref', 'is', 'decl']) if (compare[key] === undefined) fail(at, `\`${key}\` is missing`);
+        if (!['at least', 'at most', 'one of'].includes(compare['is'] as string)) {
+          fail(at, '`is` is `at least`, `at most` or `one of`');
+        }
+        common(compare, at);
+      });
     }
     if (check['target'] !== undefined) {
       list(check['target'], `${where}.target`).forEach((t, j) => {
@@ -274,17 +304,31 @@ export class BlockChecker {
   unusedChecks(): void {
     for (const check of this.checks) {
       if (!('unused' in check)) continue;
-      const by = list(check.by.on);
-      const within = check.by.within === undefined ? null : list(check.by.within);
       for (const { node } of this.select(check)) {
-        const uses = (this.usages.get(node) ?? []).filter(
-          (u) => by.includes(String(u.ref['kind'])) && (!within || u.ancestors.some((a) => within.includes(String(a['kind'])))),
-        );
-        if (uses.length) continue;
+        if (this.usesOf(node, check.by).length) continue;
         const [value] = get(node, check.unused);
         this.report(check, value?.origin ?? spanOf(node), 'unused', `\`${String(value?.v)}\` is never used`, node, {});
       }
     }
+  }
+
+  /** The nodes the check numbered `index` selects, each with what refers to it. */
+  cycleNodes(index: number): { node: Obj; uses: Usage[] }[] {
+    const check = this.checks[index] as CycleCheck;
+    return this.select(check).map(({ node }) => ({ node, uses: this.usesOf(node, check.by) }));
+  }
+
+  /** Reports the reference that closes a circle, in the block that has it. */
+  circle(index: number, node: Obj, span: Span, names: string[]): void {
+    const check = this.checks[index]!;
+    this.report(check, span, 'cycle', `\`${names.join('` -> `')}\` is a circle`, node, { value: names[0]!, circle: names.join(' -> ') });
+  }
+
+  private usesOf(node: Obj, by: { on: string | string[]; within?: string | string[] }): Usage[] {
+    const within = by.within === undefined ? null : list(by.within);
+    return (this.usages.get(node) ?? []).filter(
+      (u) => list(by.on).includes(String(u.ref['kind'])) && (!within || u.ancestors.some((a) => within.includes(String(a['kind'])))),
+    );
   }
 
   private walk(value: unknown, ancestors: Obj[]): void {
@@ -411,7 +455,7 @@ export class BlockChecker {
       return;
     }
     const uses = this.usages.get(symbol.node) ?? [];
-    uses.push({ ref: node, ancestors: p.ancestors });
+    uses.push({ ref: node, ancestors: p.ancestors, span, owner: this });
     this.usages.set(symbol.node, uses);
 
     if (check.arguments) {
@@ -435,11 +479,27 @@ export class BlockChecker {
         this.argumentsMismatch(check, node, spanOf(node), name, show(expected), show(given));
       }
     }
+    for (const c of check.compare ?? []) this.compare(c, p, symbol.node);
     for (const t of check.target ?? []) {
       if (test(symbol.node, t.when)) {
         this.report(t, span, check.code ?? 'target', `\`${name}\` is not allowed here`, node, { value: name });
       }
     }
+  }
+
+  private compare(c: Comparison, { name, node, ancestors, span }: Pending, symbol: Obj): void {
+    if ((c.when && !test(node, c.when)) || (c.unless && test(node, c.unless))) return;
+    const from = c.of === undefined ? node : [node, ...ancestors].find((a) => list(c.of!).includes(String(a['kind'])));
+    const known = ({ v }: Value) => v !== null && v !== undefined;
+    const here = (from ? get(from, c.ref) : []).filter(known).map((x) => x.v);
+    const there = get(symbol, c.decl).filter(known).map((x) => x.v);
+    if (!here.length || !there.length) return;
+    const holds = here.every((h) =>
+      c.is === 'one of' ? there.includes(h) : there.every((t) => (c.is === 'at least' ? Number(h) >= Number(t) : Number(h) <= Number(t))),
+    );
+    if (holds) return;
+    const vars = { value: name, here: here.join(', '), there: there.join(', ') };
+    this.report(c, span, 'compare', `${vars.here} is not ${c.is} ${vars.there}, of \`${name}\``, node, vars);
   }
 
   private argumentsMismatch(check: RefCheck, node: Obj, span: Span, name: string, expected: string, given: string) {
@@ -488,13 +548,56 @@ export class BlockChecker {
   }
 
   private report(check: Common, span: Span, code: string, message: string, node: Obj, vars: Record<string, string>) {
-    this.found.push({
+    const found: Found = {
       span,
       code: check.code ?? code,
       severity: check.severity ?? 'error',
       message: check.message === undefined ? message : interpolate(check.message, node, vars),
-    });
+    };
+    // Two checks may look at one name, such as one for the block and one for what is around it.
+    const again = (f: Found) => f.span.start === span.start && f.code === found.code && f.message === found.message;
+    if (!this.found.some(again)) this.found.push(found);
   }
+}
+
+/**
+ * Runs `cycle` checks over the blocks of one module, after every block linked. Each circle is
+ * reported once, at the reference that closes it when nodes are followed in source order.
+ */
+export function findCycles(checkers: BlockChecker[], checks: Check[]): void {
+  checks.forEach((check, index) => {
+    if (!('cycle' in check)) return;
+    const next = new Map<Obj, { to: Obj; use: Usage }[]>();
+    const all = checkers.flatMap((c) => c.cycleNodes(index));
+    for (const { node } of all) next.set(node, []);
+    for (const { node, uses } of all) {
+      for (const use of uses) {
+        const from = [use.ref, ...use.ancestors].find((a) => next.has(a));
+        if (from) next.get(from)!.push({ to: node, use });
+      }
+    }
+    for (const edges of next.values()) edges.sort((a, b) => a.use.span.start - b.use.span.start);
+
+    const done = new Set<Obj>();
+    const path: Obj[] = [];
+    const visit = (node: Obj): void => {
+      path.push(node);
+      const closed = new Set<Obj>();
+      for (const { to, use } of next.get(node)!) {
+        const at = path.indexOf(to);
+        if (at >= 0 && !closed.has(to)) {
+          closed.add(to);
+          const names = [...path.slice(at), to].map((n) => String(get(n, check.cycle)[0]?.v));
+          use.owner.circle(index, use.ref, use.span, names);
+        } else if (at < 0 && !done.has(to)) {
+          visit(to);
+        }
+      }
+      path.pop();
+      done.add(node);
+    };
+    for (const node of next.keys()) if (!done.has(node)) visit(node);
+  });
 }
 
 function list(v: string | string[]): string[] {
