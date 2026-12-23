@@ -1804,7 +1804,9 @@ blocks:
     module: example/defense
     name: harbour
     file: harbour.delight
-    doc: Towers made of what lies around in a harbour.
+    doc: |-
+      Towers made of what lies around in a harbour. An upgrade keeps everything it
+      does not mention.
     ast:
       kind: defense
       game:

@@ -90,6 +90,12 @@ A small part of it, from [game.ts](by-hand/game.ts):
 ## How much simpler
 
 <!-- measure -->
+| | Lines | Tokens |
+|---|---:|---:|
+| In Delight | 529 | 3100 |
+| By hand, in TypeScript | 1018 | 8282 |
+| **By hand / Delight** | **1.9x** | **2.7x** |
+| The DSL's definition, written once | 785 | 7835 |
 <!-- /measure -->
 
 - **The drawings make the tokens look worse than they are.** The measure counts every
