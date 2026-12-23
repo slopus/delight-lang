@@ -25,6 +25,7 @@ library already does the hard part.
 | [App UI](../examples/ui) | 8.7x | 6.9x |
 | [AI agents](../examples/agent) | 8.4x | 2.6x |
 | [Distributed backend](../examples/backend) | 8.0x | 2.6x |
+| [Events and reducers](../examples/events) | 7.3x | 5.4x |
 | [Deckbuilder](../examples/cards) | 5.5x | 1.5x |
 | [Actors](../examples/actors) | 4.8x | 2.0x |
 | [State machines](../examples/machine) | 3.1x | 2.5x |
@@ -56,6 +57,7 @@ Ask what people in the domain talk about.
 |---|---|---|
 | what is on the screen | things, lists, pages and forms | [ui](../examples/ui) |
 | what is going on right now, and what may happen next | states | [machine](../examples/machine) |
+| what happened, what follows from it, and who can undo it | events in a journal | [events](../examples/events) |
 | many things that live side by side and send messages | actors | [actors](../examples/actors) |
 | who decides, who may do what, and what it may cost | agents, tools and approvals | [agent](../examples/agent) |
 | what two sides may say to each other, and when | messages and stages | [protocol](../examples/protocol) |
@@ -63,20 +65,27 @@ Ask what people in the domain talk about.
 | devices that must agree, also after being offline | changes, and who wins | [chat](../examples/chat) |
 | content that designers keep adding | the content itself, as they would print or draw it | [cards](../examples/cards), [towers](../examples/towers) |
 
-### Plain values, a reducer or a state machine
+### Plain values, a reducer, a journal or a state machine
 
-- The values change **independently**, and every combination is valid: plain values, such as
-  two checkboxes.
-- An event means **the same whenever it arrives**, and the data is what matters: a reducer,
-  such as for a cart or a document.
-- What an event means **depends on what is going on**, or something must stop when that
-  ends: a state machine, such as for a call or a login.
+Ask in this order:
+
+1. Are the values **independent**, and every combination valid? Use plain values, such as for
+   two checkboxes.
+2. Does what an event means **depend on what is going on**, or must something stop when that
+   ends? Use a state machine, such as for a call or a login.
+3. Otherwise use a reducer: an event means **the same whenever it arrives**, and the data is what
+   matters, such as in a cart.
+4. Will someone ask **how it came to be**, take back one step, or change it offline? Then also
+   keep the events, in a journal.
 
 You have outgrown plain values when you write `if (isA && !isB && !isC)`. You have outgrown a
 reducer when it begins with a `switch` on `state.status`.
 
-They combine. In a video call, a machine knows whether there is a call, and a reducer
-keeps its chat messages.
+They combine. While someone photographs a receipt, a machine knows whether the camera is on. When
+they press Save, the machine ends, and the journal gets one event: a cost was added.
+[events](../examples/events/README.md#values-a-reducer-a-journal-or-a-machine) and
+[machine](../examples/machine/README.md#flags-a-reducer-or-a-machine) show each choice in one
+app.
 
 ## How to make one
 
@@ -190,9 +199,12 @@ reported. `meanwhile, play the ringtone` ends with its state, so there is no "st
 paths, so they cannot find a circle of actors waiting for each other. The rule "whoever is
 asked may not ask" rules out every circle, and is easy to explain.
 
-**Decide where the language stops.** When a program needs arithmetic, give the calculation a
-name and let the implementor supply it: `lowest bid is money, worked out from opening price,
-price`. When you want `if` and loops, that part is code. Write it as code.
+**Put a rule on the thing, not on each event.** `amount is always above 0` stands once, in `a cost`.
+It holds for adding, correcting and undoing, and for the event someone adds next year.
+
+**Decide where the language stops.** Allow the one calculation the program is about, such as
+adding up a balance. Give every other calculation a name, and
+let the implementor supply it: `lowest bid is money, worked out from opening price, price`. When you want `if` and loops, that part is code. Write it as code.
 
 ## The spec
 
