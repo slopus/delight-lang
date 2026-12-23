@@ -44,3 +44,9 @@ are in the git history.
 15. Delight has a logo and a README that shows what it is at a glance.
 16. Delight is downloaded from this repository's GitHub Releases, as one self-contained binary per system. It is not published to npm. A GitHub Actions workflow, started by hand, builds, tries and publishes a release. See [docs/releasing.md](docs/releasing.md).
 17. Delight presents itself positively, in a voice people can rally around: it gives every domain a higher-level language of its own, in which anything can be expressed, and shares the meaning with every platform as data. It does not call itself an "anti-language". The README's first sentence says plainly what Delight does; the rest follows from it.
+
+## Best practices, by example
+
+18. Twelve worked examples show best practices for making DSLs, each with its own definition under `examples/`: app UI, state machines, agents (a sophisticated one), a network protocol, actors, a messenger with sophisticated state, a distributed backend whose networking is hidden, a deckbuilder and a tower defense game (an engine's language made for one kind of game), events and reducers, durable workflows, and a multiplayer arena game.
+19. Each example explains how much simpler the DSL is than code, by comparing it with the same thing written by hand. The goal is ten times simpler. The numbers are measured and shown as they are, and the text says what an implementor still has to write.
+20. A guide draws the best practices together, such as when to use reducers and when state machines.
