@@ -203,8 +203,8 @@ Read the ratio with care:
 
 ## Why it is simpler
 
-- **An event says what it changes, and that is all.** What it carries, how it is undone, what
-  it does to a late one and whether two of them clash all follow from `changes any part of a
+- **An event says what it changes, and that is all.** What it carries, how it is undone, how
+  it combines with another correction and whether two events clash all follow from `changes any part of a
   cost`.
 - **Rules belong to things, not to events.** `amount is always above 0` is written once. It
   holds for adding, correcting, undoing and redoing, and for the event someone adds next year.
@@ -279,12 +279,13 @@ that would be harmless.
 sends one must say what to do `when undone`, or that it `cannot be undone`, and why.
 
 **6. Say what people see when the answer is no.** Every refusal stands next to its rule, as
-the words someone reads. Reading them in one place shows which ones are unkind or unclear.
+the words someone reads. Beside the rule, it is easy to see when the words are unclear:
+`What did it cost?` was friendly, but no answer to someone who typed 0.
 
 **7. Test the words on people who do not know them.** Four AI readers, each new to the language,
 explained drafts of the program without the spec. `locked while day is before` left them unsure
 whether a cost could be moved *into* closed days, so now it says `old or new`. `only when
-everything later still holds` was read in two ways, and became `not changed or used since`. An
+everything later still holds` was read in two ways, and became `not changed or used since`.
 `it counts from when it arrives` alone did not tell them what happens to two corrections at
 once, so there is a line for it.
 
