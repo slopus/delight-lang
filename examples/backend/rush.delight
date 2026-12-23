@@ -1,0 +1,43 @@
+use "./backend"
+import "encore.delight"
+
+/// What happens when everyone comes at once.
+backend rush
+
+waiting line for hold seats {
+  one line for each show
+  first come, first served
+
+  5000 customers in each line have a turn at once
+  a turn lasts 10 minutes, or until they buy tickets
+
+  people in line see "You are in line. Your place is {place}."
+}
+
+when there is too much to do {
+  first stop {
+    list every show
+    find shows
+  }
+
+  then stop {
+    change my details
+    add a show
+  }
+
+  then stop {
+    open show page
+  }
+
+  never stop {
+    list free seats
+    hold seats
+    let seats go
+    see basket
+    buy tickets
+    see my tickets
+    check in
+  }
+
+  people turned away see "We are very busy. Try again in a minute."
+}

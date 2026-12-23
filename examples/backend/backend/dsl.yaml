@@ -1,0 +1,679 @@
+module: example/backend
+description: A backend on many machines, as services and what they promise.
+grammar: backend.ohm
+start: Backend
+
+# The AST is described in README.md. Words may be left out on the page, never here.
+ast:
+  Backend:
+    kind: backend
+    service: $0
+    regions: { $single: $1, kind: regions, field: names, default: [] }
+    people: { $single: $1, kind: people, field: names, default: [] }
+    versions: { $single: $1, kind: versions }
+    companies: { $filter: $1, kind: company }
+    lines: { $filter: $1, kind: line }
+    overload: { $single: $1, kind: overload }
+    words: { $filter: $1, kind: words }
+
+  Service:
+    kind: service
+    name: $0
+    stores: { $filter: $1, kind: store }
+    offers: { $filter: $1, kind: offer }
+    news: { $filter: $1, kind: news }
+    follows: { $filter: $1, kind: follow }
+  ServiceName: $1
+
+  Store:
+    kind: store
+    name: $1
+    doc: $doc
+    key: { $single: $3, kind: key, field: name }
+    refers: { $or: [{ $single: $3, kind: refers, field: names }, []] }
+    holds: { $or: [{ $single: $3, kind: holds, field: names }, []] }
+    together: { $single: $3, kind: together }
+    lives: { $single: $3, kind: lives }
+    staysInRegion: { $single: $3, kind: stays, field: value, default: false }
+    survives: { $single: $3, kind: survives, field: loss }
+    nevers: { $filter: $3, kind: never }
+  StoreLine_key: { kind: key, name: $1 }
+  StoreLine_refers: { kind: refers, names: $1 }
+  StoreLine_holds: { kind: holds, names: $1 }
+  StoreLine_each: { kind: together, each: $1 }
+  StoreLine_all: { kind: together, each: null }
+  StoreLine_of: { kind: lives, region: null, regionOf: $1 }
+  StoreLine_in: { kind: lives, region: $1, regionOf: null }
+  StoreLine_stays: { kind: stays, value: true }
+  StoreLine_survives: { kind: survives, loss: $1 }
+  StoreLine_never: $0
+  Refer: { kind: refer, name: $0 }
+  Hold: { kind: hold, name: $0 }
+  Never: { kind: never, moreThan: $1, what: $2, for: $4, in: $5, say: $6 }
+  InOne: $1
+  Say: $2
+
+  Offer:
+    kind: offer
+    name: $1
+    doc: $doc
+    for: { $filter: $3, kind: caller }
+    takes: { $or: [{ $single: $3, kind: takes, field: names }, []] }
+    gives: { $or: [{ $single: $3, kind: gives, field: names }, []] }
+    refuses: { $filter: $3, kind: refusal }
+    oldMs: { $single: $3, kind: fresh, field: oldMs }
+    notOlderThanSeenBy: { $single: $3, kind: seen, field: by }
+    staysInRegion: { $single: $3, kind: stays, field: value, default: false }
+    once: { $single: $3, kind: once }
+    safeToRepeat: { $single: $3, kind: safe, field: value, default: false }
+    rates: { $filter: $3, kind: rate }
+    answersMs: { $get: { $single: $3, kind: answers }, field: withinMs }
+    percent: { $single: $3, kind: answers, field: percent }
+    timers: { $filter: $3, kind: timer }
+    undoneBy: { $single: $3, kind: undo }
+    announces: { $filter: $3, kind: announce }
+    needs: { $filter: $3, kind: need }
+    allOrNothing: { $single: $3, kind: allOrNothing }
+    ends: { $single: $3, kind: ends }
+  For_service: { kind: caller, type: service, who: $1, onlyOwn: null }
+  For_everyone: { kind: caller, type: everyone, who: everyone, onlyOwn: null }
+  For_people: { kind: caller, type: people, who: $1, onlyOwn: $2 }
+  OnlyOwn: $2
+  Takes: { kind: takes, names: $1 }
+  Gives: { kind: gives, names: $1 }
+  Input: { kind: input, name: $0 }
+  Output: { kind: output, name: $0 }
+  Refuses: { kind: refusal, name: $1, say: $2 }
+  Fresh_old: { kind: fresh, oldMs: $1 }
+  Fresh_now: { kind: fresh, oldMs: 0 }
+  Seen: { kind: seen, by: $1 }
+  Stays: { kind: stays, value: true }
+  Once: { kind: once, each: $1 }
+  Safe: { kind: safe, value: true }
+  Rate: { kind: rate, atMost: $1, per: $3, each: $5 }
+  Answers: { kind: answers, withinMs: $1, percent: $3 }
+  Timer: { kind: timer, afterMs: $1, offer: $3, unless: $4 }
+  Unless: $2
+  UndoneBy: { kind: undo, offer: $1 }
+  Announces: { kind: announce, news: $1 }
+  Ends: { kind: ends, day: $1, month: $2, year: $3, say: $4 }
+
+  Need:
+    kind: need
+    service: $2
+    offer: $4
+    afterwards: { $has: $0 }
+    oldMs: { $single: { $or: [$5, []] }, kind: fresh, field: oldMs }
+    without: { $single: { $or: [$5, []] }, kind: plan }
+  PlanBlock: $1
+  Plan_refuse: { kind: plan, do: refuse, say: $3, oldMs: null, tryMs: null }
+  Plan_last: { kind: plan, do: use the last one, say: null, oldMs: $5, tryMs: null }
+  Plan_leave: { kind: plan, do: leave it out, say: null, oldMs: null, tryMs: null }
+  Plan_try: { kind: plan, do: keep trying, say: null, oldMs: null, tryMs: $3 }
+  AllOrNothing: { kind: allOrNothing, steps: $2, undo: { $has: $3 }, say: $4 }
+  Step: { kind: step, service: $1, offer: $3 }
+  WithoutAll: $3
+
+  News:
+    kind: news
+    name: $1
+    doc: $doc
+    tells: { $or: [{ $single: $3, kind: tells, field: names }, []] }
+    delivery: { $single: $3, kind: delivery, field: how }
+    inOrder: { $single: $3, kind: order }
+  NewsLine_tells: { kind: tells, names: $1 }
+  NewsLine_once: { kind: delivery, how: once }
+  NewsLine_lost: { kind: delivery, how: may get lost }
+  NewsLine_order: { kind: order, each: $1 }
+  Told: { kind: told, name: $0 }
+  Follow:
+    kind: follow
+    news: $1
+    doc: $doc
+    to: { $single: $3, kind: does, field: what }
+    announces: { $filter: $3, kind: announce }
+    needs: { $filter: $3, kind: need }
+  Does: { kind: does, what: $1 }
+
+  Company:
+    kind: company
+    name: $1
+    doc: $doc
+    secret: { $single: $3, kind: signIn, field: secret }
+    offers: { $filter: $3, kind: offer }
+  SignIn: { kind: signIn, secret: $1 }
+
+  Regions: { kind: regions, names: $2 }
+  Region: { kind: region, name: $0 }
+  People: { kind: people, names: $2 }
+  Person: { kind: person, name: $0 }
+  Versions:
+    kind: versions
+    startPercent: { $single: $2, kind: start, field: percent }
+    doubleEveryMs: { $single: $2, kind: double, field: ms }
+    backAfterMs: { $single: $2, kind: back, field: ms }
+  VersionLine_start: { kind: start, percent: $1 }
+  VersionLine_double: { kind: double, ms: $1 }
+  VersionLine_back: { kind: back, ms: $1 }
+
+  Line:
+    kind: line
+    offer: $1
+    doc: $doc
+    each: { $single: $3, kind: each, field: name }
+    order: { $single: $3, kind: order, field: value }
+    turns: { $get: { $single: $3, kind: turns }, field: most }
+    turnMs: { $get: { $single: $3, kind: lasts }, field: ms }
+    until: { $single: $3, kind: lasts, field: until }
+    say: { $single: $3, kind: see, field: words }
+  LineLine_each: { kind: each, name: $1 }
+  LineLine_order: { kind: order, value: first come }
+  LineLine_turns: { kind: turns, most: $0, who: $1 }
+  LineLine_lasts: { kind: lasts, ms: $1, until: $4 }
+  LineLine_see: { kind: see, words: $1 }
+
+  Overload:
+    kind: overload
+    stop: { $filter: $2, kind: stop }
+    never: { $single: $2, kind: never stop, field: offers, default: [] }
+    say: { $single: $2, kind: away, field: words }
+  Stop: { kind: stop, offers: $2 }
+  NeverStop: { kind: never stop, offers: $2 }
+  TurnedAway: { kind: away, words: $1 }
+  Ranked: { kind: ranked, offer: $0 }
+
+  Words_region: { kind: words, doc: $doc, words: $2 }
+  Words_code: { kind: words, doc: $doc, words: $2 }
+  Words_text: { kind: words, doc: $doc, words: $2 }
+  Words_money: { kind: words, doc: $doc, words: $2 }
+  Words_time: { kind: words, doc: $doc, words: $2 }
+  Words_yesNo: { kind: words, doc: $doc, words: $2 }
+  Words_list: { kind: words, doc: $doc, words: $2 }
+  Words_personal: { kind: words, doc: $doc, words: $2 }
+  Words_secret: { kind: words, doc: $doc, words: $2 }
+  RegionCode: { kind: word, name: $0, type: code, hasRegion: true, of: $1, each: [] }
+  OfA: $2
+  Code: { kind: word, name: $0, type: code, hasRegion: false, of: null, each: [] }
+  TextWord: { kind: word, name: $0, type: text, hasRegion: false, of: null, each: [] }
+  MoneyWord: { kind: word, name: $0, type: money, hasRegion: false, of: null, each: [] }
+  TimeWord: { kind: word, name: $0, type: time, hasRegion: false, of: null, each: [] }
+  YesNoWord: { kind: word, name: $0, type: yes or no, hasRegion: false, of: null, each: [] }
+  PersonalWord: { kind: word, name: $0, type: personal, hasRegion: false, of: null, each: [] }
+  SecretWord: { kind: word, name: $0, type: secret, hasRegion: false, of: null, each: [] }
+  ListWord_with: { kind: word, name: $0, type: list of records, hasRegion: false, of: null, each: $3 }
+  ListWord_one: { kind: word, name: $0, type: list, hasRegion: false, of: null, each: [$3] }
+  Element: { kind: element, name: $0 }
+
+  time: { $duration: $text }
+  percentage: { $number: $0 }
+  count: { $number: $text }
+
+checks:
+  # Names. Every file of a program shares them.
+  - { unique: name, on: [service, company], declare: service, export: shared }
+  - { unique: name, on: store, declare: store, export: shared, code: two-owners, message: "two services own the {name}; one owns it, and the other asks" }
+  - { unique: name, on: offer, declare: offer, export: shared }
+  - { unique: name, on: offer, within: [service, company], declare: offer }
+  - { unique: name, on: news, declare: news, export: shared }
+  - { unique: name, on: news, within: service, declare: news }
+  - { unique: name, on: word, declare: word, export: shared }
+  - { unique: name, on: region, declare: region, export: shared }
+  - { unique: name, on: person, declare: kind of person, export: shared }
+  - { unique: news, on: follow, within: service }
+  - { unique: name, on: input, within: offer, declare: what the offer takes }
+  - { unique: name, on: output, within: offer }
+  - { unique: name, on: refusal, within: offer }
+  - { unique: who, on: caller, within: offer }
+  - { unique: name, on: told, within: news, declare: what the news tells }
+  - { unique: name, on: refer, within: store }
+  - { unique: each, on: together, within: store, declare: what the data is kept together for }
+
+  # Data has one owner, a place, and a loss it survives.
+  - unique: name
+    on: hold
+    declare: fact
+    export: shared
+    code: two-owners
+    message: "`{name}` already has an owner: write `refers to {name}`, or ask the owner"
+  - { ref: name, on: refer, to: word, target: [{ when: { field: type, in: [personal, secret] }, code: copied, message: "`{value}` belongs to its owner alone: ask for it when it is needed" }] }
+  - ref: name
+    on: hold
+    to: word
+    target:
+      - when: { field: type, equals: secret }
+        code: keeps-secret
+        message: "`{value}` is secret, so nobody keeps it"
+  - ref: "holds[*].name"
+    on: store
+    unless: { field: staysInRegion, equals: true }
+    to: word
+    target:
+      - when: { field: type, equals: personal }
+        code: leaves-region
+        message: "`{value}` is personal: add `never leaves the region`"
+  - { ref: key, on: store, to: word }
+  - assert: { all: [{ field: key, missing: false }, { field: together, missing: false }, { field: lives, missing: false }, { field: survives, missing: false }] }
+    on: store
+    at: name
+    code: needs-promise
+    message: "the {name} need all four: `one record for each`, `kept together`, `lives in` and `survives`"
+  - assert: { not: { field: survives, equals: a region } }
+    on: store
+    when: { field: staysInRegion, equals: true }
+    at: survives
+    code: leaves-region
+    message: "what never leaves its region cannot survive the loss of it"
+  - assert: { field: lives.regionOf, missing: false }
+    on: store
+    when: { all: [{ field: staysInRegion, equals: true }, { field: lives, missing: false }] }
+    at: lives
+    code: leaves-region
+    message: "say whose region it never leaves: `lives in the region of the ...`"
+  - { ref: region, on: lives, to: region }
+  - ref: regionOf
+    on: lives
+    to: word
+    target:
+      - when: { field: hasRegion, equals: false }
+        code: no-region
+        message: "a {value} belongs to no region; see `codes with a region`"
+  - { ref: each, on: together, to: word }
+
+  # What a customer may never see, promised only where changes are kept together.
+  - { ref: "what", on: never, to: word }
+  - { ref: "for", on: never, to: word }
+  - { ref: in, on: never, to: what the data is kept together for }
+  - assert: { not: { field: "nevers[in=null]", exists: true } }
+    on: store
+    when: { field: together.each, missing: false }
+    at: "nevers[in=null]"
+    code: needs-in-one
+    message: "only one {together.each} is kept together, so this holds `in one {together.each}`"
+
+  # What an offer promises.
+  - assert: { any: [{ field: answersMs, missing: false }, { field: percent, missing: false }] }
+    on: offer
+    at: name
+    code: needs-goal
+    message: "`{name}` does not say how fast it is: add `answers within ..., ... percent of the time`"
+  - assert: { any: [{ field: oldMs, missing: false }, { field: once, missing: false }, { field: safeToRepeat, equals: true }] }
+    on: offer
+    at: name
+    code: needs-repeat
+    message: "if `{name}` only looks, say how old the answer may be; if it changes something, say `succeeds once for each ...` or `safe to repeat`"
+  - assert:
+      not:
+        any:
+          - all: [{ field: oldMs, missing: false }, { field: once, missing: false }]
+          - all: [{ field: oldMs, missing: false }, { field: safeToRepeat, equals: true }]
+          - all: [{ field: once, missing: false }, { field: safeToRepeat, equals: true }]
+    on: offer
+    at: name
+    code: looks-or-changes
+    message: "`{name}` says more than one of how old an answer may be, `succeeds once` and `safe to repeat`: keep one"
+  - assert: { field: for, exists: true }
+    on: offer
+    within: service
+    at: name
+    code: needs-callers
+    message: "nobody may use `{name}`: add `for ...`"
+  - assert: { field: for, exists: false }
+    on: offer
+    within: company
+    at: "for[*]"
+    code: not-ours
+    message: "a company decides itself who may use what it offers"
+  - { ref: who, on: caller, when: { field: type, equals: service }, to: service }
+  - { ref: who, on: caller, when: { field: type, equals: people }, to: kind of person }
+  - { ref: onlyOwn, on: caller, to: what the offer takes }
+  - { ref: "takes[*].name", on: offer, to: word }
+  - ref: "takes[*].name"
+    on: offer
+    unless: { field: staysInRegion, equals: true }
+    to: word
+    target:
+      - when: { field: type, equals: personal }
+        code: leaves-region
+        message: "`{value}` is personal: add `never leaves the region`"
+  - ref: "gives[*].name"
+    on: offer
+    unless: { field: staysInRegion, equals: true }
+    to: word
+    target:
+      - when: { field: type, equals: personal }
+        code: leaves-region
+        message: "`{value}` is personal: add `never leaves the region`"
+  - ref: name
+    on: output
+    to: word
+    target:
+      - when: { field: type, equals: secret }
+        code: tells-secret
+        message: "`{value}` is secret, so nobody gives it back"
+  - { ref: each, on: once, to: what the offer takes }
+  - { ref: each, on: rate, to: word }
+  - { ref: notOlderThanSeenBy, on: offer, to: word }
+  - ref: offer
+    on: timer
+    to: offer
+    scope: { of: service, name: name, to: service }
+  - ref: unless
+    on: timer
+    to: word
+    target:
+      - when: { not: { field: type, equals: yes or no } }
+        code: not-yes-or-no
+        message: "`{value}` is not a yes or no"
+  - ref: offer
+    on: undo
+    to: offer
+    scope: { of: service, name: name, to: service }
+    target:
+      - when: { field: safeToRepeat, equals: false }
+        code: undo-repeats
+        message: "undoing is tried until it works, so `{value}` must be `safe to repeat`"
+  - unused: name
+    on: offer
+    within: service
+    when: { field: "for[type=service]", exists: true }
+    unless: { any: [{ field: "for[type=people]", exists: true }, { field: "for[type=everyone]", exists: true }] }
+    by: { on: [need, step, undo, timer] }
+    severity: warning
+    message: "no service needs `{name}`"
+
+  # What it needs, and what happens without it.
+  - { ref: service, on: [need, step], to: service }
+  - ref: offer
+    on: need
+    to: offer
+    scope: { of: need, name: service, to: service }
+    code: not-offered
+    message: "{service} does not offer `{offer}`"
+    target:
+      - &ending
+        when: { field: ends, missing: false }
+        severity: warning
+        code: ends-soon
+        message: "`{value}` has an end date, and this still needs it"
+    compare:
+      - { of: service, ref: name, is: one of, decl: "for[*].who", code: not-allowed, message: "`{value}` is not for {here}: it is for {there}" }
+      - of: offer
+        ref: answersMs
+        is: at least
+        decl: answersMs
+        when: &waits { all: [{ field: without.do, equals: refuse }, { field: afterwards, equals: false }] }
+        code: too-fast
+        message: "this promises an answer in {here} ms, and `{value}` may take {there} ms"
+      - of: offer
+        ref: percent
+        is: at most
+        decl: percent
+        when: *waits
+        code: too-sure
+        message: "this promises {here} percent, and `{value}` only {there} percent"
+      - { ref: oldMs, is: at least, decl: oldMs, code: too-fresh, message: "`{value}` may itself be {there} ms old, and {here} ms are asked" }
+      - of: offer
+        ref: oldMs
+        is: at least
+        decl: oldMs
+        when: { field: oldMs, missing: true }
+        code: too-fresh
+        message: "this may be {here} ms old, and `{value}` {there} ms: say how old that may be here"
+  - ref: offer
+    on: step
+    to: offer
+    scope: { of: step, name: service, to: service }
+    code: not-offered
+    message: "{service} does not offer `{offer}`"
+    target:
+      - *ending
+      - when: { field: undoneBy, missing: true }
+        code: cannot-undo
+        message: "`{value}` does not say what it is `undone by`, so this cannot be all or nothing"
+    compare:
+      - { of: service, ref: name, is: one of, decl: "for[*].who", code: not-allowed, message: "`{value}` is not for {here}: it is for {there}" }
+      - { of: offer, ref: answersMs, is: at least, decl: answersMs, code: too-fast, message: "this promises an answer in {here} ms, and `{value}` may take {there} ms" }
+      - { of: offer, ref: percent, is: at most, decl: percent, code: too-sure, message: "this promises {here} percent, and `{value}` only {there} percent" }
+  - assert: { field: without, missing: false }
+    on: need
+    at: offer
+    code: needs-plan
+    message: "nothing says what happens when {service} is slow or gone: add `without an answer, ...`"
+  - assert: { field: undo, equals: true }
+    on: allOrNothing
+    code: needs-plan
+    message: "say what happens to the others: add `if one fails, undo all`"
+  - assert: { field: say, missing: false }
+    on: allOrNothing
+    code: needs-plan
+    message: "nothing says what happens when one of them is slow or gone: add `without an answer, refuse ...`"
+  - assert: { field: afterwards, equals: true }
+    on: need
+    within: offer
+    when: { field: without.do, equals: keep trying }
+    at: without
+    code: waits-too-long
+    message: "nobody waits that long for an answer: write `afterwards needs {service} ...`"
+  - assert: { field: without.do, equals: keep trying }
+    on: need
+    when: { all: [{ field: afterwards, equals: true }, { field: without, missing: false }] }
+    at: without
+    code: nobody-waits
+    message: "the answer is already given, so all that is left is to `keep trying`"
+  - assert: { not: { field: without.do, equals: refuse } }
+    on: need
+    within: follow
+    at: without
+    code: nobody-waits
+    message: "nobody waits for this answer, so nobody can be refused: leave it out, or `keep trying`"
+  - { cycle: name, on: service, by: { on: [need, step] }, code: circle, message: "these services need each other in a circle: {circle}" }
+
+  # News.
+  - assert: { field: delivery, missing: false }
+    on: news
+    at: name
+    code: needs-promise
+    message: "can `{name}` get lost? Add `every follower acts on it once` or `may get lost`"
+  - ref: "tells[*].name"
+    on: news
+    to: word
+    target:
+      - when: { field: type, equals: personal }
+        code: leaves-region
+        message: "`{value}` is personal, and news travels: tell whose it is, and let followers ask"
+      - when: { field: type, equals: secret }
+        code: tells-secret
+        message: "`{value}` is secret, and not for the news"
+  - { ref: each, on: order, to: what the news tells }
+  - ref: news
+    on: announce
+    to: news
+    scope: { of: service, name: name, to: service }
+  - { ref: news, on: follow, to: news, code: unresolved, message: "no service has news called `{value}`" }
+  - { unused: name, on: news, by: { on: follow }, severity: warning, code: nobody-follows, message: "nobody follows `{name}`" }
+  - { unused: name, on: news, by: { on: announce }, code: never-announced, message: "nothing announces `{name}`" }
+
+  # Companies, new versions and the rush.
+  - assert: { field: secret, missing: false }
+    on: company
+    at: name
+    code: needs-secret
+    message: "how do we sign in at {name}? Add `we sign in with the secret named ...`"
+  - assert: { all: [{ field: startPercent, missing: false }, { field: doubleEveryMs, missing: false }, { field: backAfterMs, missing: false }] }
+    on: versions
+    code: needs-part
+    message: "say how a new version starts, how it grows and when it goes back"
+  - assert:
+      all:
+        - { field: each, missing: false }
+        - { field: order, missing: false }
+        - { field: turns, missing: false }
+        - { field: turnMs, missing: false }
+        - { field: say, missing: false }
+    on: line
+    at: offer
+    code: needs-part
+    message: "a waiting line needs five things: who has a line, the order, how many have a turn, how long it lasts, and what people see"
+  - ref: offer
+    on: line
+    to: offer
+    compare:
+      - { ref: each, is: one of, decl: "takes[*].name", code: no-line, message: "`{value}` does not take {here}, so nobody knows which line to join" }
+  - { ref: until, on: line, to: offer }
+  - { unique: offer, on: line, declare: line, export: shared }
+  - assert: { field: say, missing: false }
+    on: overload
+    code: needs-part
+    message: "say what `people turned away see`"
+  - { ref: offer, on: ranked, to: offer }
+  - { unique: offer, on: ranked, code: ranked-twice, message: "`{offer}` already has its place" }
+  - unused: name
+    on: offer
+    within: service
+    when: { any: [{ field: "for[type=people]", exists: true }, { field: "for[type=everyone]", exists: true }] }
+    by: { on: ranked }
+    code: needs-rank
+    message: "nothing says whether `{name}` stops when there is too much to do"
+
+  # Words.
+  - ref: of
+    on: word
+    to: word
+    target:
+      - when: { field: hasRegion, equals: false }
+        code: no-region
+        message: "a {value} belongs to no region; see `codes with a region`"
+  - { ref: name, on: element, to: word }
+  - { unused: name, on: word, by: { on: [refer, hold, offer, output, news, element, store] }, severity: warning }
+
+# Services are types, what they offer is a function, and what they know is a member. A
+# whole phrase has one colour.
+highlight:
+  bigName: type
+  Store: { $1: label }
+  Offer: { $1: function }
+  Timer: { $0: property, $3: function }
+  UndoneBy: { $1: function }
+  Need: { $0: keyword, $1: keyword, $3: property, $4: function }
+  Step: { $2: property, $3: function }
+  News: { $1: constant }
+  Announces: { $1: constant }
+  Follow: { $1: constant }
+  Does: { $0: property, $1: variable }
+  Line: { $1: function }
+  Ranked: { $0: function }
+  Refuses: { $0: keyword, $1: constant }
+  For_people: { $0: property, $1: label }
+  For_service: { $0: property }
+  For_everyone: { $0: property, $1: label }
+  Person: { $0: label }
+  LineLine_turns: { $1: label }
+  LineLine_lasts: { $4: function }
+  Takes: { $0: property }
+  Gives: { $0: property }
+  StoreLine_holds: { $0: property }
+  NewsLine_tells: { $0: property }
+  Fresh_old: { $2: property }
+  Plan_last: { $6: property }
+  Unless: { $1: property, $2: variable.member }
+  Say: { $1: property }
+  Never: { $2: variable.member, $4: variable.member }
+  StoreLine_key: { $1: variable.member }
+  StoreLine_each: { $1: variable.member }
+  StoreLine_of: { $1: variable.member }
+  Refer: { $0: variable.member }
+  Hold: { $0: variable.member }
+  InOne: { $1: variable.member }
+  OnlyOwn: { $2: variable.member }
+  Input: { $0: variable.member }
+  Output: { $0: variable.member }
+  Told: { $0: variable.member }
+  Seen: { $1: label }
+  Once: { $1: variable.member }
+  Rate: { $5: label }
+  NewsLine_order: { $1: variable.member }
+  LineLine_each: { $1: variable.member }
+  RegionCode: { $0: variable.member }
+  OfA: { $2: variable.member }
+  Code: { $0: variable.member }
+  TextWord: { $0: variable.member }
+  MoneyWord: { $0: variable.member }
+  TimeWord: { $0: variable.member }
+  YesNoWord: { $0: variable.member }
+  PersonalWord: { $0: variable.member }
+  SecretWord: { $0: variable.member }
+  ListWord_with: { $0: variable.member }
+  ListWord_one: { $0: variable.member }
+  Element: { $0: variable.member }
+  time: number
+  percentage: number
+  count: number
+  month: number
+  loss: constant.builtin
+  period: number
+
+  owns: keyword
+  theseTogether: keyword
+  whoSignIn: keyword
+  everyVersion: keyword
+  waitingLine: keyword
+  tooMuch: keyword
+  firstStop: keyword
+  thenStop: keyword
+  keepGoing: keyword
+  codesInRegion: keyword
+  yesOrNo: keyword
+
+  # Everything else is said in whole phrases.
+  oneRecord: property
+  refersTo: property
+  keptForEach: property
+  allTogether: property
+  livesInRegionOf: property
+  livesIn: property
+  staysInRegion: property
+  survives: property
+  neverMoreThan: property
+  forA: property
+  onlyInOne: property
+  onlyTheirOwn: property
+  mayBe: property
+  upToDate: property
+  neverOlder: property
+  hasSeen: property
+  succeedsOnce: property
+  safeToRepeat: property
+  atMost: property
+  timesA: property
+  forEach: property
+  answersWithin: property
+  ofTheTime: property
+  isUndoneBy: property
+  endsOn: property
+  withoutAnswer: property
+  refuse: property
+  useLast: property
+  upTo: property
+  leaveOut: property
+  keepTrying: property
+  thenCall: property
+  undoThemAll: property
+  actsOnce: property
+  mayBeLost: property
+  inOrder: property
+  signInWith: property
+  startsWith: property
+  ofRequests: property
+  doublesEvery: property
+  goesBack: property
+  oneLine: property
+  firstCome: property
+  haveTurn: property
+  aTurnLasts: property
+  orUntilThey: property
+  inLineSee: property
+  turnedAwaySee: property
+  eachWith: property
+  eachA: property
+  ifOneFails: property
+  ofOne: property

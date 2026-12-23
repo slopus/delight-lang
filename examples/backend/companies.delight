@@ -1,0 +1,37 @@
+use "./backend"
+import "encore.delight"
+
+/// The companies that Encore works with, and what they promise.
+backend companies
+
+company Bank {
+  we sign in with the secret named "BANK_KEY"
+
+  offers charge a card {
+    takes card, total price, basket
+    gives charge
+    refuses card declined "Your bank said no. Try another card."
+    succeeds once for each basket
+
+    answers within 5 seconds, 99.95 percent of the time
+  }
+
+  offers refund a card {
+    takes basket
+    succeeds once for each basket
+
+    answers within 5 seconds, 99.95 percent of the time
+  }
+}
+
+company Postbox {
+  we sign in with the secret named "POSTBOX_KEY"
+
+  offers send an email {
+    takes order, name, email
+    never leaves the region
+    succeeds once for each order
+
+    answers within 5 seconds, 99.9 percent of the time
+  }
+}
