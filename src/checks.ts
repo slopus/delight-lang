@@ -43,8 +43,6 @@ export interface UniqueCheck extends Common {
 export interface RefCheck extends Common {
   ref: string;
   to: string | string[];
-  /** Whether a name this block does not declare is looked for in the other blocks of its module. */
-  shared?: boolean;
   builtins?: Record<string, number>;
   arguments?: {
     ref: string;
@@ -118,7 +116,7 @@ const COMMON = ['on', 'within', 'when', 'unless', 'severity', 'code', 'message']
 /** The keys of each check, by the one that names it, besides the common ones. */
 const KEYS: Record<string, string[]> = {
   unique: ['namespace', 'declare', 'export'],
-  ref: ['to', 'shared', 'builtins', 'arguments', 'target'],
+  ref: ['to', 'builtins', 'arguments', 'target'],
   same: [],
   unused: ['by'],
   assert: ['at'],
@@ -216,25 +214,10 @@ export class BlockChecker {
     }
   }
 
-  /**
-   * Resolves dotted names against every block's exports, and the names of `shared` refs against
-   * `siblings`: what the blocks of the same module export, by bare name.
-   */
-  link(globals: Map<string, Symbol>, siblings: Map<string, Symbol[]> = new Map()): void {
+  /** Resolves dotted names against every block's exports. */
+  link(globals: Map<string, Symbol>): void {
     for (const p of this.pending) {
-      if (p.name.includes('.')) {
-        this.resolved(p, globals.get(p.name) ?? null);
-        continue;
-      }
-      const to = list(p.check.to);
-      const found = siblings.get(p.name) ?? [];
-      const fitting = found.filter((s) => to.includes(s.kind));
-      if (fitting.length > 1) {
-        const message = `\`${p.name}\` is declared in ${fitting.length} blocks; give one of them another name`;
-        this.report({ severity: p.check.severity }, p.span, 'ambiguous', message, p.node, { value: p.name });
-        continue;
-      }
-      this.resolved(p, fitting[0] ?? found[0] ?? null);
+      this.resolved(p, globals.get(p.name) ?? null);
     }
   }
 
@@ -349,8 +332,7 @@ export class BlockChecker {
           }
           continue;
         }
-        if (check.shared && !(symbol && to.includes(symbol.kind))) this.pending.push(pending);
-        else this.resolved(pending, symbol);
+        this.resolved(pending, symbol);
       }
     }
   }

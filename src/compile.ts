@@ -249,12 +249,8 @@ class Program {
       );
     }
     for (const unit of this.order) {
-      const reached = [...reachable(unit)];
-      const visible = new Map(reached.flatMap((u) => exports.get(u) ?? []));
-      for (const { checker, module } of unit.checkers) {
-        const siblings = reached.flatMap((u) => u.checkers.filter((c) => c.module === module).flatMap((c) => c.checker.exports));
-        checker.link(visible, Map.groupBy(siblings, (s) => s.name));
-      }
+      const visible = new Map([...reachable(unit)].flatMap((u) => exports.get(u) ?? []));
+      for (const { checker } of unit.checkers) checker.link(visible);
     }
     for (const unit of this.order) for (const { checker } of unit.checkers) checker.unusedChecks();
     for (const unit of this.order) {
