@@ -123,7 +123,7 @@ layout.
 - **Some of the code is generic.** [by-hand/kit](by-hand/kit) is 1,305 of the
   6,336 tokens (21%): the element tree, loading states and form handling,
   which a UI library would normally provide. Without it the hand-written app is
-  6.8 times the size of the DSL.
+  6.9 times the size of the DSL.
 - **The code runs, and the DSL does not.** The DSL needs an implementor, which is
   written once and then runs every app in this language.
 - **Apps repeat themselves.** Five lists and three forms follow the same rules.
