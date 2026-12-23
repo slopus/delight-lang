@@ -290,6 +290,48 @@ highlight: { Thing: { $1: type }, Part: { $0: variable }, View: { $1: type }, Us
   }
 });
 
+test('a name may have to be declared before it is used, outside of a branch that may be skipped', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'delight-'));
+  const found = (src: string) =>
+    compile(`use "${dir}" as x\n${src}`, { file: join(dir, 'main.delight') }).diagnostics.map(
+      (d) => `${d.range.start.line}:${d.range.start.column} ${d.code}: ${d.message}`,
+    );
+  try {
+    writeFileSync(
+      join(dir, 'x.ohm'),
+      'X <: Base { X = Line*  Line = Gives | Uses | Maybe  Gives = kw<"gives"> ident  Uses = kw<"uses"> ident  Maybe = kw<"maybe"> "{" Line* "}" }',
+    );
+    writeFileSync(
+      join(dir, 'dsl.yaml'),
+      `module: x
+grammar: x.ohm
+start: X
+ast:
+  Gives: { kind: gives, name: $1 }
+  Uses: { kind: uses, name: $1 }
+  Maybe: { kind: maybe, does: $2 }
+checks:
+  - { unique: name, on: gives, declare: fact, export: shared }
+  - { ref: name, on: uses, to: fact, after: { branches: [maybe], early: "\`{value}\` comes later" } }
+highlight: { Gives: { $1: variable }, Uses: { $1: variable } }
+`,
+    );
+    assert.deepEqual(found('x main { gives a uses a maybe { uses a gives b uses b maybe { uses b } } }\n'), []);
+    assert.deepEqual(found('x main { uses a gives a }\n'), ['2:15 early: `a` comes later']);
+    assert.deepEqual(found('x main { maybe { gives a } uses a maybe { uses a } }\n'), [
+      '2:33 skipped: `a` is declared in a branch that may be skipped',
+      '2:48 skipped: `a` is declared in a branch that may be skipped',
+    ]);
+    // The order of two blocks is not known, but a branch of another block may be skipped too.
+    assert.deepEqual(found('x main { uses a }\nx other { gives a }\n'), []);
+    assert.deepEqual(found('x main { uses a }\nx other { maybe { gives a } }\n'), [
+      '2:15 skipped: `a` is declared in a branch that may be skipped',
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
 test('a check that says nothing the toolkit knows is reported, not ignored', () => {
   const dir = mkdtempSync(join(tmpdir(), 'delight-'));
   const load = (checks: string) => {
@@ -310,6 +352,7 @@ test('a check that says nothing the toolkit knows is reported, not ignored', () 
       ['[{ unused: name }]', /checks\[0\] \(unused\): `by` is missing/],
       ['[{ unique: name, export: everywhere }]', /`export` is `true`, `false` or `shared`/],
       ['[{ ref: name, to: x, scope: { of: view } }]', /checks\[0\]\.scope: `name` is missing/],
+      ['[{ ref: name, to: x, after: { branch: [a] } }]', /checks\[0\]\.after: unknown keys branch/],
       ['[{ assert: { field: a, equal: 1 } }]', /checks\[0\]\.assert: unknown keys equal/],
       ['[{ assert: { not: { any: [{ filed: a }] } } }]', /checks\[0\]\.assert\.not\.any\[0\]: unknown keys filed/],
       ['[{ unique: name, severity: fatal }]', /`severity` is `error` or `warning`/],

@@ -61,6 +61,8 @@ export interface RefCheck extends Common {
     message?: string;
     code?: string;
   };
+  /** The declaration must come first in its block, and must not sit in one of `branches` that the name is outside of. */
+  after?: { branches?: string[]; early?: string; skipped?: string };
   target?: (Common & { when: Condition })[];
 }
 
@@ -129,7 +131,7 @@ const COMMON = ['on', 'within', 'when', 'unless', 'severity', 'code', 'message']
 /** The keys of each check, by the one that names it, besides the common ones. */
 const KEYS: Record<string, string[]> = {
   unique: ['namespace', 'declare', 'export'],
-  ref: ['to', 'builtins', 'arguments', 'scope', 'target'],
+  ref: ['to', 'builtins', 'arguments', 'scope', 'after', 'target'],
   same: [],
   unused: ['by'],
   assert: ['at'],
@@ -181,6 +183,10 @@ export function readChecks(raw: unknown, file: string): Check[] {
     if (check['scope'] !== undefined) {
       const scope = object(check['scope'], `${where}.scope`, ['of', 'name', 'to']);
       for (const key of ['of', 'name', 'to']) if (scope[key] === undefined) fail(`${where}.scope`, `\`${key}\` is missing`);
+    }
+    if (check['after'] !== undefined) {
+      const after = object(check['after'], `${where}.after`, ['branches', 'early', 'skipped']);
+      if (after['branches'] !== undefined) list(after['branches'], `${where}.after.branches`);
     }
     if (kind === 'unused') object(check['by'], `${where}.by`, ['on', 'within']);
     if (kind === 'same') {
@@ -433,11 +439,26 @@ export class BlockChecker {
         this.argumentsMismatch(check, node, spanOf(node), name, show(expected), show(given));
       }
     }
+    if (check.after) this.order(check.after, p, symbol);
     for (const t of check.target ?? []) {
       if (test(symbol.node, t.when)) {
         this.report(t, span, check.code ?? 'target', `\`${name}\` is not allowed here`, node, { value: name });
       }
     }
+  }
+
+  /** Reports a name used before its declaration, or where the branch that declares it may not have been taken. */
+  private order(after: NonNullable<RefCheck['after']>, { check, name, node, ancestors, span }: Pending, symbol: Symbol): void {
+    const { severity } = check;
+    const vars = { value: name };
+    if (symbol.owner === this && spanOf(symbol.node).start > span.start) {
+      this.report({ severity, message: after.early }, span, 'early', `\`${name}\` is declared further down`, node, vars);
+      return;
+    }
+    const around = [node, ...ancestors];
+    const branches = (symbol.owner.ancestorsOf.get(symbol.node) ?? []).filter((a) => after.branches?.includes(String(a['kind'])));
+    if (branches.every((b) => around.includes(b))) return;
+    this.report({ severity, message: after.skipped }, span, 'skipped', `\`${name}\` is declared in a branch that may be skipped`, node, vars);
   }
 
   private argumentsMismatch(check: RefCheck, node: Obj, span: Span, name: string, expected: string, given: string) {

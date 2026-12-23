@@ -168,6 +168,7 @@ top-level ones.
   builtins: { String: 0, Map: 2 }   # names that always resolve, with their argument count
   arguments: { ref: "args[*]", decl: "params[*]", compare: count }   # see below
   scope: { of: view, name: about, to: thing }   # see below
+  after: { branches: [optionalPart] }   # see below
   target:                  # extra diagnostics depending on what it resolved to
     - when: { field: kind, equals: eager }
       severity: warning
@@ -195,6 +196,23 @@ name inside a `view` node is one declared `within` the `thing` that the view's
 ```
 
 When the `thing` itself does not resolve, only that is reported.
+
+`after` is for languages whose lines happen in order. In one block, the
+declaration must come before the name that refers to it (code `early`). When it is
+inside a node of one of the `branches` kinds, the name must be inside that node
+too, in any block, because the branch may not be taken (code `skipped`). `early`
+and `skipped` give their messages. Without `branches`, only the order counts. The
+order of two blocks is not known, so it is not checked.
+
+```yaml
+- ref: fact
+  on: use
+  to: fact
+  after:
+    branches: [onlyIf]
+    early: "`{value}` is not known yet"
+    skipped: "`{value}` is known only when a condition holds"
+```
 
 `arguments` compares what the reference gives with what it resolved to:
 
