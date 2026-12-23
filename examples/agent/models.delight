@@ -1,0 +1,37 @@
+use "./team"
+
+import "agents.delight"
+
+/// The models the agents think with.
+team models
+
+model Atlas {
+  runs on "north/atlas-large"
+  effort high
+  fits 200 thousand tokens
+
+  costs 5 dollars per million tokens read
+  costs 25 dollars per million tokens written
+
+  if it fails, use Pilot
+}
+
+model Scout {
+  runs on "north/scout-small"
+  effort low
+  fits 200 thousand tokens
+
+  costs 1 dollar per million tokens read
+  costs 4 dollars per million tokens written
+
+  if it fails, use Pilot
+}
+
+model Pilot {
+  runs on "harbour/pilot-4"
+  effort high
+  fits 128 thousand tokens
+
+  costs 4 dollars per million tokens read
+  costs 16 dollars per million tokens written
+}

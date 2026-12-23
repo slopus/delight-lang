@@ -1,0 +1,74 @@
+use "./team"
+
+import "advisers.delight"
+import "work.delight"
+import "tools.delight"
+import "releases.delight"
+import "people.delight"
+import "safety.delight"
+import "knowledge.delight"
+import "models.delight"
+import "recovery.delight"
+import "scenarios.delight"
+
+/// The agents who do the work on the booking site of a ferry company.
+team agents
+
+agent Coordinator {
+  goal "Turn each request into reviewed, released work."
+
+  thinks with Atlas
+  works inside Library
+  may change files and the outside world
+
+  directs Coder, up to 3 at once
+  directs Reviewer
+  directs Researcher
+  continues when any of them reports
+  passes work down at most 2 levels
+
+  can read the error log
+  can open a pull request
+  can merge and release
+  can send a message
+  can ask "Which design should we take?"
+
+  follows "House rules"
+  follows "Leading the team"
+  remembers the plan
+  remembers past decisions
+
+  reports summary
+  reports version, optional
+
+  pauses every 40 dollars until Mia agrees
+  stops after 3 days
+  helpers count towards these limits
+}
+
+agent Coder {
+  goal "Make the smallest change that solves the task."
+
+  thinks with Atlas
+  works inside Workshop
+  may change files
+
+  directs Researcher
+
+  can read code
+  can edit code
+  can run the tests
+  can save a branch
+
+  follows "House rules"
+  follows "Writing code"
+  remembers past decisions
+
+  reports branch
+  reports summary
+  reports tests, passed or failed
+
+  stops after 10 dollars
+  stops after 4 hours
+  helpers count towards these limits
+}
