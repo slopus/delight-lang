@@ -215,6 +215,29 @@ arguments:
   fields: [body]
 ```
 
+`compare` compares values: one where the reference stands with one of what it
+resolved to. Here a page may not promise to be faster than what it uses, and only uses
+what lists it:
+
+```yaml
+- ref: name
+  on: use
+  to: source
+  compare:
+    - { of: page, ref: withinMs, is: at least, decl: withinMs, code: too-fast }
+    - { of: page, ref: name, is: one of, decl: "for[*].name", code: not-for }
+```
+
+| Key | Meaning |
+|---|---|
+| `ref` | a path where the reference stands: on its node, or on the nearest node of the kinds in `of` around it |
+| `is` | `at least` or `at most`, for numbers, or `one of` |
+| `decl` | a path on the declaration |
+| `when`, `unless` | conditions on the reference's node |
+| `severity`, `code`, `message` | as for every check; `{here}` and `{there}` are the two values |
+
+Nothing is compared when either side has no value. Default code `compare`.
+
 ### `same`: two sets of names that must match
 
 ```yaml
@@ -251,6 +274,19 @@ Default code `assert`.
 ```
 
 Default code `unused`. Runs after every block of every file is linked.
+
+### `cycle`: things that need each other in a circle
+
+```yaml
+- cycle: name              # the path of the name, for the message
+  on: service
+  by: { on: need }         # the references to follow; `within` as in `unused`
+```
+
+One node leads to another when a reference in it resolves to the other. Each circle
+is reported once, at the reference that closes it, also when it goes through several
+files. A node that refers to itself is a circle. Default code `cycle`. A message may
+use `{circle}`, such as `Orders -> Seats -> Orders`, and `{value}`, its first name.
 
 ### Conditions
 

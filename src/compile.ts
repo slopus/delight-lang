@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 
-import { BlockChecker, type Shared, type Symbol, type Usages } from './checks.ts';
+import { BlockChecker, type Check, findCycles, type Shared, type Symbol, type Usages } from './checks.ts';
 import { type Definition, hostGrammar, loadModule } from './definition.ts';
 import { DefinitionError, type Diagnostic, Lines, type Severity, type Span } from './diagnostics.ts';
 import { lower, metaOf } from './lower.ts';
@@ -54,7 +54,7 @@ interface Unit {
   report: Report;
   diagnostics: Diagnostic[];
   imports: Unit[];
-  checkers: { checker: BlockChecker; prefix: string; module: string }[];
+  checkers: { checker: BlockChecker; prefix: string; module: string; checks: Check[] }[];
   /** Every block's name and place. */
   names: { prefix: string; span: Span }[];
 }
@@ -211,7 +211,7 @@ class Program {
       for (const p of lowered.problems) report(p.span, p.code, p.message, definition.module);
       const checker = new BlockChecker(lowered.ast, definition.checks, this.usages);
       checker.local();
-      unit.checkers.push({ checker, prefix, module: definition.module });
+      unit.checkers.push({ checker, prefix, module: definition.module, checks: definition.checks });
     } catch (e) {
       if (!(e instanceof DefinitionError)) throw e;
       report(meta, 'definition', `${definition.path}: ${e.message}`, definition.module);
@@ -283,6 +283,8 @@ class Program {
       for (const { checker, module } of unit.checkers) checker.link(visible, shared.get(module)!);
     }
     for (const unit of this.order) for (const { checker } of unit.checkers) checker.unusedChecks();
+    const modules = Map.groupBy(this.order.flatMap((u) => u.checkers), (c) => c.module);
+    for (const blocks of modules.values()) findCycles(blocks.map((b) => b.checker), blocks[0]!.checks);
     for (const unit of this.order) {
       for (const { checker, module } of unit.checkers) {
         for (const f of checker.found) unit.report(f.span, f.code, f.message, module, f.severity);
