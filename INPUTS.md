@@ -52,3 +52,4 @@ are in the git history.
 20. A guide draws the best practices together, such as when to use reducers and when state machines.
 21. The examples look good and are a pleasure to read. This comes before how small they are: someone who knows the domain, but not the language, understands a program in one reading.
 22. A file that is about one thing has no braces around it: a block's name alone on its line, such as `ui supper`, has the rest of the file.
+23. A program can be split over files by topic, with each file using the others' names as they are, without a prefix.

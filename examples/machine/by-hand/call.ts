@@ -113,10 +113,7 @@ export function createCall(phone: Phone) {
 
   function enterRinging(callId: string, peer: User): void {
     enter({ at: 'ringing', callId, peer });
-    stage.after(45_000, () => {
-      phone.cancelInvite(callId);
-      enterEnded(peer, 'noAnswer');
-    });
+    stage.after(45_000, () => enterEnded(peer, 'noAnswer'));
   }
 
   function enterIncoming(callId: string, peer: User): void {
@@ -157,6 +154,7 @@ export function createCall(phone: Phone) {
   function enterEnded(peer: User, reason: Ending): void {
     const before = state;
     enter({ at: 'ended', peer, reason });
+    if (before.at === 'ringing' && reason !== 'declined') phone.cancelInvite(before.callId);
     if (before.at === 'joining' || before.at === 'live') phone.leave(before.callId);
     phone.logCall(peer, reason);
     stage.after(5_000, () => enter({ at: 'idle' }));
@@ -236,7 +234,6 @@ export function createCall(phone: Phone) {
           case 'declined':
             return enterEnded(peer, 'declined');
           case 'hangUp':
-            phone.cancelInvite(state.callId);
             return enterEnded(peer, 'hungUp');
         }
         return;

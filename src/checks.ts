@@ -218,8 +218,10 @@ export class BlockChecker {
   private readonly pending: Pending[] = [];
   private readonly checks: Check[];
   private readonly usages: Usages;
+  private readonly root: unknown;
 
   constructor(ast: unknown, checks: Check[], usages: Usages) {
+    this.root = ast;
     this.checks = checks;
     this.usages = usages;
     this.walk(ast, []);
@@ -322,8 +324,10 @@ export class BlockChecker {
       const namespace = check.namespace ?? `#${index}`;
       const within = check.within === undefined ? null : list(check.within);
       for (const { node, ancestors } of this.select(check)) {
-        const owner = within ? ancestors.find((a) => within.includes(String(a['kind']))) : BLOCK;
-        if (!owner) continue;
+        const holder = within ? ancestors.find((a) => within.includes(String(a['kind']))) : BLOCK;
+        if (!holder) continue;
+        // What the whole block's own node holds is at the top of the block.
+        const owner = holder === this.root ? BLOCK : holder;
         for (const { v, origin } of get(node, check.unique)) {
           if (typeof v === 'string' || typeof v === 'number') {
             candidates.push({ check, namespace, node, owner, v: String(v), origin });

@@ -333,3 +333,41 @@ test('a block may be the rest of its file', () => {
   // A brace that is never closed is still that mistake.
   check('use "delight/store"\nstore app {\n  state a: Int = 1\n#> syntax');
 });
+
+test("names the whole block's node holds are shared too, and durations may be words", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'delight-'));
+  try {
+    writeFileSync(
+      join(dir, 'x.ohm'),
+      'X <: Base { X = Item* Item = Thing | Use Thing = kw<"thing"> ident Time "{" Item* "}" Use = kw<"use"> ident Time = digits unit digits (a number) = digit+ unit = letter+ }',
+    );
+    writeFileSync(
+      join(dir, 'dsl.yaml'),
+      `module: x
+grammar: x.ohm
+start: X
+highlight: { Thing: { $1: variable }, Use: { $1: variable }, digits: number, unit: number }
+ast:
+  X: { kind: root, items: $0 }
+  Thing: { kind: thing, name: $1, ms: $2, items: $4 }
+  Use: { kind: use, name: $1 }
+  Time: { $duration: $text }
+checks:
+  - { unique: name, on: thing, within: [thing, root], declare: thing, export: shared }
+  - { ref: name, on: use, to: thing }
+`,
+    );
+    const files: Record<string, string> = {
+      'b.delight': `use "${dir}" as x\nx b { thing far 2 minutes { thing inner 1 day { } } thing both 1 second { } }`,
+      'c.delight': `use "${dir}" as x\nx c { thing both 3 hours { } thing near 5 seconds { } }`,
+    };
+    const output = compile(
+      `use "${dir}" as x\nimport "b.delight"\nimport "c.delight"\nx a {\nthing near 1 second { }\nuse near\nuse far\nuse both\nuse inner\nuse nope\n}`,
+      { file: '/app/a.delight', read: (path) => files[path.replace('/app/', '')]! },
+    );
+    assert.deepEqual(output.diagnostics.map((d) => `${d.range.start.line}:${d.code}`), ['2:duplicate', '5:duplicate', '9:unresolved', '10:unresolved']);
+    assert.match(JSON.stringify(output.blocks), /"far","ms":120000.*"inner","ms":86400000.*"both","ms":10800000/);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});

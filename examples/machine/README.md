@@ -1,38 +1,57 @@
 # State machines
 
-A small language for statecharts, which are state machines whose states can hold
-other states, and one real program in it: a one-to-one video call. It covers
-ringing, joining, reconnecting, mute, camera, screen sharing, and a phone call
-that arrives in the middle of it all.
+```delight
+state calling {
+  knows person
 
-A state machine says which situations exist, and what leads from one to another.
-Whatever is not written cannot happen. A video call needs that, because it is
-easy to end up with the camera on after hanging up, or two calls ringing at once.
+  try to send the invitation
+  on success -> ringing
+  on failure -> ended as failed
+
+  on hang up -> ended as hung up
+}
+
+state ringing {
+  knows person, call id
+  meanwhile, play the ringback tone
+
+  on answered -> in call
+  on declined -> ended as declined
+  on hang up -> ended as hung up
+  after 45 seconds -> ended as no answer
+
+  at the end unless answered or declined, cancel the invitation
+}
+```
+
+This is part of a video call, in a small language for state machines. A state
+machine says which situations exist, and what leads from one to another. Whatever
+is not written cannot happen. A call needs that, because it is easy to end up with
+the camera on after hanging up, or with two calls ringing at once.
 
 | | |
 |---|---|
-| [call.delight](call.delight) | the call, in the language |
+| [call.delight](call.delight) | the call, from dialling to hanging up |
+| [talking.delight](talking.delight) | what goes on side by side while two people talk |
+| [phone.delight](phone.delight) | the words: what a call hears, and what it can ask for |
 | [machine/](machine/README.md) | the language: its spec, grammar and checks |
 | [call.json](call.json), [call.yaml](call.yaml) | what an implementor reads |
 | [by-hand/](by-hand/call.ts) | the same call in TypeScript |
 
-A program names three kinds of work and leaves them to the app: an **effect** is
-done at one moment, an **activity** goes on while a state is active, and a **task**
-takes time and ends as `ok` or `failed`.
+## Next to the code
 
-## An excerpt
-
-The connection drops. Try to rejoin, waiting longer each time, and give up after
+The connection drops. Try to get back, waiting longer each time, and give up after
 30 seconds:
 
 ```delight
-state connected { on linkLost -> reconnecting }
 state reconnecting {
-  run rejoinRoom(callId) retry 5 every 1s up to 8s {
-    ok -> connected
-    failed -> ended(peer, reason: .lost)
+  try to get back into the room {
+    at most 6 tries
+    1 second apart, doubling up to 8 seconds
   }
-  after 30s -> ended(peer, reason: .lost)
+  on success -> connected
+  on failure -> ended as lost
+  after 30 seconds -> ended as lost
 }
 ```
 
@@ -63,30 +82,33 @@ if (event.type === 'linkLost') {
 ```
 
 If `link.end()` is missing, a call that recovered still ends 30 seconds after the
-link was lost. The DSL has no such line to forget: a timer belongs to its state.
+link was lost. The DSL has no such line to forget: a time limit belongs to its
+state.
 
 ## Measured
 
 <!-- measure -->
 | | Lines | Tokens |
 |---|---:|---:|
-| In Delight | 130 | 769 |
-| By hand, in TypeScript | 291 | 2309 |
-| **By hand / Delight** | **2.2x** | **3.0x** |
-| The DSL's definition, written once | 275 | 2698 |
+| In Delight | 199 | 740 |
+| By hand, in TypeScript | 286 | 2302 |
+| **By hand / Delight** | **1.4x** | **3.1x** |
+| The DSL's definition, written once | 308 | 3068 |
 <!-- /measure -->
 
-Tokens are the fairer number, since long lines cannot hide them.
+Tokens are the fairer number. The program is written to be read, with one idea per
+line and room between groups, so it has many short lines. A name of three words
+also counts as three tokens.
 
 This is about three times, not ten. There are two reasons:
 
 - **The code by hand is good.** It already uses a union of states, not flags,
   so it is close to the machine it implements.
-- **Most of the program is facts.** Nineteen events, fifteen effects, activities
-  and tasks, and some forty transitions have to be said in any language. A DSL
-  removes the wiring between facts, not the facts.
+- **Most of the program is facts.** Eighteen events, sixteen pieces of work and
+  thirty-nine transitions have to be said in any language. A DSL removes the wiring
+  between facts, not the facts.
 
-About a fifth of the code by hand (51 lines, 419 tokens) is generic:
+About a fifth of the code by hand (49 lines, 410 tokens) is generic:
 [scope.ts](by-hand/scope.ts), which cancels timers and tasks and starts and stops
 activities. Without it the ratio is 2.5x in tokens.
 
@@ -95,15 +117,17 @@ an implementor**, which is written once and then serves every machine.
 
 ## Why it is simpler
 
-- **Leaving is written once.** `while sendCamera` starts and stops the camera.
-  By hand, `activitiesOf` works out from the whole state what should be on.
-- **Nesting shares ways out.** `on hangUp` is written once on `inCall` and holds
-  in everything inside it.
-- **Regions stay apart.** Muting while reconnecting needs no thought. By hand,
-  each handler has to know which other parts to leave alone.
-- **History is two words.** `back to active` restores mute, camera and sharing
-  after a phone call.
-- **It reads like the design.** Someone who does not program can check it.
+- **Leaving is written once.** `meanwhile, send the camera picture` starts and stops
+  the camera. By hand, `activitiesOf` works out from the whole state what should be
+  on.
+- **Nesting shares ways out.** `on hang up` is written once in `in call` and holds in
+  everything inside it.
+- **Parts stay apart.** Muting while reconnecting needs no thought. By hand, each
+  handler has to know which other parts to leave alone.
+- **Memory is two words.** `back to sending` restores the microphone, the camera and
+  sharing after a phone call.
+- **Nobody passes values along.** A state knows a person and a call ID, and they
+  arrive by name.
 
 ## Flags, a reducer or a machine
 
@@ -141,86 +165,85 @@ and a reducer could keep its chat messages.
 
 ## What the checks catch
 
-TypeScript finds a misspelled state or a missing argument in good code by hand,
-and so do the checks here. These it does not find, because the code is valid:
+TypeScript finds a misspelled state in good code by hand, and so do the checks
+here. These it does not find, because the code is valid:
 
 | Mistake | Code |
 |---|---|
-| A state that nothing leads to | `unreachable` |
+| A state that nothing leads to, or a part no state uses | `unreachable` |
 | A state with no way out, that does not say so | `dead-end` |
-| An event declared that no state handles | `unhandled` |
-| A task whose failure nobody thought about | `outcome` |
-| Waiting for inner states to finish that never do | `never-done` |
+| An event that no state handles | `unhandled` |
+| A try whose failure nobody thought about | `outcome` |
 | Handling an event twice in one state, so the second is never taken | `ambiguous` |
+| Comparing a speed in one unit with a limit in another | `unit` |
 | Jumping into the middle of another state | `unresolved` |
 
 They are declared as data in [dsl.yaml](machine/dsl.yaml), and every one is tested
 in [diagnostics.test.ts](diagnostics.test.ts).
 
-Some mistakes are out of their reach. The checks do not follow a path, so two
-states that lead only to each other count as reachable. They do not compare types
-either, where TypeScript does better. The
+Some mistakes are out of their reach, because the checks do not follow a path. Two
+states that lead only to each other count as reachable. A state may know a value
+that one of the ways in does not bring, which TypeScript would find. The
 [spec](machine/README.md#what-the-checks-cannot-see) has the whole list.
 
 ## What an implementor still writes
 
-- **Once, for every machine:** an interpreter or a generator that keeps the
-  active states, delivers events, and handles timers, tasks, retries and history.
-  A throwaway interpreter made to test this example took 75 dense lines (1,882
-  tokens). Together with the program that is more than the call by hand, so for a
-  single machine the DSL saves no code. The gain comes with the next machine.
-- **For each program:** the fifteen effects, activities and tasks, such as opening
-  the camera. The code by hand needs the same ones, as its `Phone` interface.
+- **Once, for every machine:** an interpreter or a generator that keeps the active
+  states, delivers events, finds values by name, and handles time limits, tries and
+  memory. A throwaway interpreter made to test this example took 78 dense lines
+  (1,949 tokens). Together with the program that is more than the call by hand, so
+  for a single machine the DSL saves no code. The gain comes with the next machine.
+- **For each program:** the sixteen pieces of work, such as opening the camera. The
+  code by hand needs them too, as its `Phone` interface.
 - **The screen:** what each state looks like.
 
 That interpreter and the code by hand were given the same 120,000 random steps:
-events, waits and failing tasks. They asked the phone for the same things after
-every step. In 30 steps they stopped two independent activities in a different
-order; the spec now fixes that order.
+events, waits and failing tries. They asked the phone for the same things in the
+same order after every step.
 
 ## Best practices
 
-**1. Make the invalid impossible to write, then check the rest.** A machine cannot
-start in a `final` state, and a `final` state has no place for `on`. That is
-grammar, so it needs no check and no message.
+**1. Write the program before the grammar.** This language had a first version that
+was exact and hard to read:
 
-**2. Tie everything that lasts to what it lasts for.** There is no "stop" and no
-"cancel" in the language:
-
-```delight
-state ringing(callId: String) {
-  while ringback
-  after 45s do cancelInvite(callId) -> ended(peer, reason: .noAnswer)
-}
+```
+on hangUp do cancelInvite(callId) -> ended(peer, reason: .hungUp)
 ```
 
-Look for pairs such as start and stop or open and close in your domain, and give
-the pair one word.
+The second one began as a text file that was a pleasure to read. The grammar came
+after, and had to fit it.
 
-**3. Put data where it is valid.** `ringing(callId: String)` has a call ID and
-`inviting` has none, so nobody can use one too early. One big context with
-optional fields brings the flags back.
+**2. Let someone read it who has never seen it.** Give them only the program and ask
+what it does. Four readers did this here. They found that `try again up to 3 times`
+can mean three or four, so it became `at most 4 tries`. They found one phrase used
+for two different callers, so now one is `decline the call` and the other `turn the
+other caller away`.
 
-**4. Ask for the unhappy path.** `run` needs both `ok` and `failed`. When people
-often forget something, make leaving it out an error.
+**3. Do not pass along what is already known.** `ringing` knows a call ID, so
+`cancel the invitation` needs no argument. What the work needs is written once, in
+[phone.delight](phone.delight). In the AST every name is there.
 
-**5. Let people say "on purpose".** A state without a way out is usually a
-mistake, and sometimes it is right, when an outer state leads out. `stays` says
-so. One word in the source is better than a warning everyone learns to ignore.
+**4. Tie everything that lasts to what it lasts for.** There is no "stop" and no
+"cancel the timer" in the language. `meanwhile` and `after` end with their state.
+Look for pairs such as start and stop or open and close in your domain, and give the
+pair one word.
 
-**6. Name the work, do not describe it.** `effect logCall(peer: User, reason: Ending)`
-has a name and types and nothing else. As soon as a DSL can say how, it becomes a
-programming language with worse tools. Conditions stop at one comparison for the
-same reason.
+**5. Name parts instead of nesting them.** `at the same time { connection media }`
+fits on a screen, and each part is read on its own. Written in place, they would be
+seven levels deep.
 
-**7. Limit what a name can reach.** A transition can name a state inside its own,
-next to it, or further out, never one inside another state. That keeps the inside
-of a state free to change, and catches wrong targets without any special check.
+**6. Tell the story first, and put the words last.** A reader wants to know what
+happens in a call before seeing a list of its eighteen events.
 
-**8. Decide the order, and write it down.** What happens first, `exit` or `do`?
-Who sees an event first? Two implementors will differ unless the
-[spec](machine/README.md#what-happens-in-order) says. A second implementation is
-the quickest way to find what it forgot.
+**7. Ask for the unhappy path, and let people say "on purpose".** `try to` needs both
+`on success` and `on failure`. A state without a way out has to say `stays`. When
+people often forget something, make leaving it out an error, with a word for when it
+is right.
+
+**8. Decide the order, and write it down.** What happens first, leaving a state or
+the work of the transition? Two implementors will differ unless the
+[spec](machine/README.md#what-happens-in-order) says. A second implementation is the
+quickest way to find what it forgot.
 
 ## When not to use a DSL here
 

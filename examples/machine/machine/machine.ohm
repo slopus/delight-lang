@@ -1,77 +1,93 @@
 // Statecharts: the states something can be in, and what moves it between them.
-// The meaning of every declaration is in README.md.
+// The meaning of every line is in README.md.
 
 Machine <: Base {
-  Chart = Decl* On* StatesOf<State, Next>
-  Decl = TypeDecl | EnumDecl | Events | Effects | Activities | Tasks
+  Chart = States<State>? Otherwise? Part* Word*
+  States<state> = state state*
 
-  // Base's rule, written again so that dsl.yaml can map it to a `case`.
-  Member := ident ("=" string)?
+  State = kw<"state"> phrase "{" Line<Tries>* States<State>? "}"
+  // Parts are active together, each in one of its own states.
+  Part = kw<"part"> phrase "{" States<State> "}"
+  Otherwise = kw<"in"> kw<"any"> kw<"other"> kw<"state"> "{" (On | When)* "}"
 
-  // What the machine is told, and what it can ask for.
-  Events = kw<"event"> NonemptyListOf<Event, ",">
-  Event = ident Params?
-  Effects = kw<"effect"> NonemptyListOf<Effect, ",">
-  Effect = ident Params?
-  Activities = kw<"activity"> NonemptyListOf<Activity, ",">
-  Activity = ident Params?
-  Tasks = kw<"task"> NonemptyListOf<Task, ",">
-  Task = ident Params? (":" Type)?
-  Params = "(" Items<Param> ")"
-  Param = ident ":" Type
+  // `tries` is given to it so that what follows an attempt lines up with it.
+  Line<tries> = Reason | Knows | Stays | Start | End | Meanwhile | Attempt<tries> | Together | On | When | After
 
-  // One of these at a time. The first is where it starts, so it cannot be final.
-  StatesOf<first, next> = first next*
-  Next = State | Final
-  State = kw<"state"> ident Params? StateBody?
-  StateBody = "{" Part* Region+ "}"  -- regions
-            | "{" Part* StatesOf<State, Next> "}"  -- states
-            | "{" Part* "}"  -- plain
-  // Regions are active together, each in one of its own states.
-  Region = kw<"region"> ident "{" StatesOf<State, Next> "}"
-  Final = kw<"final"> ident Params? FinalBody?
-  FinalBody = "{" Enter* "}"
-
-  Part = Stays | Enter | Exit | While | Run | On | After | Done
-  // Said when only an outer state leads out of this one.
+  // What a state holds, and what goes on in it.
+  Knows = kw<"knows"> ValueList
+  Reason = kw<"knows"> phrase "," kw<"one"> kw<"of"> "{" Case+ "}"
+  Case = phrase
   Stays = kw<"stays">
-  Enter = kw<"enter"> NonemptyListOf<Do, ",">
-  Exit = kw<"exit"> NonemptyListOf<Do, ",">
-  While = kw<"while"> ident Args?
-  Run = kw<"run"> ident Args? Retry? "{" Outcome* "}"
-  Retry = kw<"retry"> wholeNumber kw<"every"> duration (kw<"up"> kw<"to"> duration)?
+  Start = kw<"at"> kw<"the"> kw<"start"> "," Work
+  End = kw<"at"> kw<"the"> kw<"end"> Unless "," Work  -- unless
+      | kw<"at"> kw<"the"> kw<"end"> "," Work  -- always
+  Unless = kw<"unless"> EventUse (kw<"or"> EventUse)*
+  Meanwhile = kw<"meanwhile"> "," phrase
+  Together = AtOnce "{" PartUse+ "}"
+  AtOnce = kw<"at"> kw<"the"> kw<"same"> kw<"time">
+  PartUse = phrase
+
+  // Work that ends well or badly.
+  Attempt<tries> = tries Success? Failure?
+  Tries = AtOnce "," kw<"try"> kw<"to"> "{" TaskUse TaskUse+ "}"  -- all
+        | kw<"try"> kw<"to"> TaskUse  -- one
+  TaskUse = phrase Again?
+  Again = "{" kw<"at"> kw<"most"> wholeNumber kw<"tries"> Apart "}"
+  Apart = Duration kw<"apart"> "," kw<"doubling"> kw<"up"> kw<"to"> Duration  -- doubling
+        | Duration kw<"apart">  -- same
+  Success = kw<"on"> kw<"success"> Then
+  Failure = kw<"on"> kw<"failure"> Then
+
+  // What may happen, and what follows.
+  On = kw<"on"> phrase Then
+  When = kw<"when"> MeasureName kw<"is"> Comparison number phrase Then
+  Comparison = kw<"at"> kw<"least">  -- least
+             | kw<"at"> kw<"most">  -- most
+             | kw<"below">  -- below
+             | kw<"above">  -- above
+  After = kw<"after"> Duration Then
+  Then = "," Work  -- stay
+       | "{" Work+ Goto? "}"  -- both
+       | Goto  -- go
+  Work = phrase
+  Goto = "->" kw<"back"> kw<"to"> StateName  -- back
+       | "->" StateName As?  -- fresh
+  As = kw<"as"> phrase
+  Duration = wholeNumber unit
   wholeNumber (a whole number) = digit+
-  Outcome = Ok | Failed
-  Ok = kw<"ok"> Result? If? Then
-  Failed = kw<"failed"> If? Then
-  Result = "(" Bind ")"
+  unit (a unit of time) = kw<"seconds"> | kw<"second"> | kw<"minutes"> | kw<"minute">
+                        | kw<"hours"> | kw<"hour"> | kw<"days"> | kw<"day">
 
-  // What may happen in a state, and what follows.
-  On = kw<"on"> ident Binds? If? Then
-  After = kw<"after"> duration If? Then
-  Done = kw<"done"> If? Then
-  Binds = "(" Items<Bind> ")"
-  Bind = ident
+  // The words a machine uses: what it hears, what it can do and what it knows.
+  Word = Hears | Measures | CanDoMeanwhile | CanDo | CanTry | Thing | Plain
+  Hears = kw<"hears"> kw<"from"> phrase "{" Event+ "}"
+  Event = phrase With?
+  With = "," kw<"with"> ValueList
+  Measures = kw<"measures"> "{" Measure+ "}"
+  Measure = phrase "," kw<"in"> phrase
+  CanDo = kw<"can"> kw<"do"> "{" Effect+ "}"
+  Effect = phrase With?
+  CanDoMeanwhile = kw<"can"> kw<"do"> kw<"meanwhile"> "{" Activity+ "}"
+  Activity = phrase With?
+  CanTry = kw<"can"> kw<"try"> kw<"to"> "{" Task+ "}"
+  Task = phrase Giving? With?
+  Giving = "," kw<"giving"> ValueUse
+  Thing = (kw<"an"> | kw<"a">) ValueName kw<"has"> "{" Detail+ "}"
+  Plain = (kw<"an"> | kw<"a">) ValueName kw<"is"> ValueType
+  Detail = ValueName kw<"is"> ValueType
+  ValueType = kw<"text"> | kw<"number">
+  ValueList = ListOf<ValueUse, ",">
+  ValueUse = phrase
 
-  If = kw<"if"> Condition
-  Condition = kw<"not"> Ref  -- not
-            | Expr comparison Expr  -- compare
-            | Ref  -- is
-  comparison = "<=" | ">=" | "!=" | "<" | ">" | "="
-
-  Then = Dos? "->" Goto  -- go
-       | Dos  -- stay
-  Dos = kw<"do"> NonemptyListOf<Do, ",">
-  Do = ident Args?
-  Goto = kw<"back"> kw<"to"> ident Args?  -- back
-       | ident Args?  -- fresh
-
-  Args = "(" Items<Arg> ")"
-  Arg = ident ":" Expr  -- named
-      | ident  -- short
-  Expr = Case | literal | Ref
-  // A member of an enum: `.lost`.
-  Case = "." ident
-  // A name in scope, or something inside it: `peer`, `peer.name`.
-  Ref = ident ("." ident)*
+  // A name is one or more words on one line, with one space between them.
+  phrase (a name) = part (" " part)*
+  part = letter (alnum | "'" | "-")*
+  // Where a word of the language may follow a name, the name ends before it.
+  EventUse = inner* last
+  StateName = inner* last
+  MeasureName = inner* last
+  ValueName = inner* last
+  inner = name &(" " ~stop letter)
+  last (a name) = name
+  stop = kw<"as"> | kw<"has"> | kw<"is"> | kw<"or">
 }
