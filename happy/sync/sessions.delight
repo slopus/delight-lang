@@ -1,0 +1,483 @@
+// The conversations that are open, or were: messages, runs, drafts, and what one sends.
+
+use "./reducer"
+
+import "../api.delight"
+import "messages.delight"
+import "catalog.delight"
+import "sync.delight"
+
+reducer sessions
+
+type Session = {
+  id: String
+  /// How many views show it.
+  watchers: Int
+  /// Its history was read.
+  loaded: Bool
+  /// Something was missed while nobody looked: it is read when next opened.
+  stale: Bool
+  error: String?
+  /// There are older runs than these.
+  hasMore: Bool
+  runs: Map<String, api.messages.Run>
+  messages: Map<String, Held>
+  context: api.usage.AgentContextUsage?
+  mode: api.common.MessageMode?
+  slashCommands: [api.agents.SlashCommand]
+  draft: api.agents.AgentDraftSnapshot
+  /// The draft was typed here and is not saved yet.
+  typing: Bool
+}
+
+state {
+  sessions: Map<String, Session> = {}
+}
+
+/// Runs in one page of history.
+const page = 100
+/// How long missing text may still come by itself.
+const grace = 7s
+
+fn empty(id: String): Session {
+  return {
+    id, watchers: 0, loaded: false, stale: false, error: null, hasMore: false, runs: {}, messages: {},
+    context: null, mode: null, slashCommands: [], draft: { value: null, updatedAt: null }, typing: false
+  }
+}
+
+// ── What a view does
+
+action open(agentId: String) {
+  let session = sessions[agentId] ?? empty(agentId)
+  sessions[agentId] = { ...session, watchers: session.watchers + 1 }
+  if not session.loaded or session.stale {
+    load(agentId)
+  }
+}
+
+action close(agentId: String) in sessions[agentId] as s {
+  s.watchers = if s.watchers > 0 then s.watchers - 1 else 0
+  trim(agentId)
+}
+
+action loadOlder(agentId: String) in sessions[agentId] as s {
+  let oldest = inOrder(s.runs).at(0)
+  if s.hasMore and oldest != null {
+    start older(agentId, oldest.id)
+  }
+}
+
+// ── Reading a conversation
+
+step load(agentId: String) in sessions[agentId] as s {
+  s.stale = false
+  start overview(agentId)
+  start history(agentId)
+  start question(agentId)
+}
+
+/// Reads it again now when someone looks, else when it is next opened.
+step refresh(agentId: String) in sessions[agentId] as s {
+  if s.watchers > 0 {
+    start history(agentId)
+  } else {
+    s.stale = true
+  }
+}
+
+read overview(agentId: String) = api.agents.getAgentBootstrap(agentId) {
+  replay sessions[agentId]
+  done(r) in sessions[agentId] as s {
+    put agents(r.agent)
+    for agent in r.subagents ?? [] {
+      put agents(agent)
+    }
+    for process in r.processes ?? [] {
+      put processes(process)
+    }
+    if r.subagents == null or r.processes == null {
+      start activity(agentId)
+    }
+    s.context = r.context
+    s.mode = r.mode
+    s.slashCommands = r.slashCommands
+    if not s.typing {
+      s.draft = r.draft
+    }
+    let waiting = r.pending.map(m => m.id)
+    for id, held in s.messages {
+      if held.message?.role == "user" and held.runId == null and held.sending == null and not waiting.includes(id) {
+        delete s.messages[id]
+      }
+    }
+    for message in r.pending {
+      if s.messages[message.id]?.runId == null {
+        s.messages[message.id] = received(message, null, false)
+      }
+    }
+  }
+  failed(error) in sessions[agentId] as s {
+    s.error = error.message
+    s.stale = true
+  }
+}
+
+read history(agentId: String) = api.messages.getMessages(agentId, limit: page) {
+  replay sessions[agentId]
+  done(r) in sessions[agentId] as s {
+    let before = s.messages
+    s.runs = {}
+    s.messages = {}
+    for run in r.runs {
+      s.runs[run.id] = without(run, "messages")
+      for message in run.messages {
+        s.messages[message.id] = received(message, run.id, run.status != "running")
+      }
+    }
+    // What waits for a run is not in history. A deleted message stays deleted, whatever comes late.
+    for id, held in before {
+      if s.messages[id] == null and (held.status == "deleted" or (held.runId == null and held.message != null)) {
+        s.messages[id] = held
+      }
+    }
+    s.hasMore = r.hasMore
+    s.loaded = true
+    s.error = null
+  }
+  failed(error) in sessions[agentId] as s {
+    s.error = error.message
+    s.stale = true
+  }
+}
+
+read older(agentId: String, runId: String) = api.messages.getMessages(agentId, before: runId, limit: page) {
+  replay sessions[agentId]
+  done(r) in sessions[agentId] as s {
+    // History was read again meanwhile: these no longer join up with it.
+    if inOrder(s.runs).at(0)?.id != runId {
+      return
+    }
+    for run in r.runs {
+      s.runs[run.id] = without(run, "messages")
+      for message in run.messages {
+        s.messages[message.id] = received(message, run.id, run.status != "running")
+      }
+    }
+    s.hasMore = r.hasMore
+  }
+}
+
+read activity(agentId: String) = api.agents.getAgentActivity(agentId) {
+  done(r) {
+    for agent in r.subagents {
+      put agents(agent)
+    }
+    for process in r.processes {
+      put processes(process)
+    }
+  }
+}
+
+read question(agentId: String) = api.agents.getPendingQuestion(agentId) {
+  done(r) {
+    if r.question != null {
+      put questions(r.question)
+    }
+  }
+}
+
+// ── Messages
+
+on api.events.MessageCreated(e) in sessions[e.agentId] as s {
+  let held = s.messages[e.message.id] ?? unknown(null)
+  if e.message.role != "agent" {
+    if held.message == null or held.sending != null {
+      take(s.id, e.message, e.runId)
+    }
+    return
+  }
+  if held.message != null {
+    return
+  }
+  if held.status == "live" and held.dirtySince != null {
+    // Parts of it came first. They go on from this copy when the rest is there.
+    s.messages[e.message.id] = { ...held, message: e.message, runId: e.runId }
+    return
+  }
+  s.messages[e.message.id] = { ...unknown(e.runId), message: e.message, applied: 0 }
+}
+
+on api.events.MessageUpdated(e) in sessions[e.agentId] as s {
+  let held = s.messages[e.message.id] ?? unknown(e.runId)
+  if e.message.role != "agent" {
+    take(s.id, e.message, e.runId)
+  } else if held.status == "settled" {
+    s.messages[e.message.id] = received(e.message, e.runId, true)
+  } else if held.status == "live" {
+    s.messages[e.message.id] = whole({ ...held, runId: e.runId }, e.message, e.seq ?? null, now)
+  }
+}
+
+/// The whole copy so far, sent now and then while text streams.
+on api.events.MessagePartial(e) in sessions[e.agentId] as s {
+  let held = s.messages[e.message.id] ?? unknown(e.runId)
+  if e.message.role != "agent" or held.status != "live" {
+    return
+  }
+  if held.applied == null or e.seq > held.applied or (held.dirtySince != null and e.seq >= held.applied) {
+    s.messages[e.message.id] = whole({ ...held, runId: e.runId }, e.message, e.seq, now)
+  }
+}
+
+on api.events.MessageDelta(e) in sessions[e.agentId] as s {
+  let held = s.messages[e.messageId] ?? unknown(e.runId)
+  if held.status != "live" {
+    return
+  }
+  let next = append(held, e, now)
+  s.messages[e.messageId] = next
+  if held.dirtySince == null and next.dirtySince != null {
+    start missing(e.agentId, e.messageId)
+  }
+}
+
+on api.events.MessageDeleted(e) in sessions[e.agentId] as s {
+  s.messages[e.messageId] = { ...unknown(e.runId), status: "deleted" }
+}
+
+/// Text is missing and no whole copy brought it: history has it.
+timer missing(agentId: String, messageId: String) after grace in sessions[agentId] as s {
+  let held = s.messages[messageId]
+  if held?.status == "live" and held.dirtySince != null {
+    refresh(agentId)
+  }
+}
+
+/// A message of a person, or of the server about the run.
+step take(agentId: String, message: Message, runId: String?) in sessions[agentId] as s {
+  if message.role == "user" {
+    s.mode = message.mode
+  }
+  s.messages[message.id] = received(message, runId, true)
+}
+
+// ── Runs
+
+on api.events.RunStarted(e) in sessions[e.agentId] as s {
+  accept(s.id, e.acceptedMessageIds, e.run.id)
+  run(s.id, e.run)
+}
+
+on api.events.RunBoundary(e) in sessions[e.agentId] as s {
+  run(s.id, e.finishedRun)
+  accept(s.id, e.acceptedMessageIds, e.startedRun.id)
+  run(s.id, e.startedRun)
+}
+
+on api.events.RunFinished(e) in sessions[e.agentId] as s {
+  run(s.id, e.run)
+  trim(s.id)
+}
+
+step accept(agentId: String, ids: [String], runId: String) in sessions[agentId] as s {
+  let known = s.runs[runId] != null
+  if known and ids.every(id => s.messages[id]?.runId == runId) {
+    return
+  }
+  // It took one that the server never told of, that is only known as it was sent, or that came
+  // after the run began: history has them, in order.
+  if s.loaded and (known or ids.some(id => s.messages[id] == null or s.messages[id]?.sending != null)) {
+    refresh(agentId)
+  }
+  for id in ids {
+    let held = s.messages[id]
+    if held?.message?.role == "user" {
+      let message = held.message
+      // The run has them in the order it took them.
+      delete s.messages[id]
+      s.messages[id] = received({ ...message, status: "accepted", runId }, runId, true)
+    }
+  }
+}
+
+step run(agentId: String, run: api.messages.Run) in sessions[agentId] as s {
+  let held = s.runs[run.id]
+  let oldest = inOrder(s.runs).at(0)
+  // Older than what is shown: `loadOlder` brings it whole.
+  if held == null and s.hasMore and oldest != null and run.startedAt < oldest.startedAt {
+    return
+  }
+  if run.status == "running" {
+    // One that ended does not run again.
+    if held == null {
+      s.runs[run.id] = run
+    }
+    return
+  }
+  s.runs[run.id] = run
+  var incomplete: Bool = false
+  for id, message in s.messages {
+    if message.runId == run.id and message.status == "live" {
+      s.messages[id] = settled(message)
+      incomplete = incomplete or (message.message != null and message.dirtySince != null)
+    }
+  }
+  if incomplete {
+    refresh(agentId)
+  }
+}
+
+/// Nobody looks at it: only the newest runs stay.
+step trim(agentId: String) in sessions[agentId] as s {
+  let old = inOrder(s.runs).slice(0, -page)
+  if s.watchers > 0 or old.length == 0 {
+    return
+  }
+  for run in old {
+    delete s.runs[run.id]
+  }
+  for id, held in s.messages {
+    if held.runId != null and s.runs[held.runId] == null {
+      delete s.messages[id]
+    }
+  }
+  s.hasMore = true
+}
+
+/// The agent rests, but its run still seems to go on: the end of it was missed.
+on api.events.AgentUpdated(e) in sessions[e.agentId] as s {
+  if agents[s.id]?.status == "idle" and values(s.runs).some(r => r.status == "running") {
+    start ended(s.id)
+  }
+}
+
+timer ended(agentId: String) after 1s in sessions[agentId] as s {
+  if agents[agentId]?.status == "idle" and values(s.runs).some(r => r.status == "running") {
+    refresh(agentId)
+  }
+}
+
+on api.events.AgentRemoved(e) {
+  delete sessions[e.agentId]
+}
+
+// ── The rest of a conversation
+
+on api.events.AgentContextUpdated(e) in sessions[e.agentId] as s {
+  s.context = e.context
+}
+
+on api.events.AgentSlashCommandsUpdated(e) in sessions[e.agentId] as s {
+  s.slashCommands = e.slashCommands
+}
+
+on api.events.AgentDraftUpdated(e) in sessions[e.agentId] as s {
+  if not s.typing {
+    s.draft = e.draft
+  }
+}
+
+// ── Sending
+
+/// The message shows at once. `id` is the client's, so sending it twice makes one message.
+action send(agentId: String, id: String, text: String, mode: api.common.MessageMode) in sessions[agentId] as s {
+  let message: Message = {
+    id, role: "user", createdAt: now, content: [{ type: "text", text }], metadata: {}, status: "pending",
+    delivery: "queue", mode, runId: null
+  }
+  s.messages[id] = { ...unknown(null), message, sending: { error: null } }
+  s.mode = mode
+  start post(agentId, id, text, mode)
+}
+
+/// One at a time for each conversation, in order.
+write post(agentId: String, id: String, text: String, mode: api.common.MessageMode) per agentId =
+  api.agents.sendMessage(agentId, id, text, mode, delivery: "queue") {
+    done(r) in sessions[agentId] as s {
+      if s.messages[id]?.sending == null {
+        return
+      }
+      take(agentId, r.message, r.message.runId)
+      // The feed is past it and never told of it: that was lost, and maybe what came of it.
+      if cursor != null and cursor >= r.cursor {
+        start overview(agentId)
+      }
+    }
+    failed(error) in sessions[agentId] as s {
+      let held = s.messages[id]
+      if held?.sending != null {
+        s.messages[id] = { ...held, sending: { error: error.message } }
+      }
+    }
+  }
+
+action sendAgain(agentId: String, id: String) in sessions[agentId] as s {
+  let held = s.messages[id]
+  if held?.message?.role != "user" or held.sending?.error == null {
+    return
+  }
+  let block = held.message.content.at(0)
+  if block?.type == "text" {
+    s.messages[id] = { ...held, sending: { error: null } }
+    start post(agentId, id, block.text, held.message.mode)
+  }
+}
+
+action discard(agentId: String, id: String) in sessions[agentId] as s {
+  if s.messages[id]?.sending?.error != null {
+    delete s.messages[id]
+  }
+}
+
+// ── The draft
+
+action type(agentId: String, draft: api.agents.AgentDraft?) in sessions[agentId] as s {
+  s.draft = { value: draft, updatedAt: now }
+  s.typing = true
+  stop pause(agentId)
+  start pause(agentId)
+}
+
+/// Typing paused.
+timer pause(agentId: String) after 300ms in sessions[agentId] as s {
+  start save(agentId, s.draft)
+}
+
+write save(agentId: String, draft: api.agents.AgentDraftSnapshot) per agentId =
+  api.agents.saveAgentDraft(agentId, draft: draft.value, updatedAt: draft.updatedAt ?? 0) {
+    done(r) in sessions[agentId] as s {
+      // Nothing was typed since.
+      if s.draft.updatedAt == draft.updatedAt {
+        s.typing = false
+        s.draft = r.draft
+      }
+    }
+    failed(error) in sessions[agentId] as s {
+      s.error = error.message
+    }
+  }
+
+// ── What a view shows
+
+fn inOrder(runs: Map<String, api.messages.Run>): [api.messages.Run] {
+  return sorted(values(runs), r => r.startedAt)
+}
+
+/// What a conversation shows: its runs in order, then what waits for one.
+view transcript(agentId: String): [Held] {
+  let s = sessions[agentId]
+  if s == null {
+    return []
+  }
+  let shown = values(s.messages).filter(m => m.message != null)
+  let ran = inOrder(s.runs).flatMap(r => shown.filter(m => m.runId == r.id))
+  let waiting = sorted(shown.filter(m => m.runId == null), m => m.message?.createdAt ?? 0)
+  return [...ran, ...waiting.filter(m => m.sending == null), ...waiting.filter(m => m.sending != null)]
+}
+
+view openQuestion(agentId: String): api.agents.Question? {
+  let id = agents[agentId]?.pendingQuestionId
+  let question = if id == null then null else questions[id]
+  return if question?.status == "pending" then question else null
+}

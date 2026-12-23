@@ -19,8 +19,8 @@ const root = join(import.meta.dirname, '..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
 const definitions = [loadDefinition(join(root, 'dsl/api')), loadDefinition(join(root, 'dsl/store'))];
 /** The examples' own definitions, and their files. */
-const examples = readdirSync(join(root, 'examples'), { recursive: true, encoding: 'utf8' }).sort();
-const own = examples.filter((f) => f.endsWith('dsl.yaml')).map((f) => loadDefinition(join(root, 'examples', dirname(f))));
+const examples = ['examples', 'happy/sync'].flatMap((folder) => readdirSync(join(root, folder), { recursive: true, encoding: 'utf8' }).map((f) => join(folder, f))).sort();
+const own = examples.filter((f) => f.endsWith('dsl.yaml')).map((f) => loadDefinition(join(root, dirname(f))));
 
 mkdirSync(join(root, '.context'), { recursive: true });
 const temp = mkdtempSync(join(root, '.context/tree-sitter-'));
@@ -76,7 +76,7 @@ function ohmNodes(d: Definition, src: string): string[] {
 const samples = (process.env['ALL_HAPPY']
   ? (['api', 'desktop'] as const).flatMap((dir) => readdirSync(join(root, 'happy', dir)).map((f) => `happy/${dir}/${f}`))
   : ['happy/api/common.delight', 'happy/api/network.delight', 'happy/api/tasks.delight', 'happy/desktop/feed.delight', 'happy/desktop/workspace.delight']
-).concat(examples.filter((f) => f.endsWith('.delight')).map((f) => `examples/${f}`));
+).concat(examples.filter((f) => f.endsWith('.delight')));
 
 before(() => {
   writeTreeSitter(temp, [...definitions, ...own]);

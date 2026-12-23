@@ -58,3 +58,7 @@ are in the git history.
 
 24. A mistake in a definition is reported when it loads, with its file and, where possible, its line: a check or mapping that names a kind, field, rule or child that the definition cannot have. A definition that may be right always loads. See [docs/definitions.md](docs/definitions.md#errors-in-a-definition).
 25. A problem is reported once, where it is. What only follows from it, such as names from a file that could not be read, is not reported. A misspelled name comes with the one that was probably meant.
+
+## The desktop's data sync
+
+26. A complete reducer for how Happy's desktop app syncs its data, with its code written in Delight and not only declarations: state and an input give the next state and what to do. It is typed by Happy's API spec, generated to TypeScript that runs, and tested against the desktop's own formal model and a simulated bad network. See [happy/sync/README.md](happy/sync/README.md).

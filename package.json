@@ -13,12 +13,13 @@
   },
   "scripts": {
     "typecheck": "tsc",
-    "test": "node --test 'examples/**/*.test.ts' 'test/**/*.test.ts'",
+    "test": "node --test 'examples/**/*.test.ts' 'happy/**/*.test.ts' 'test/**/*.test.ts'",
     "update-expect": "UPDATE_EXPECT=1 node --test 'test/**/*.test.ts'",
     "binary": "node scripts/binary.ts",
     "generator": "node scripts/generator.ts",
     "generate": "node src/cli.ts generate -o tree-sitter delight/api delight/store",
     "examples": "node examples/tracker/generator/generate.ts examples/tracker/tracker.delight examples/tracker/generated/tracker.ts && node examples/tracker/compare/compare.ts",
+    "sync": "node happy/sync/generator/generate.ts happy/sync/sync.delight happy/sync/generated/sync.ts",
     "format": "node src/cli.ts format examples happy",
     "check": "npm run typecheck && node src/cli.ts format --check examples happy && npm test"
   },

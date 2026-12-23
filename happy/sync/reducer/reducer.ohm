@@ -1,0 +1,111 @@
+// State, what changes it, and the code that does. The meaning is in README.md.
+
+Reducer <: Base {
+  Reducer = Decl*
+  Decl = Alias | Const | State | After | Resource | On | Action | Read | Write | Timer | Step | View | Fn
+
+  Alias = kw<"type"> ident "=" Type
+  Const = kw<"const"> ident "=" Expr
+  State = kw<"state"> "{" StateField* "}"
+  StateField = ident ":" Type "=" Expr
+  // The state field that holds the cursor of the last event; older events change nothing.
+  After = kw<"events"> kw<"after"> ident
+
+  Resource = kw<"resource"> ident ":" Type "{" ResourceItem* "}"
+  ResourceItem = Created | Updated | Removed | ReadBy | Gap | Nested | Keep
+  Created = kw<"created"> qualified "->" ident
+  Updated = kw<"updated"> qualified "->" ident
+  Removed = kw<"removed"> qualified "->" ident
+  ReadBy = kw<"read"> qualified "->" ident Then?
+  Then = kw<"then"> "(" Param ")" Block
+  Gap = kw<"gap"> "(" Param ")" Block
+  Nested = kw<"nested"> ident "->" ident
+  Keep = kw<"keep"> ident
+
+  On = kw<"on"> NonemptyListOf<qualified, ","> "(" Param ")" Scope? Block
+  Action = kw<"action"> ident Params Scope? Block
+  Step = kw<"step"> ident Params Scope? Block
+  Timer = kw<"timer"> ident Params kw<"after"> Expr Scope? Block
+  Read = kw<"read"> ident Params "=" Request "{" Outcome* "}"
+  Write = kw<"write"> ident Params Lane? "=" Request "{" Outcome* "}"
+  Lane = kw<"per"> ident
+  Request = qualified "(" Items<ObjectItem> ")"
+  Outcome = Replay | Done | Failed
+  Replay = kw<"replay"> Replayed?
+  Replayed = ident "[" Expr "]"
+  Done = kw<"done"> "(" Param ")" Scope? Block
+  Failed = kw<"failed"> "(" Param ")" Scope? Block
+
+  Fn = kw<"fn"> ident Params ":" Type Block
+  // Without a type it returns what its code does.
+  View = kw<"view"> ident Params OfType? Block
+
+  Params = "(" Items<TypedParam> ")"
+  TypedParam = ident ":" Type
+  Param = ident
+  Scope = kw<"in"> ident "[" Expr "]" kw<"as"> ident
+
+  Block = "{" Statement* "}"
+  Statement = Let | Var | If | For | Return | Start | Stop | Delete | Table | Assign | Do
+  Let = kw<"let"> ident OfType? "=" Expr Otherwise?
+  OfType = ":" Type
+  Otherwise = kw<"else"> Block
+  Var = kw<"var"> ident ":" Type "=" Expr
+  If = kw<"if"> Expr Block Else?
+  Else = kw<"else"> (If | Block)
+  For = kw<"for"> ident Second? kw<"in"> Expr Block
+  Second = "," ident
+  Return = kw<"return"> Expr?
+  Start = kw<"start"> ident "(" Items<Expr> ")"
+  Stop = kw<"stop"> ident "(" Items<Expr> ")"
+  Delete = kw<"delete"> Place
+  Table = tableWord ident "(" Expr ")"
+  tableWord = kw<"put"> | kw<"reset"> | kw<"reread"> | kw<"again">
+  Assign = Place "=" Expr
+  Do = ident "(" Items<Expr> ")"
+  Place = Place "." name  -- member
+        | Place "[" Expr "]"  -- index
+        | Ref
+
+  Expr = Lambda | Choose | Or
+  Lambda = Param "=>" Expr
+  Choose = kw<"if"> Expr kw<"then"> Expr kw<"else"> Expr
+  Or = Or kw<"or"> And  -- or
+     | And
+  And = And kw<"and"> Not  -- and
+      | Not
+  Not = kw<"not"> Not  -- not
+      | Compare
+  Compare = Coalesce compareOp Coalesce  -- compare
+          | Coalesce
+  compareOp = "==" | "!=" | "<=" | ">=" | "<" | ">"
+  Coalesce = Coalesce "??" Sum  -- coalesce
+           | Sum
+  Sum = Sum sumOp Signed  -- sum
+      | Signed
+  sumOp = "+" | "-"
+  Signed = "-" Postfix  -- minus
+         | Postfix
+  Postfix = Postfix memberOp name "(" Items<Expr> ")"  -- method
+          | Postfix memberOp name  -- member
+          | Postfix "[" Expr "]"  -- index
+          | Primary
+  memberOp = "." | "?."
+  Primary = ListOfExpr | ObjectOfExpr | Group | Call | Constant | Ref
+  Constant = literal
+  Group = "(" Expr ")"
+  Call = ident "(" Items<Expr> ")"
+  Ref = ident
+  ListOfExpr = "[" Items<ListItem> "]"
+  ListItem = Spread | Expr
+  ObjectOfExpr = "{" Items<ObjectItem> "}"
+  ObjectItem = Spread | ObjectField | Shorthand
+  Spread = "..." Expr
+  ObjectField = ident ":" Expr
+  Shorthand = Ref
+
+  ident := ~reserved name
+  reserved = kw<"if"> | kw<"then"> | kw<"else"> | kw<"and"> | kw<"or"> | kw<"not"> | kw<"true"> | kw<"false"> | kw<"null">
+           | kw<"let"> | kw<"var"> | kw<"for"> | kw<"in"> | kw<"as"> | kw<"return"> | kw<"start"> | kw<"stop">
+           | kw<"delete"> | kw<"put"> | kw<"reset"> | kw<"reread"> | kw<"again">
+}

@@ -1,0 +1,198 @@
+module: happy/reducer
+description: A reducer with its code - the state, what changes it, and what to read or write next.
+grammar: reducer.ohm
+start: Reducer
+
+ast:
+  Reducer: $0
+  Alias: { kind: alias, name: $1, doc: $doc, type: $3 }
+  Const: { kind: const, name: $1, doc: $doc, value: $3 }
+  State: { kind: state, fields: $2 }
+  StateField: { kind: stateField, name: $0, doc: $doc, type: $2, initial: $4 }
+  After: { kind: after, cursor: $2 }
+
+  Resource: { kind: resource, name: $1, doc: $doc, type: $3, items: $5 }
+  Created: { kind: created, event: $1, field: $3 }
+  Updated: { kind: updated, event: $1, field: $3 }
+  Removed: { kind: removed, event: $1, field: $3 }
+  ReadBy: { kind: readBy, endpoint: $1, field: $3, then: $4 }
+  Then: { kind: then, param: $2, body: $4 }
+  Gap: { kind: gap, param: $2, body: $4 }
+  Nested: { kind: nested, field: $1, table: $3 }
+  Keep: { kind: keep, field: $1 }
+
+  On: { kind: on, events: $1, param: $3, scope: $5, body: $6 }
+  Action: { kind: action, name: $1, doc: $doc, params: $2, scope: $3, body: $4 }
+  Step: { kind: step, name: $1, doc: $doc, params: $2, scope: $3, body: $4 }
+  Timer: { kind: timer, name: $1, doc: $doc, params: $2, ms: $4, scope: $5, body: $6 }
+  Read:
+    kind: read
+    name: $1
+    doc: $doc
+    params: $2
+    request: $4
+    replay: { $single: $6, kind: replay }
+    done: { $single: $6, kind: done }
+    failed: { $single: $6, kind: failed }
+  Write:
+    kind: write
+    name: $1
+    doc: $doc
+    params: $2
+    lane: $3
+    request: $5
+    done: { $single: $7, kind: done }
+    failed: { $single: $7, kind: failed }
+  Lane: $1
+  Request: { kind: request, endpoint: $0, args: $2 }
+  Replay: { kind: replay, of: $1 }
+  Replayed: { kind: replayed, table: $0, key: $2 }
+  Done: { kind: done, param: $2, scope: $4, body: $5 }
+  Failed: { kind: failed, param: $2, scope: $4, body: $5 }
+
+  Fn: { kind: fn, name: $1, doc: $doc, params: $2, returns: $4, body: $5 }
+  View: { kind: view, name: $1, doc: $doc, params: $2, returns: $3, body: $4 }
+
+  Params: $1
+  TypedParam: { kind: param, name: $0, type: $2 }
+  Param: { kind: param, name: $0, type: null }
+  Scope: { kind: scope, table: $1, key: $3, name: $6 }
+
+  Block: { kind: block, body: $1 }
+  Let: { kind: let, name: $1, type: $2, value: $4, otherwise: $5 }
+  OfType: $1
+  Otherwise: $1
+  Var: { kind: var, name: $1, type: $3, value: $5 }
+  If: { kind: if, test: $1, then: $2, else: $3 }
+  Else: $1
+  For: { kind: for, first: { kind: param, name: $1, type: null }, second: $2, in: $4, body: $5 }
+  Second: { kind: param, name: $1, type: null }
+  Return: { kind: return, value: $1 }
+  Start: { kind: start, name: $1, args: $3 }
+  Stop: { kind: stop, name: $1, args: $3 }
+  Delete: { kind: delete, place: $1 }
+  Table: { kind: $0, table: $1, value: $3 }
+  Assign: { kind: assign, place: $0, value: $2 }
+  Do: { kind: do, name: $0, args: $2 }
+  Place_member: { kind: member, of: $0, name: $2, op: "." }
+  Place_index: { kind: index, of: $0, at: $2 }
+
+  Lambda: { kind: lambda, param: $0, body: $2 }
+  Choose: { kind: choose, test: $1, then: $3, else: $5 }
+  Or_or: { kind: binary, op: or, left: $0, right: $2 }
+  And_and: { kind: binary, op: and, left: $0, right: $2 }
+  Not_not: { kind: not, of: $1 }
+  Compare_compare: { kind: binary, op: $1, left: $0, right: $2 }
+  Coalesce_coalesce: { kind: binary, op: "??", left: $0, right: $2 }
+  Sum_sum: { kind: binary, op: $1, left: $0, right: $2 }
+  Signed_minus: { kind: minus, of: $1 }
+  Postfix_method: { kind: method, of: $0, op: $1, name: $2, args: $4 }
+  Postfix_member: { kind: member, of: $0, op: $1, name: $2 }
+  Postfix_index: { kind: index, of: $0, at: $2 }
+  Constant: { kind: constant, value: $0 }
+  Group: $1
+  Call: { kind: call, name: $0, args: $2 }
+  Ref: { kind: ref, name: $0 }
+  ListOfExpr: { kind: items, items: $1 }
+  ObjectOfExpr: { kind: record, items: $1 }
+  Spread: { kind: spread, of: $1 }
+  ObjectField: { kind: entry, name: $0, value: $2 }
+  Shorthand: { kind: shorthand, of: $0 }
+
+checks:
+  # Everything a file declares is known in every file of the program.
+  - { unique: name, on: alias, namespace: types, declare: type, export: shared }
+  - { unique: name, on: [const, stateField], namespace: names, declare: value, export: shared }
+  - { unique: name, on: resource, namespace: names, declare: resource, export: shared }
+  - { unique: name, on: [fn, view], namespace: names, declare: fn, export: shared }
+  - { unique: name, on: step, namespace: names, declare: step, export: shared }
+  - { unique: name, on: action, namespace: names, declare: action, export: shared }
+  - { unique: name, on: [read, write, timer], namespace: names, declare: work, export: shared }
+  # Names inside code.
+  - unique: name
+    on: [param, scope]
+    within: [on, action, step, timer, read, write, done, failed, then, gap, fn, view, lambda, for]
+    namespace: locals
+    declare: value
+  - { unique: name, on: [let, var], within: block, namespace: locals, declare: value }
+
+  - ref: name
+    on: ref
+    to: [value, resource]
+    builtins: { now: 0 }
+    message: "`{value}` is not a name that is known here"
+  - { ref: table, on: [scope, replayed], to: [value, resource] }
+  - { ref: cursor, on: after, to: value }
+  - { ref: table, on: [nested, put, reset, reread, again], to: resource }
+  - { ref: name, on: call, to: fn, builtins: { keys: 1, values: 1, without: 2, sorted: 2 } }
+  - { ref: name, on: do, to: step, arguments: { ref: "args[*]", decl: "params[*]", compare: count } }
+  - { ref: name, on: [start, stop], to: work, arguments: { ref: "args[*]", decl: "params[*]", compare: count } }
+  - { ref: "events[*]", on: on, to: event }
+  - { ref: event, on: [created, updated, removed], to: event }
+  - { ref: endpoint, on: [request, readBy], to: endpoint }
+
+  - assert: { field: done, missing: false }
+    on: read
+    at: name
+    code: read-done
+    message: "`{name}` needs `done`: what it reads must go somewhere"
+
+highlight:
+  Expr: { $0: variable }
+  Ref: { $0: variable }
+  Alias: { $1: type }
+  Const: { $1: constant }
+  StateField: { $0: property }
+  After: { $2: property }
+  Resource: { $1: property }
+  Created: { $1: type, $3: property }
+  Updated: { $1: type, $3: property }
+  Removed: { $1: type, $3: property }
+  ReadBy: { $1: function, $3: property }
+  Nested: { $1: property, $3: property }
+  Keep: { $1: property }
+  On: { $1: type }
+  Action: { $1: function }
+  Step: { $1: function }
+  Timer: { $1: function }
+  Read: { $1: function }
+  Write: { $1: function }
+  Lane: { $1: variable.parameter }
+  Request: { $0: function }
+  Replayed: { $0: property }
+  Fn: { $1: function }
+  View: { $1: function }
+  TypedParam: { $0: variable.parameter }
+  Param: { $0: variable.parameter }
+  Scope: { $1: property, $6: variable.parameter }
+  Let: { $1: variable }
+  Var: { $1: variable }
+  For: { $1: variable.parameter }
+  Second: { $1: variable.parameter }
+  Start: { $1: function }
+  Stop: { $1: function }
+  Table: { $1: property }
+  Do: { $0: function }
+  Place_member: { $2: property }
+  Postfix_method: { $2: function.method }
+  Postfix_member: { $2: property }
+  Call: { $0: function }
+  ObjectField: { $0: property }
+  compareOp: operator
+  sumOp: operator
+  memberOp: operator
+  tableWord: keyword
+
+format:
+  Created: { $2: spaced }
+  Updated: { $2: spaced }
+  Removed: { $2: spaced }
+  ReadBy: { $2: spaced }
+  Nested: { $2: spaced }
+  Lambda: { $1: spaced }
+  Compare_compare: { $1: spaced }
+  Coalesce_coalesce: { $1: spaced }
+  Sum_sum: { $1: spaced }
+  Place_member: { $1: joined }
+  Postfix_method: { $1: joined }
+  Postfix_member: { $1: joined }

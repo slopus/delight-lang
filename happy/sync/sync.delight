@@ -1,0 +1,118 @@
+// How the desktop stays the same as the server: one feed of events, and reads for what it missed.
+
+use "./reducer"
+
+import "../api.delight"
+import "catalog.delight"
+import "sessions.delight"
+
+reducer sync
+
+state {
+  connection: "connecting" | "live" | "draining" | "offline" = "connecting"
+  /// The last event that is in this state.
+  cursor: String? = null
+  /// The catalog was read, and nothing was missed since.
+  current: Bool = false
+  config: api.server.DaemonConfig? = null
+  profile: api.users.Profile? = null
+  chiefOfStaff: { botId: String, name: String }? = null
+  error: String? = null
+}
+
+events after cursor
+
+// ── The feed
+
+action connected(at: String) {
+  connection = "live"
+  if cursor == null {
+    cursor = at
+    start home()
+  }
+}
+
+action disconnected() {
+  connection = "offline"
+}
+
+action draining() {
+  connection = "draining"
+}
+
+/// The server no longer has the events after `cursor`, or another one answers: read everything again.
+action lost(at: String) {
+  cursor = at
+  current = false
+  start home()
+  for id, session in sessions {
+    if session.watchers > 0 {
+      load(id)
+    } else {
+      sessions[id] = { ...session, stale: true }
+    }
+  }
+}
+
+read home() = api.bootstrap.getDesktopBootstrap() {
+  replay
+  done(r) {
+    let before = agents
+    reset agents(r.archivedAgents ?? [])
+    reset projects(r.projects)
+    reset workspaces(r.workspaces)
+    reset bots(r.bots ?? [])
+    reset tasks(r.tasks ?? [])
+    // The agents of open conversations stay, also those no list has: only a read says what they are now.
+    for id, session in sessions {
+      let agent = before[id]
+      if agents[id] == null and agent != null {
+        put agents(agent)
+        reread agents(id)
+      }
+    }
+    memberships = {}
+    for membership in r.taskMemberships ?? [] {
+      memberships[membership.taskId] = membership
+    }
+    config = r.config
+    profile = r.profile
+    chiefOfStaff = r.chiefOfStaff ?? null
+    current = true
+    error = null
+  }
+  failed(reason) {
+    error = reason.message
+  }
+}
+
+on api.events.ConfigUpdated(e) {
+  start settings()
+}
+
+read settings() = api.server.getConfig() {
+  done(r) {
+    config = r.config
+  }
+}
+
+on api.events.ProfileUpdated(e) {
+  start person()
+}
+
+read person() = api.users.getProfile() {
+  done(r) {
+    profile = r.profile
+  }
+}
+
+on api.events.BotUpdated(e) {
+  let name = bots[e.botId]?.name
+  if chiefOfStaff?.botId == e.botId and name != null {
+    chiefOfStaff = { botId: e.botId, name }
+  }
+}
+
+on api.events.DaemonDraining(e) {
+  connection = "draining"
+}

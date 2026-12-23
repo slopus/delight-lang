@@ -198,7 +198,9 @@ client. It is measured against the same service written by hand: in size, in wha
 a change costs, and in the mistakes that are found before anything runs.
 
 [happy/](happy/README.md) uses both DSLs at full size: every API Happy serves,
-and the state of its desktop app on top of it.
+and the state of its desktop app on top of it. [happy/sync](happy/sync/README.md)
+is a program: the reducer that keeps the desktop the same as the server, with its
+logic in Delight, tested on hundreds of simulated bad networks.
 
 ## Make your own DSL
 
@@ -253,6 +255,7 @@ scripts/         builds and tries the binary, builds generator.wasm
 tree-sitter/     generated grammars and highlight queries, for editors
 examples/        .delight files with their expected .json and .yaml
 examples/tracker/  a DSL with a generator, compared with the same code by hand
+happy/sync/      the desktop's sync as a reducer that runs
 test/            diagnostics, examples, happy/, the generated grammars and the binary
 ```
 
@@ -269,6 +272,7 @@ npm run generate         # regenerate tree-sitter/
 npm run generator        # rebuild src/generator.wasm; needs Rust
 npm run update-expect    # rewrite the examples' expected output
 npm run examples         # regenerate the tracker's code and its numbers
+npm run sync             # regenerate the desktop's sync reducer
 ```
 
 `node src/cli.ts` is the same program from source. Requirements are in

@@ -1,0 +1,125 @@
+// What the server has: projects, workspaces, bots, tasks, agents and what they run.
+
+use "./reducer"
+
+import "../api.delight"
+import "sessions.delight"
+
+reducer catalog
+
+// A resource keeps the newest version of each. An update that does not follow the version held
+// means one was missed, and the resource is read again.
+
+resource agents: api.agents.Agent {
+  created api.events.AgentCreated -> agent
+  updated api.events.AgentUpdated -> agentId
+  removed api.events.AgentRemoved -> agentId
+  read api.agents.getAgent -> agent
+  nested subtasks -> agents
+}
+
+resource projects: api.projects.Project {
+  created api.events.ProjectCreated -> project
+  updated api.events.ProjectUpdated -> projectId
+  removed api.events.ProjectRemoved -> projectId
+  read api.projects.getProject -> project
+  nested agents -> agents
+}
+
+resource workspaces: api.workspaces.Workspace {
+  created api.events.WorkspaceCreated -> workspace
+  updated api.events.WorkspaceUpdated -> workspaceId
+  removed api.events.WorkspaceRemoved -> workspaceId
+  read api.workspaces.getWorkspace -> workspace
+  nested agents -> agents
+}
+
+resource bots: api.bots.Bot {
+  created api.events.BotCreated -> bot
+  updated api.events.BotUpdated -> botId
+  removed api.events.BotRemoved -> botId
+  read api.bots.getBot -> bot
+  nested agent -> agents
+}
+
+resource tasks: api.tasks.Task {
+  created api.events.TaskCreated -> task
+  updated api.events.TaskUpdated -> taskId
+  removed api.events.TaskDeleted -> taskId
+  read api.tasks.getTask -> task then(r) {
+    if r.membership == null {
+      delete memberships[r.task.id]
+    } else {
+      memberships[r.task.id] = r.membership
+    }
+  }
+  nested agent -> agents
+  // Only a read says it, as the answer differs for each person.
+  keep canArchive
+}
+
+resource questions: api.agents.Question {
+  created api.events.QuestionCreated -> question
+  updated api.events.QuestionUpdated -> questionId
+  gap(held) {
+    start question(held.agentId)
+  }
+}
+
+resource processes: api.agents.BackgroundProcess {
+  created api.events.ProcessStarted -> process
+  updated api.events.ProcessUpdated -> processId
+  updated api.events.ProcessExited -> processId
+  gap(held) {
+    start activity(held.agentId)
+  }
+}
+
+state {
+  /// The person's own place in each task.
+  memberships: Map<String, api.tasks.TaskMembership> = {}
+  /// Git, by workspace.
+  git: Map<String, api.workspaces.GitState> = {}
+}
+
+on api.events.TaskCreated(e) {
+  reread tasks(e.task.id)
+}
+
+on api.events.TaskJoined, api.events.TaskReordered, api.events.TaskMembershipUpdated(e) {
+  memberships[e.membership.taskId] = e.membership
+  // The answer to a read under way may not have it yet.
+  again tasks(e.membership.taskId)
+  if tasks[e.membership.taskId] == null {
+    reread tasks(e.membership.taskId)
+  }
+}
+
+on api.events.TaskLeft(e) {
+  again tasks(e.membership.taskId)
+  delete memberships[e.membership.taskId]
+}
+
+on api.events.TaskDeleted(e) {
+  delete memberships[e.taskId]
+}
+
+on api.events.GitUpdated(e) {
+  let held = git[e.workspaceId]
+  if held == null or held.scannedAt < e.git.scannedAt {
+    git[e.workspaceId] = e.git
+  }
+}
+
+view agentsIn(workspaceId: String) {
+  return values(agents).filter(a => a.workspaceId == workspaceId and a.archivedAt == null)
+}
+
+view subagentsOf(agentId: String) {
+  return values(agents).filter(a => a.parentAgentId == agentId)
+}
+
+view myTasks() {
+  let mine = sorted(values(memberships), m => m.orderKey)
+  return mine.flatMap(m => values(tasks).filter(t => t.id == m.taskId))
+}

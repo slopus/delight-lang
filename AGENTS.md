@@ -20,7 +20,9 @@ Every project requirement must be documented in `INPUTS.md`.
   after a change to either, run `npm run examples`.
 - `happy/`: Happy's API (`happy/api/`) and its desktop app's state
   (`happy/desktop/`), described with the DSLs. They must compile without
-  diagnostics.
+  diagnostics. `happy/sync/` is the desktop's sync as a reducer that runs, with its
+  logic in Delight: after a change to it, run `npm run sync`. Its rules are found by
+  simulation: also try `RUNS=20000 node --test happy/sync/test/simulation.test.ts`.
 - `docs/`: the grammar decision, how to write definitions, the output format.
 
 ## Rules
@@ -30,7 +32,8 @@ Every project requirement must be documented in `INPUTS.md`.
   language cannot say, extend that language generically in `src/`, document
   it in `docs/definitions.md` and test it; never special-case one module.
 - Specs stay shallow: a DSL says what, never how. No runtime, code generator
-  or network client lives here, except the generator of an example, in its folder.
+  or network client lives here, except the generator of an example and the one of
+  `happy/sync/`, each in its folder.
 - A DSL change updates its `README.md` (declarations, AST, diagnostics), the
   cases in `test/diagnostics.test.ts` and the examples in the same commit.
   Regenerate expected output with `npm run update-expect` and read the diff.
