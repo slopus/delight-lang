@@ -73,8 +73,8 @@ Messenger <: Base {
   CanEdit = senderCanEdit ident
   Picks = onePick  -- one
         | manyPicks  -- many
-  Preview = kw<"preview"> Sentence
-  PreviewWith = kw<"preview"> kw<"with"> ident Sentence
+  Preview = kw<"preview"> sentence
+  PreviewWith = kw<"preview"> kw<"with"> ident sentence
   Deleted = deletedMessages "{" DeletedLine* "}"
   DeletedLine = leaveMark  -- mark
               | leaveNoMark  -- none
@@ -115,7 +115,6 @@ Messenger <: Base {
                         | kw<"hours"> | kw<"hour"> | kw<"days"> | kw<"day">
 
   // `"Photo: {caption}"`: words with parts of the message in them.
-  Sentence = sentence
   sentence (words in quotes) = "\"" sentencePart* "\""
   sentencePart = hole | sentenceText
   hole = "{" ident "}"

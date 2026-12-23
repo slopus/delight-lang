@@ -168,7 +168,6 @@ ast:
   LastDuration: [$1]
   Duration: { $duration: $text }
   wholeNumber: { $number: $text }
-  Sentence: $0
   sentence: $1
   sentencePart: $0
   hole: { kind: fieldUse, name: $1 }

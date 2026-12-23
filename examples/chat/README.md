@@ -101,7 +101,7 @@ program.
 | In Delight | 219 | 776 |
 | By hand, in TypeScript | 947 | 10204 |
 | **By hand / Delight** | **4.3x** | **13.1x** |
-| The DSL's definition, written once | 745 | 5632 |
+| The DSL's definition, written once | 743 | 5626 |
 <!-- /measure -->
 
 Tokens are the fairer number. The program puts one idea on a line, so its lines are
@@ -113,8 +113,10 @@ many and short.
 - **Some of the code is generic.** Fetching missed updates, sending in order, trying
   again and joining pages of history take about 1,500 tokens, 15% of the total. A sync
   library could provide them. Without them the ratio is 11.2x.
-- **The rules alone are much closer.** [rules.ts](by-hand/rules.ts) holds the limits,
-  rights and words, as the program does. It has 1,701 tokens, 2.2 times the program.
+- **With an engine for messengers, it would be about 2x.** Most of the code by hand is
+  such an engine. If a library supplied all of it, what is left is roughly
+  [rules.ts](by-hand/rules.ts): the limits, rights and words, as in the program. It
+  has 1,701 tokens, 2.2 times the program.
 - **The code runs, and the DSL does not.** It needs an implementor, which is written
   once and then runs every messenger in this language.
 
