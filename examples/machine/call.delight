@@ -1,0 +1,153 @@
+// One person's side of a one-to-one video call, from ringing to hanging up.
+
+use "./machine"
+
+machine call {
+  type User { id: String, name: String }
+  enum Ending { hungUp, declined, noAnswer, missed, failed, lost }
+
+  // What the person does.
+  event dial(peer: User), accept, decline, hangUp, dismiss
+  event toggleMic, toggleCamera, shareScreen, stopSharing
+  // What the other side and the network do.
+  event invited(callId: String, peer: User), cancelled, answered, declined, answeredElsewhere, peerLeft
+  event linkLost, bandwidth(kbps: Int)
+  // What the phone does, such as when a phone call comes in.
+  event interrupted, resumed
+
+  effect cancelInvite(callId: String), reject(callId: String), leave(callId: String)
+  effect logCall(peer: User, reason: Ending)
+  activity ringback, ringtone(peer: User), keepAwake, showOnHold(callId: String)
+  activity sendMic, sendCamera, sendScreen
+  /// Asks the server to ring the other person; gives the call's ID.
+  task invite(peer: User): String
+  task openDevices
+  task joinRoom(callId: String)
+  task rejoinRoom(callId: String)
+
+  /// Busy: unless a state says otherwise, a second call is turned away.
+  on invited(callId) do reject(callId)
+
+  state idle {
+    on dial(peer) -> calling(peer)
+    on invited(callId, peer) -> incoming(callId, peer)
+  }
+
+  state calling(peer: User) {
+    state inviting {
+      run invite(peer) {
+        ok(callId) -> ringing(callId)
+        failed -> ended(peer, reason: .failed)
+      }
+      on hangUp -> ended(peer, reason: .hungUp)
+    }
+    state ringing(callId: String) {
+      while ringback
+      on answered -> inCall(callId, peer)
+      on declined -> ended(peer, reason: .declined)
+      on hangUp do cancelInvite(callId) -> ended(peer, reason: .hungUp)
+      after 45s do cancelInvite(callId) -> ended(peer, reason: .noAnswer)
+    }
+  }
+
+  state incoming(callId: String, peer: User) {
+    while ringtone(peer)
+    on accept -> inCall(callId, peer)
+    on decline do reject(callId) -> ended(peer, reason: .declined)
+    on answeredElsewhere -> idle
+    on cancelled -> ended(peer, reason: .missed)
+    after 45s -> ended(peer, reason: .missed)
+  }
+
+  state inCall(callId: String, peer: User) {
+    while keepAwake
+    exit leave(callId)
+    on hangUp -> ended(peer, reason: .hungUp)
+    on peerLeft -> ended(peer, reason: .hungUp)
+
+    /// Opens the devices and joins the room at the same time; both must succeed.
+    state joining {
+      done -> live
+      after 20s -> ended(peer, reason: .failed)
+      region devices {
+        state opening {
+          run openDevices {
+            ok -> open
+            failed -> ended(peer, reason: .failed)
+          }
+        }
+        final open
+      }
+      region room {
+        state entering {
+          run joinRoom(callId) retry 3 every 1s {
+            ok -> entered
+            failed -> ended(peer, reason: .failed)
+          }
+        }
+        final entered
+      }
+    }
+
+    state live {
+      region link {
+        state connected { on linkLost -> reconnecting }
+        state reconnecting {
+          run rejoinRoom(callId) retry 5 every 1s up to 8s {
+            ok -> connected
+            failed -> ended(peer, reason: .lost)
+          }
+          after 30s -> ended(peer, reason: .lost)
+        }
+      }
+
+      region media {
+        state active {
+          on interrupted -> onHold
+          region mic {
+            state open {
+              while sendMic
+              on toggleMic -> muted
+            }
+            state muted { on toggleMic -> open }
+          }
+          region picture {
+            state camera {
+              on shareScreen -> screen
+              state sending {
+                while sendCamera
+                on toggleCamera -> off
+                on bandwidth(kbps) if kbps < 150 -> paused
+              }
+              /// Too little bandwidth. It takes more to start again, so it does not flicker.
+              state paused {
+                on toggleCamera -> off
+                on bandwidth(kbps) if kbps > 400 -> sending
+              }
+              state off { on toggleCamera -> sending }
+            }
+            state screen {
+              while sendScreen
+              on stopSharing -> back to camera
+            }
+          }
+        }
+
+        /// Nothing is sent. Afterwards, whatever was muted or shared is so again.
+        state onHold {
+          while showOnHold(callId)
+          on resumed -> back to active
+          after 10m -> ended(peer, reason: .lost)
+        }
+      }
+    }
+  }
+
+  state ended(peer: User, reason: Ending) {
+    enter logCall(peer, reason)
+    on dial(peer) -> calling(peer)
+    on invited(callId, peer) -> incoming(callId, peer)
+    on dismiss -> idle
+    after 5s -> idle
+  }
+}

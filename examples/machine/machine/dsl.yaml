@@ -1,0 +1,241 @@
+module: example/machine
+description: Statecharts, the states something can be in and what moves it between them.
+grammar: machine.ohm
+start: Chart
+
+# The AST is described in README.md; every default is written out.
+ast:
+  Chart:
+    kind: machine
+    types: { $filter: { $concat: $0 }, kind: type }
+    enums: { $filter: { $concat: $0 }, kind: enum }
+    events: { $filter: { $concat: $0 }, kind: event }
+    effects: { $filter: { $concat: $0 }, kind: effect }
+    activities: { $filter: { $concat: $0 }, kind: activity }
+    tasks: { $filter: { $concat: $0 }, kind: task }
+    on: $1
+    initial: { $get: $2, field: initial }
+    states: { $get: $2, field: states }
+
+  Events: $1
+  Event: { kind: event, name: $0, doc: $doc, params: { $or: [$1, []] } }
+  Effects: $1
+  Effect: { kind: effect, name: $0, doc: $doc, params: { $or: [$1, []] } }
+  Activities: $1
+  Activity: { kind: activity, name: $0, doc: $doc, params: { $or: [$1, []] } }
+  Tasks: $1
+  Task: { kind: task, name: $0, doc: $doc, params: { $or: [$1, []] }, returns: $3 }
+  Params: $1
+  Param: { kind: param, name: $0, type: $2 }
+  # Not Base's `member`: a case is found by its name alone, so it is unique in the machine.
+  Member: { kind: case, name: $0, doc: $doc, value: { $or: [$2, $0] } }
+
+  StatesOf:
+    initial: { kind: initial, state: { $get: $0, field: name } }
+    states: { $concat: [[$0], $1] }
+  State:
+    kind: state
+    name: $1
+    doc: $doc
+    params: { $or: [$2, []] }
+    stays: { $has: { $single: { $get: $3, field: parts }, kind: stays } }
+    enter: { $concat: { $filter: { $get: $3, field: parts }, kind: enter, field: do } }
+    exit: { $concat: { $filter: { $get: $3, field: parts }, kind: exit, field: do } }
+    while: { $filter: { $get: $3, field: parts }, kind: while }
+    run: { $filter: { $get: $3, field: parts }, kind: run }
+    on: { $filter: { $get: $3, field: parts }, kind: on }
+    after: { $filter: { $get: $3, field: parts }, kind: after }
+    done: { $filter: { $get: $3, field: parts }, kind: done }
+    initial: { $get: { $get: $3, field: inside }, field: initial }
+    states: { $or: [{ $get: { $get: $3, field: inside }, field: states }, []] }
+    regions: { $or: [{ $get: $3, field: regions }, []] }
+  StateBody_regions: { parts: $1, regions: $2 }
+  StateBody_states: { parts: $1, inside: $2 }
+  StateBody_plain: { parts: $1 }
+  Region:
+    kind: region
+    name: $1
+    doc: $doc
+    initial: { $get: $3, field: initial }
+    states: { $get: $3, field: states }
+  Final:
+    kind: final
+    name: $1
+    doc: $doc
+    params: { $or: [$2, []] }
+    enter: { $or: [$3, []] }
+  FinalBody: { $concat: { $filter: $1, kind: enter, field: do } }
+
+  Stays: { kind: stays }
+  Enter: { kind: enter, do: $1 }
+  Exit: { kind: exit, do: $1 }
+  While: { kind: while, activity: $1, args: { $or: [$2, {}] } }
+  Run:
+    kind: run
+    task: $1
+    args: { $or: [$2, {}] }
+    retry: { $or: [$3, { times: 0, waitMs: 0, maxWaitMs: 0 }] }
+    ok: { $filter: $5, kind: ok }
+    failed: { $filter: $5, kind: failed }
+  Retry: { times: $1, waitMs: $3, maxWaitMs: { $or: [$6, $3] } }
+  wholeNumber: { $number: $text }
+  Ok: { kind: ok, result: $1, if: $2, do: { $get: $3, field: do }, to: { $get: $3, field: to } }
+  Failed: { kind: failed, if: $1, do: { $get: $2, field: do }, to: { $get: $2, field: to } }
+  Result: $1
+
+  On:
+    kind: on
+    event: $1
+    binds: { $or: [$2, []] }
+    if: $3
+    do: { $get: $4, field: do }
+    to: { $get: $4, field: to }
+  After: { kind: after, ms: $1, if: $2, do: { $get: $3, field: do }, to: { $get: $3, field: to } }
+  Done: { kind: done, if: $1, do: { $get: $2, field: do }, to: { $get: $2, field: to } }
+  Binds: $1
+  Bind: { kind: bind, name: $0 }
+
+  If: $1
+  Condition_not: { kind: not, of: $1 }
+  Condition_compare: { kind: compare, left: $0, op: $1, right: $2 }
+  Then_go: { do: { $or: [$0, []] }, to: $2 }
+  Then_stay: { do: $0, to: null }
+  Dos: $1
+  Do: { kind: do, effect: $0, args: { $or: [$1, {}] } }
+  Goto_back: { kind: goto, state: $2, args: { $or: [$3, {}] }, back: true }
+  Goto_fresh: { kind: goto, state: $0, args: { $or: [$1, {}] }, back: false }
+
+  Args: { $object: $1 }
+  Arg_named: { key: $0, value: $2 }
+  Arg_short: { key: $0, value: { kind: ref, name: $0, path: [] } }
+  Case: { kind: caseRef, name: $1 }
+  Ref: { kind: ref, name: $0, path: $2 }
+
+checks:
+  # Names. A state is known only inside the state, region or machine that holds
+  # it, so a transition cannot jump into the middle of another state.
+  - { unique: name, on: event, declare: event }
+  - { unique: name, on: effect, declare: effect }
+  - { unique: name, on: activity, declare: activity }
+  - { unique: name, on: task, declare: task }
+  - { unique: name, on: case, declare: case }
+  - unique: name
+    on: [state, final]
+    within: [state, region, machine]
+    declare: state
+  - { unique: name, on: region, within: state }
+  - unique: name
+    on: param
+    within: [event, effect, activity, task, state, final]
+    declare: param
+  - unique: name
+    on: bind
+    within: [on, ok]
+    declare: param
+
+  # References, each with the arguments it needs.
+  - { ref: state, on: initial, to: state }
+  - ref: state
+    on: goto
+    to: state
+    arguments: &arguments { ref: args.@keys, decl: "params[*].name" }
+  - { ref: effect, on: do, to: effect, arguments: *arguments }
+  - { ref: activity, on: while, to: activity, arguments: *arguments }
+  - { ref: task, on: run, to: task, arguments: *arguments }
+  - ref: event
+    on: on
+    to: event
+    # A handler names what it uses of the event, so nothing is required.
+    arguments: { ref: "binds[*].name", decl: nothing, optional: "params[*].name" }
+  - { ref: name, on: ref, to: param }
+  - { ref: name, on: caseRef, to: case }
+
+  # What nothing leads to, or nothing uses.
+  - unused: name
+    on: [state, final]
+    by: { on: [initial, goto] }
+    code: unreachable
+    message: "nothing leads to `{name}`"
+  - unused: name
+    on: event
+    by: { on: on }
+    severity: warning
+    code: unhandled
+    message: "no state handles `{name}`"
+  - { unused: name, on: effect, by: { on: do }, severity: warning }
+  - { unused: name, on: activity, by: { on: while }, severity: warning }
+  - { unused: name, on: task, by: { on: run }, severity: warning }
+
+  # Ways out.
+  - assert:
+      any:
+        - { field: "on[*].to", exists: true }
+        - { field: "after[*].to", exists: true }
+        - { field: "run[*].ok[*].to", exists: true }
+        - { field: "run[*].failed[*].to", exists: true }
+    on: state
+    unless: { any: [{ field: stays, equals: true }, { field: states, exists: true }, { field: regions, exists: true }] }
+    at: name
+    code: dead-end
+    message: "nothing leads out of `{name}`; add a way out, or make it `final`; if an outer state leads out, say `stays`"
+  - assert:
+      any:
+        - { field: "on[*].to", exists: true }
+        - { field: "after[*].to", exists: true }
+        - { field: "done[*].to", exists: true }
+    on: state
+    when: { field: "states[kind=final]", exists: true }
+    unless: { field: stays, equals: true }
+    at: name
+    code: dead-end
+    message: "`{name}` can finish, but nothing leads out of it then; add `done -> ...`"
+  - assert:
+      any:
+        - { field: "states[kind=final]", exists: true }
+        - { field: "regions[*].states[kind=final]", exists: true }
+    on: state
+    when: { field: done, exists: true }
+    at: "done[*]"
+    code: never-done
+    message: "`{name}` has no `final` state inside, so it is never done"
+  - assert: { all: [{ field: ok, exists: true }, { field: failed, exists: true }] }
+    on: run
+    at: task
+    code: outcome
+    message: "say what follows when `{task}` is `ok` and when it `failed`"
+  - unique: event
+    on: on
+    within: [state, machine]
+    unless: { field: if, exists: true }
+    code: ambiguous
+    message: "`{event}` is already handled here without an `if`"
+
+highlight:
+  Event: { $0: function }
+  Effect: { $0: function }
+  Activity: { $0: function }
+  Task: { $0: function }
+  Param: { $0: variable.parameter }
+
+  State: { $1: type }
+  Final: { $1: type }
+  Region: { $1: label }
+
+  While: { $1: function }
+  Run: { $1: function }
+  wholeNumber: number
+  On: { $1: function }
+  Do: { $0: function }
+  Bind: { $0: variable.parameter }
+  Goto_back: { $2: type }
+  Goto_fresh: { $0: type }
+  comparison: operator
+
+  Arg_named: { $0: property }
+  Arg_short: { $0: variable }
+  Case: { $1: constant }
+  Ref: { $0: variable, $2: property }
+
+format:
+  Then_go: { $1: spaced }
+  Ref: { $1: joined }
