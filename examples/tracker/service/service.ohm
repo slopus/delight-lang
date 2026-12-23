@@ -1,0 +1,25 @@
+// Entities, what may happen to them, and who may do it. The meaning is in README.md.
+
+Service <: Base {
+  Service = Decl*
+  Decl = EnumDecl | Mixin | Entity
+  Mixin = kw<"mixin"> ident "{" Column* "}"
+  Entity = kw<"entity"> ident With? Derive? "{" Item* "}"
+  With = kw<"with"> NonemptyListOf<ident, ",">
+  Derive = kw<"derive"> NonemptyListOf<ident, ",">
+
+  Item = Index | Flow | Allow | Column
+  Index = kw<"index"> NonemptyListOf<ident, ",">
+  Flow = kw<"flow"> ident "{" Step* "}"
+  Step = ident ":" NonemptyListOf<ident, "|"> "->" ident
+  Allow = kw<"allow"> NonemptyListOf<ident, ","> ":" NonemptyListOf<ident, "|">
+
+  Column = ident ":" ident "?"? Default? Option*
+  Default = "=" (literal | ident)
+  // A name before `:` is the next column, also when it is called `unique`.
+  Option = ~(ident ":") (Flag | Length | Range | Match)
+  Flag = kw<"unique"> | kw<"fixed"> | kw<"touch"> | kw<"cascade">
+  Length = kw<"length"> "(" number "," number ")"
+  Range = kw<"range"> "(" number "," number ")"
+  Match = kw<"match"> "(" string ")"
+}

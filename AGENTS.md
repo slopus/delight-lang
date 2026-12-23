@@ -14,16 +14,14 @@ Every project requirement must be documented in `INPUTS.md`.
 - `dsl/base/`: the grammar and mapping every DSL extends.
 - `dsl/<module>/`: one definition per DSL: `<module>.ohm`, `dsl.yaml` and
   `README.md`, the module's spec.
-- `examples/`: `.delight` files, and the `.json` and `.yaml` expected for each program;
-  `examples/flags/` is a definition outside `dsl/`. The twelve best-practice examples
-  each have their definition, a `by-hand/` version in TypeScript with tests, and
-  `diagnostics.test.ts`. Their README tables come from `npm run measure`.
+- `examples/`: `.delight` files with their expected `.json` and `.yaml`;
+  `examples/flags/` is a definition outside `dsl/`. `examples/tracker/` has a
+  generator, the same service written by hand, and a comparison of the two:
+  after a change to either, run `npm run examples`.
 - `happy/`: Happy's API (`happy/api/`) and its desktop app's state
   (`happy/desktop/`), described with the DSLs. They must compile without
   diagnostics.
-- `docs/`: the grammar decision, how to write definitions, the output format, and
-  `best-practices.md`, the lessons of the examples. Its table repeats their numbers:
-  change it when they change.
+- `docs/`: the grammar decision, how to write definitions, the output format.
 
 ## Rules
 
@@ -32,7 +30,7 @@ Every project requirement must be documented in `INPUTS.md`.
   language cannot say, extend that language generically in `src/`, document
   it in `docs/definitions.md` and test it; never special-case one module.
 - Specs stay shallow: a DSL says what, never how. No runtime, code generator
-  or network client lives here.
+  or network client lives here, except the generator of an example, in its folder.
 - A DSL change updates its `README.md` (declarations, AST, diagnostics), the
   cases in `test/diagnostics.test.ts` and the examples in the same commit.
   Regenerate expected output with `npm run update-expect` and read the diff.

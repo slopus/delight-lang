@@ -97,9 +97,7 @@ test('the generated grammars see what the Ohm grammars see', () => {
       const actual = [...tree.matchAll(/\((\w+) \[(\d+), (\d+)\]/g)].map((m) => `${m[1]} ${m[2]}:${m[3]}`);
       const nodes = actual.slice(1).filter((n) => !n.startsWith('comment '));
       const expected = ohmNodes(d, body);
-      // `on success` reads as an event in editors: a name of several words wins over a keyword (docs/highlighting.md).
-      const same = keyword === 'machine' ? (n: string) => !/^(on|success|failure|phrase) /.test(n) : () => true;
-      assert.deepEqual(nodes.filter(same).sort(), expected.filter(same), `${path}: ${keyword}`);
+      assert.deepEqual(nodes.sort(), expected, `${path}: ${keyword}`);
       count += nodes.length;
     }
   }

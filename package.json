@@ -18,7 +18,7 @@
     "binary": "node scripts/binary.ts",
     "generator": "node scripts/generator.ts",
     "generate": "node src/cli.ts generate -o tree-sitter delight/api delight/store",
-    "measure": "node scripts/measure.ts",
+    "examples": "node examples/tracker/generator/generate.ts examples/tracker/tracker.delight examples/tracker/generated/tracker.ts && node examples/tracker/compare/compare.ts",
     "format": "node src/cli.ts format examples happy",
     "check": "npm run typecheck && node src/cli.ts format --check examples happy && npm test"
   },

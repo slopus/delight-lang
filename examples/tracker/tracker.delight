@@ -1,0 +1,70 @@
+use "./service"
+
+service tracker
+
+enum Role { admin, member, guest }
+enum Status { open, active, done }
+enum Priority { low, normal, high }
+
+mixin Stamped {
+  createdAt: Timestamp = now
+  updatedAt: Timestamp = now touch
+}
+
+mixin Authored {
+  author: User = me
+}
+
+entity User with Stamped {
+  name: String length(1, 80)
+  email: String unique match("^[^@ ]+@[^@ ]+$")
+  role: Role = member
+
+  allow read: admin | member | guest
+  allow create, update, delete: admin
+}
+
+entity Project with Stamped derive history {
+  key: String unique fixed match("^[A-Z]{2,5}$")
+  name: String length(1, 80)
+  lead: User?
+  archived: Bool = false
+
+  allow read: admin | member | guest
+  allow create, delete: admin
+  allow update: admin | lead
+}
+
+entity Issue with Stamped, Authored derive history, trash {
+  project: Project fixed cascade
+  title: String length(1, 200)
+  body: String = "" length(0, 10000)
+  status: Status = open
+  priority: Priority = normal
+  assignee: User?
+  estimate: Int? range(1, 100)
+
+  index project, status
+  index assignee
+
+  flow status {
+    start: open -> active
+    finish: active -> done
+    reopen: active | done -> open
+  }
+
+  allow read: admin | member | guest
+  allow create, start, finish, reopen: admin | member
+  allow update, delete: admin | author
+}
+
+entity Comment with Stamped, Authored {
+  issue: Issue fixed cascade
+  body: String length(1, 5000)
+
+  index issue
+
+  allow read: admin | member | guest
+  allow create: admin | member
+  allow update, delete: admin | author
+}

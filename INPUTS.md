@@ -45,14 +45,14 @@ are in the git history.
 16. Delight is downloaded from this repository's GitHub Releases, as one self-contained binary per system. It is not published to npm. A GitHub Actions workflow, started by hand, builds, tries and publishes a release. See [docs/releasing.md](docs/releasing.md).
 17. Delight presents itself positively, in a voice people can rally around: it gives every domain a higher-level language of its own, in which anything can be expressed, and shares the meaning with every platform as data. It does not call itself an "anti-language". The README's first sentence says plainly what Delight does; the rest follows from it.
 
-## Best practices, by example
+## Examples with generators
 
-18. Twelve worked examples show best practices for making DSLs, each with its own definition under `examples/`: app UI, state machines, agents (a sophisticated one), a network protocol, actors, a messenger with sophisticated state, a distributed backend whose networking is hidden, a deckbuilder and a tower defense game (an engine's language made for one kind of game), events and reducers, durable workflows, and a multiplayer arena game.
-19. Each example explains how much simpler the DSL is than code, by comparing it with the same thing written by hand. The goal is ten times simpler. The numbers are measured and shown as they are, and the text says what an implementor still has to write.
-20. A guide draws the best practices together, such as when to use reducers and when state machines.
-21. The examples look good and are a pleasure to read. This comes before how small they are: someone who knows the domain, but not the language, understands a program in one reading.
-22. A file that is about one thing has no braces around it: a block's name alone on its line, such as `ui supper`, has the rest of the file.
-23. A program can be split over files by topic, with each file using the others' names as they are, without a prefix.
+18. A DSL defines something: its programs are compact, typed, formal definitions, not sentences. The twelve examples written as prose, and their guide, are removed.
+19. An example comes with a generator that turns the AST into code that runs. The same tests run against the generated code and against the same thing written by hand.
+20. The size compared is the code by hand against the DSL program plus its generator. The numbers are measured and shown as they are, also for how they change as the program grows.
+21. An example reduces the mistakes made while coding, and this is measured: the same kinds of mistake are put into the code by hand and into the program, and it is counted how many are caught before anything runs.
+22. The generator is flexible enough for metaprogramming: definitions can be made from other definitions, and a generator can derive new code from them.
+23. A file that is about one thing has no braces around it, and a program can be split over files that use each other's names without a prefix.
 
 ## Mistakes
 

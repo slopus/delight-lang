@@ -1,0 +1,373 @@
+delight: 2
+files:
+  - file: tracker.delight
+    uses:
+      - keyword: service
+        module: example/service
+    imports: []
+blocks:
+  - keyword: service
+    module: example/service
+    name: tracker
+    file: tracker.delight
+    doc: null
+    ast:
+      - kind: enum
+        name: Role
+        doc: null
+        members:
+          - kind: member
+            name: admin
+            doc: null
+            value: admin
+          - kind: member
+            name: member
+            doc: null
+            value: member
+          - kind: member
+            name: guest
+            doc: null
+            value: guest
+      - kind: enum
+        name: Status
+        doc: null
+        members:
+          - kind: member
+            name: open
+            doc: null
+            value: open
+          - kind: member
+            name: active
+            doc: null
+            value: active
+          - kind: member
+            name: done
+            doc: null
+            value: done
+      - kind: enum
+        name: Priority
+        doc: null
+        members:
+          - kind: member
+            name: low
+            doc: null
+            value: low
+          - kind: member
+            name: normal
+            doc: null
+            value: normal
+          - kind: member
+            name: high
+            doc: null
+            value: high
+      - kind: mixin
+        name: Stamped
+        columns:
+          - kind: column
+            name: createdAt
+            type: Timestamp
+            optional: false
+            default:
+              kind: default
+              value: now
+            options: []
+          - kind: column
+            name: updatedAt
+            type: Timestamp
+            optional: false
+            default:
+              kind: default
+              value: now
+            options:
+              - kind: touch
+      - kind: mixin
+        name: Authored
+        columns:
+          - kind: column
+            name: author
+            type: User
+            optional: false
+            default:
+              kind: default
+              value: me
+            options: []
+      - kind: entity
+        name: User
+        doc: null
+        with:
+          - Stamped
+        derive: []
+        columns:
+          - kind: column
+            name: name
+            type: String
+            optional: false
+            default: null
+            options:
+              - kind: length
+                min: 1
+                max: 80
+          - kind: column
+            name: email
+            type: String
+            optional: false
+            default: null
+            options:
+              - kind: unique
+              - kind: match
+                pattern: ^[^@ ]+@[^@ ]+$
+          - kind: column
+            name: role
+            type: Role
+            optional: false
+            default:
+              kind: default
+              value: member
+            options: []
+        indexes: []
+        flow: null
+        allow:
+          - kind: allow
+            actions:
+              - read
+            to:
+              - admin
+              - member
+              - guest
+          - kind: allow
+            actions:
+              - create
+              - update
+              - delete
+            to:
+              - admin
+      - kind: entity
+        name: Project
+        doc: null
+        with:
+          - Stamped
+        derive:
+          - history
+        columns:
+          - kind: column
+            name: key
+            type: String
+            optional: false
+            default: null
+            options:
+              - kind: unique
+              - kind: fixed
+              - kind: match
+                pattern: ^[A-Z]{2,5}$
+          - kind: column
+            name: name
+            type: String
+            optional: false
+            default: null
+            options:
+              - kind: length
+                min: 1
+                max: 80
+          - kind: column
+            name: lead
+            type: User
+            optional: true
+            default: null
+            options: []
+          - kind: column
+            name: archived
+            type: Bool
+            optional: false
+            default:
+              kind: default
+              value: false
+            options: []
+        indexes: []
+        flow: null
+        allow:
+          - kind: allow
+            actions:
+              - read
+            to:
+              - admin
+              - member
+              - guest
+          - kind: allow
+            actions:
+              - create
+              - delete
+            to:
+              - admin
+          - kind: allow
+            actions:
+              - update
+            to:
+              - admin
+              - lead
+      - kind: entity
+        name: Issue
+        doc: null
+        with:
+          - Stamped
+          - Authored
+        derive:
+          - history
+          - trash
+        columns:
+          - kind: column
+            name: project
+            type: Project
+            optional: false
+            default: null
+            options:
+              - kind: fixed
+              - kind: cascade
+          - kind: column
+            name: title
+            type: String
+            optional: false
+            default: null
+            options:
+              - kind: length
+                min: 1
+                max: 200
+          - kind: column
+            name: body
+            type: String
+            optional: false
+            default:
+              kind: default
+              value: ""
+            options:
+              - kind: length
+                min: 0
+                max: 10000
+          - kind: column
+            name: status
+            type: Status
+            optional: false
+            default:
+              kind: default
+              value: open
+            options: []
+          - kind: column
+            name: priority
+            type: Priority
+            optional: false
+            default:
+              kind: default
+              value: normal
+            options: []
+          - kind: column
+            name: assignee
+            type: User
+            optional: true
+            default: null
+            options: []
+          - kind: column
+            name: estimate
+            type: Int
+            optional: true
+            default: null
+            options:
+              - kind: range
+                min: 1
+                max: 100
+        indexes:
+          - - project
+            - status
+          - - assignee
+        flow:
+          kind: flow
+          column: status
+          steps:
+            - kind: step
+              name: start
+              from:
+                - open
+              to: active
+            - kind: step
+              name: finish
+              from:
+                - active
+              to: done
+            - kind: step
+              name: reopen
+              from:
+                - active
+                - done
+              to: open
+        allow:
+          - kind: allow
+            actions:
+              - read
+            to:
+              - admin
+              - member
+              - guest
+          - kind: allow
+            actions:
+              - create
+              - start
+              - finish
+              - reopen
+            to:
+              - admin
+              - member
+          - kind: allow
+            actions:
+              - update
+              - delete
+            to:
+              - admin
+              - author
+      - kind: entity
+        name: Comment
+        doc: null
+        with:
+          - Stamped
+          - Authored
+        derive: []
+        columns:
+          - kind: column
+            name: issue
+            type: Issue
+            optional: false
+            default: null
+            options:
+              - kind: fixed
+              - kind: cascade
+          - kind: column
+            name: body
+            type: String
+            optional: false
+            default: null
+            options:
+              - kind: length
+                min: 1
+                max: 5000
+        indexes:
+          - - issue
+        flow: null
+        allow:
+          - kind: allow
+            actions:
+              - read
+            to:
+              - admin
+              - member
+              - guest
+          - kind: allow
+            actions:
+              - create
+            to:
+              - admin
+              - member
+          - kind: allow
+            actions:
+              - update
+              - delete
+            to:
+              - admin
+              - author
+diagnostics: []

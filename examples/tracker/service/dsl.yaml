@@ -1,0 +1,60 @@
+module: example/service
+description: Entities, what may happen to them, and who may do it.
+grammar: service.ohm
+start: Service
+
+ast:
+  Service: $0
+  Mixin: { kind: mixin, name: $1, columns: $3 }
+  Entity:
+    kind: entity
+    name: $1
+    doc: $doc
+    with: { $or: [$2, []] }
+    derive: { $or: [$3, []] }
+    columns: { $filter: $5, kind: column }
+    indexes: { $filter: $5, kind: index, field: columns }
+    flow: { $single: $5, kind: flow }
+    allow: { $filter: $5, kind: allow }
+  With: $1
+  Derive: $1
+  Index: { kind: index, columns: $1 }
+  Flow: { kind: flow, column: $1, steps: $3 }
+  Step: { kind: step, name: $0, from: $2, to: $4 }
+  Allow: { kind: allow, actions: $1, to: $3 }
+  Column: { kind: column, name: $0, type: $2, optional: { $has: $3 }, default: $4, options: $5 }
+  Default: { kind: default, value: $1 }
+  Flag: { kind: $0 }
+  Length: { kind: length, min: $2, max: $4 }
+  Range: { kind: range, min: $2, max: $4 }
+  Match: { kind: match, pattern: $2 }
+
+checks:
+  - { unique: name, on: entity, namespace: types, declare: type, export: shared }
+  - { unique: name, on: mixin, declare: mixin, export: shared }
+  - { unique: name, on: column, within: [entity, mixin] }
+  - { unique: name, on: step, within: flow }
+  - { ref: "with[*]", on: entity, to: mixin }
+  - ref: type
+    on: column
+    to: type
+    builtins: { String: 0, Int: 0, Bool: 0, Timestamp: 0, Json: 0 }
+  - { unused: name, on: mixin, by: { on: entity }, severity: warning }
+
+highlight:
+  Mixin: { $1: type }
+  Entity: { $1: type }
+  With: { $1: type }
+  Derive: { $1: function }
+  Index: { $1: property }
+  Flow: { $1: property }
+  Step: { $0: function, $2: constant, $4: constant }
+  Allow: { $1: function, $3: constant }
+  Column:
+    $0: property
+    $2: [{ in: [String, Int, Bool, Timestamp, Json], as: type.builtin }, type]
+  Default: { $1: constant }
+
+format:
+  Column: { $3: attached }
+  Step: { $3: spaced }
