@@ -30,14 +30,14 @@ ast:
     failure: { kind: asUsual, rule: failure }
     mailbox: { kind: asUsual, rule: mailbox }
     sleeps: { kind: asUsual, rule: sleeps }
+  keyName: $text
   Waits: { kind: waits, name: $7 }
   Group: { kind: group, name: $2, of: $4 }
   Saved: { kind: saved, values: $2 }
   Awake: { kind: awake, values: $4 }
-  Memory_first: { kind: memory, name: $0, each: $1, first: $2 }
-  Memory_each: { kind: memory, name: $0, each: $1, first: null }
-  Memory_plain: { kind: memory, name: $0, each: null, first: null }
-  Each: { kind: each, name: $2 }
+  Memory_each: { kind: memory, name: { $get: $0, field: name }, each: { $get: $0, field: each }, first: $1 }
+  Memory_plain: { kind: memory, name: $0, each: null, first: $1 }
+  nameForEach: { name: $0, each: { kind: each, name: $2 } }
   First: $3
 
   Hears:
@@ -74,8 +74,9 @@ ast:
   OnAnswer_with: { kind: onAnswer, answer: $1, with: $2, do: $3 }
   OnAnswer_plain: { kind: onAnswer, answer: $1, with: [], do: $2 }
   Remember: { kind: remember, values: $1 }
-  Kept_each: { kind: kept, name: $0, for: $1 }
-  Kept_plain: { kind: kept, name: $0, for: null }
+  Kept: { kind: kept, name: { $get: $0, field: name }, for: { $get: $0, field: for } }
+  keptPlain: { name: $0, for: null }
+  nameForThe: { name: $0, for: $2 }
   Forget: { kind: forget, name: { $get: $1, field: name }, for: { $get: $1, field: for } }
   Start: { kind: join, group: $1, about: $2 }
   Stop: { kind: leave, group: $1, about: $2 }
@@ -94,16 +95,13 @@ ast:
   Now: { kind: fromNow, ms: 0 }
   Nobody: { kind: nobody }
   Use: { kind: use, name: $1, for: $2 }
-  UseEnd_each: { kind: use, name: $0, for: $1 }
+  UseEnd_each: { kind: use, name: { $get: $0, field: name }, for: { $get: $0, field: for } }
   UseEnd_plain: { kind: use, name: $1, for: null }
   For: $1
-  ForEnd: $1
   The: $1
   TheEnd: $1
   TheName: { kind: the, name: $text, of: $1 }
-  nameEnd: $0
-  nameEnd_many: { kind: the, name: $text, of: $6 }
-  nameEnd_one: { kind: the, name: $text, of: $0 }
+  nameEnd: { kind: the, name: $text, of: $3 }
 
   Usual:
     kind: usual
@@ -128,7 +126,7 @@ ast:
     answers: { $or: [$2, []] }
     do: []
   Replies: $1
-  Word_choice: { kind: value, name: $0, doc: $doc, type: one of, cases: $5, of: null, lastWord: null, workedOutFrom: [] }
+  Word_choice: { kind: value, name: { $get: $0, field: name }, doc: $doc, type: one of, cases: $5, of: null, lastWord: null, workedOutFrom: [] }
   Word_actor:
     kind: value
     name: { $get: $0, field: name }
@@ -136,18 +134,20 @@ ast:
     type: actor
     cases: []
     of: $3
-    lastWord: { $get: $0, field: of }
+    lastWord: { $get: $0, field: last }
     workedOutFrom: []
   Input: { kind: input, name: $0 }
-  Word_rule: { kind: value, name: $0, doc: $doc, type: $2, cases: [], of: null, lastWord: null, workedOutFrom: $7 }
-  Word_plain: { kind: value, name: $0, doc: $doc, type: $2, cases: [], of: null, lastWord: null, workedOutFrom: [] }
-  Sort_number: number
-  Sort_time: time
-  Sort_money: money
-  Sort_text: text
+  Word_rule: { kind: value, name: { $get: $0, field: name }, doc: $doc, type: $2, cases: [], of: null, lastWord: null, workedOutFrom: $7 }
+  Word_plain: { kind: value, name: { $get: $0, field: name }, doc: $doc, type: $2, cases: [], of: null, lastWord: null, workedOutFrom: [] }
+  WordName: { name: $text, last: $1 }
+  sort: $0
+  sort_number: number
+  sort_time: time
+  sort_money: money
+  sort_text: text
   Case: { kind: case, name: $0 }
 
-  Duration: { $duration: $text }
+  time: { $duration: $text }
   wholeNumber: { $number: $text }
   ValueName: $text
   MessageName: $text
@@ -329,10 +329,10 @@ checks:
 
 # Actors are types, messages are functions, and what is known is a variable.
 highlight:
-  Key: { $1: type, $4: variable.parameter }
+  Key: { $1: type }
+  keyName: variable.parameter
   Waits: { $7: type }
   Group: { $2: label, $4: type }
-  Each: { $2: variable.parameter }
   MessageName: function
   AnswerName: string
   From: { $2: type }
@@ -345,16 +345,20 @@ highlight:
   Start: { $1: label }
   Stop: { $1: label }
   TheName: type
-  nameEnd_many: type
-  nameEnd_one: type
+  nameEnd: type
+  nameForEach: variable.parameter
+  nameForThe: variable.parameter
   Memory_plain: { $0: variable.parameter }
-  Kept_plain: { $0: variable.parameter }
+  keptPlain: variable.parameter
   UseEnd_plain: { $1: variable.parameter }
   ValueName: variable.parameter
+  WordName: variable.parameter
   Outside: { $1: type }
   Word_actor: { $3: type }
   Case: { $0: constant }
   Nobody: constant.builtin
   Now: constant.builtin
   wholeNumber: number
-  unit: number
+  time: number
+  sort_number: keyword
+  sort_time: keyword

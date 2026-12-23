@@ -151,7 +151,7 @@ that a forgotten "on no answer" is an error.
 | In Delight | 278 | 1136 |
 | By hand, in TypeScript | 552 | 5440 |
 | **By hand / Delight** | **2.0x** | **4.8x** |
-| The DSL's definition, written once | 438 | 4519 |
+| The DSL's definition, written once | 444 | 4603 |
 <!-- /measure -->
 
 Tokens are the fairer number. The program has one idea on each line, so it has many
