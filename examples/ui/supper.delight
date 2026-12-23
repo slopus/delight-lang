@@ -1,0 +1,169 @@
+// Supper: the recipes a household cooks, what is for dinner this week, and
+// what to buy for it.
+
+use "./ui"
+
+ui supper {
+  theme {
+    accent: "#A63C12" dark "#FFB59A"
+    danger: "#B3261E" dark "#F2B8B5"
+    text: "#231A16" dark "#F1DFD8"
+    muted: "#6B5A52" dark "#BFA9A0"
+    surface: "#FFF8F5" dark "#1A110E"
+    spacing: 8
+    corner: 12
+  }
+
+  phone { tabs: bar, pages: push, forms: sheet, cards: column }
+  desktop { tabs: sidebar, pages: beside, forms: dialog, cards: grid }
+
+  screen Today "Today" icon sun {
+    show tonight
+    show favourites
+    button "See the week" icon calendar opens Plan
+  }
+  screen Recipes "Recipes" icon book {
+    primary "New recipe" icon add opens editRecipe
+    show recipes
+  }
+  screen Plan "Plan" icon calendar {
+    primary "Plan a meal" icon add opens planMeal
+    show week
+  }
+  screen Shopping "Shopping" icon basket {
+    primary "Add an item" icon add opens addItem
+    button "Clear bought items" icon check sends clearBought
+    show shopping
+  }
+
+  choice Tag { quick "Quick", vegetarian "Vegetarian", comfort "Comfort food", baking "Baking" }
+  choice Slot { lunch "Lunch", dinner "Dinner" }
+  choice Aisle { produce "Fruit and vegetables", dairy "Dairy", pantry "Pantry", other "Everything else" }
+
+  thing Recipe named .name {
+    name: Text(..80) "Name"
+    photo: Image? "Photo"
+    minutes: Number(1..600) = 30 "Time" unit "min"
+    serves: Number(1..20) = 4 "Serves"
+    tags: [Tag]? "Tags"
+    ingredients: [Text](..60) "Ingredients"
+    steps: [Text](..40) "Method"
+    favourite: Bool = false "Favourite"
+
+    row {
+      picture: .photo
+      detail: .minutes "· serves" .serves
+      toggle .favourite icon heart sends starRecipe
+      opens: recipe
+    }
+
+    list recipes "All recipes" as cards {
+      search: .name .ingredients
+      filter: .tags
+      loading: "Loading your recipes"
+      empty: "No recipes yet" "Start with one you know by heart." button "New recipe" opens editRecipe
+      unmatched: "No recipe matches" "Try fewer words or another tag."
+      failed: "Your recipes did not load"
+    }
+
+    /// The recipes marked as a favourite.
+    list favourites "Favourites" as cards {
+      loading: "Loading your favourites"
+      empty: "No favourites yet" "Tap the heart on a recipe you love."
+      failed: "Your favourites did not load"
+    }
+
+    page recipe {
+      picture: .photo
+      facts: .minutes .serves .tags
+      primary "Plan this" icon calendar opens planMeal
+      toggle .favourite icon heart sends starRecipe
+      button "Edit" icon edit opens editRecipe
+      button "Delete" icon delete sends deleteRecipe
+      bullets: .ingredients
+      steps: .steps
+      loading: "Opening the recipe"
+      gone: "This recipe was deleted"
+      failed: "The recipe did not load"
+    }
+
+    form editRecipe "New recipe" editing "Edit recipe" {
+      skips: .favourite
+      submit "Save recipe" sends saveRecipe
+      unsaved: "Discard what you wrote?"
+    }
+
+    action saveRecipe { done: "Recipe saved", failed: "The recipe was not saved" }
+    action starRecipe { failed: "Your favourites did not change" }
+    action deleteRecipe destroys {
+      confirm: "Delete this recipe?" "Meals planned with it are removed too."
+      done: "Recipe deleted"
+      failed: "The recipe was not deleted"
+    }
+  }
+
+  thing Meal named .recipe {
+    recipe: one of recipes "Recipe"
+    day: Date "Day"
+    slot: Slot = dinner "Meal"
+    serves: Number(1..20) = 4 "Serves"
+
+    row {
+      detail: .slot "· serves" .serves
+      button "Take off the plan" icon close sends unplanMeal
+      opens: recipe
+    }
+
+    /// Dinner today.
+    list tonight "Tonight" {
+      loading: "Checking the plan"
+      empty: "Nothing planned for tonight" button "Plan a meal" opens planMeal
+      failed: "Tonight's plan did not load"
+    }
+
+    /// The next seven days, in order.
+    list week "This week" {
+      group: .day
+      loading: "Loading the week"
+      empty: "An open week" "Pick a recipe and a day to begin." button "Plan a meal" opens planMeal
+      failed: "The plan did not load"
+    }
+
+    form planMeal "Plan a meal" {
+      submit "Add to the plan" sends saveMeal
+    }
+
+    action saveMeal { done: "Added to the plan", failed: "The meal was not planned" }
+    action unplanMeal { failed: "The meal is still on the plan" }
+  }
+
+  thing Item named .name .amount {
+    name: Text(..60) "Item"
+    amount: Text(..20)? "Amount"
+    aisle: Aisle = other "Aisle"
+    bought: Bool = false "Bought"
+
+    row { toggle .bought sends tickItem }
+
+    /// Everything to buy, in the order of the aisles.
+    list shopping "Shopping list" {
+      group: .aisle
+      loading: "Loading your list"
+      empty: "Nothing to buy" "What you plan and add shows up here." button "Add an item" opens addItem
+      failed: "Your list did not load"
+    }
+
+    form addItem "Add an item" {
+      skips: .bought
+      submit "Add to the list" sends saveItem
+    }
+
+    action saveItem { failed: "The item was not added" }
+    action tickItem { failed: "The item did not change" }
+  }
+
+  command clearBought destroys {
+    confirm: "Clear bought items?" "They leave the list for everyone at home."
+    failed: "The list did not change"
+  }
+}

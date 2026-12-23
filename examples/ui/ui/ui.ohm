@@ -1,0 +1,109 @@
+// acme/ui: what an app shows, and what a person can do with it.
+// The meaning of every declaration is in README.md.
+
+Ui <: Base {
+  Ui = Decl*
+  Decl = Theme | Layout | Screen | Choice | Thing | Command
+
+  // Raw values live here and nowhere else.
+  Theme = kw<"theme"> "{" Opt<Token>* "}"
+  Token = tone ":" string kw<"dark"> string  -- colour
+        | measure ":" number  -- size
+  tone = kw<"accent"> | kw<"danger"> | kw<"text"> | kw<"muted"> | kw<"surface">
+  measure = kw<"spacing"> | kw<"corner">
+
+  Layout = device LayoutBody
+  LayoutBody = "{" Opt<LayoutOption>* "}"
+  device = kw<"phone"> | kw<"desktop">
+  LayoutOption = kw<"tabs"> ":" (kw<"bar"> | kw<"sidebar">)  -- tabs
+               | kw<"pages"> ":" (kw<"push"> | kw<"beside">)  -- pages
+               | kw<"forms"> ":" (kw<"sheet"> | kw<"dialog">)  -- forms
+               | kw<"cards"> ":" (kw<"column"> | kw<"grid">)  -- cards
+
+  Screen = kw<"screen"> ident string Icon "{" Opt<ScreenPart>* "}"
+  ScreenPart = Show | Button
+  Show = kw<"show"> ident
+
+  Choice = kw<"choice"> ident "{" Opt<ChoiceOption>* "}"
+  ChoiceOption = ident string
+
+  // Everything about one kind of thing: its fields, and how it is shown one
+  // among many, many together, alone, and while it is edited.
+  Thing = kw<"thing"> ident kw<"named"> Words "{" Opt<ThingPart>* "}"
+  ThingPart = Row | ThingList | Page | Form | Action | ThingField
+
+  // `minutes: Number(1..600) = 30 "Time" unit "min"`
+  ThingField = ident ":" FieldType Start? string? Unit?
+  Start = "?"  -- optional
+        | "=" (literal | ident)  -- default
+  Unit = kw<"unit"> string
+  FieldType = kw<"one"> kw<"of"> ident  -- pick
+            | "[" ident "]" Range?  -- many
+            | ident Range?  -- one
+  Range = "(" number? ".." number? ")"
+
+  Row = kw<"row"> RowBody
+  RowBody = "{" Opt<RowPart>* "}"
+  RowPart = RowOption | RowControl
+  RowControl = Toggle | Button
+  RowOption = kw<"detail"> ":" Words  -- detail
+            | kw<"picture"> ":" Named  -- picture
+            | kw<"opens"> ":" ident  -- opens
+
+  ThingList = kw<"list"> ident string (kw<"as"> (kw<"rows"> | kw<"cards">))? ListBody
+  ListBody = "{" Opt<ListOption>* "}"
+  ListOption = kw<"search"> ":" Named+  -- search
+             | kw<"filter"> ":" Named  -- filter
+             | kw<"group"> ":" Named  -- group
+             | kw<"unmatched"> ":" Message  -- unmatched
+             | kw<"empty"> ":" Message  -- empty
+             | WaitState  -- wait
+
+  Page = kw<"page"> ident PageBody
+  PageBody = "{" Opt<PagePart>* "}"
+  PagePart = PageOption | PageElement
+  PageOption = kw<"gone"> ":" Message  -- gone
+             | WaitState  -- wait
+  PageElement = Shown | Toggle | Button
+  Shown = kw<"picture"> ":" Named  -- picture
+        | kw<"facts"> ":" Named+  -- facts
+        | kw<"bullets"> ":" Named  -- bullets
+        | kw<"steps"> ":" Named  -- steps
+
+  // What everything that waits for data has to say.
+  WaitState = kw<"loading"> ":" string  -- loading
+            | kw<"failed"> ":" Message  -- failed
+  Message = string string? Offer?
+  Offer = kw<"button"> string? Icon? Opens
+
+  Form = kw<"form"> ident string (kw<"editing"> string)? FormBody
+  FormBody = "{" Opt<FormOption>* "}"
+  FormOption = kw<"skips"> ":" Named+  -- skips
+             | kw<"unsaved"> ":" string  -- unsaved
+             | kw<"submit"> string Sends  -- submit
+
+  // An action is about one thing; a command is about none.
+  Action = kw<"action"> ident destroys? Outcome
+  Command = kw<"command"> ident destroys? Outcome
+  destroys = kw<"destroys">
+  Outcome = "{" Opt<OutcomeOption>* "}"
+  OutcomeOption = kw<"confirm"> ":" string string?  -- confirm
+                | kw<"done"> ":" string  -- done
+                | kw<"failed"> ":" string  -- failed
+
+  Toggle = kw<"toggle"> Named Icon? Sends
+  Button = Emphasis string? Icon? Target
+  Emphasis = kw<"primary">  -- primary
+           | kw<"button">  -- normal
+  Target = Opens  -- opens
+         | Sends  -- sends
+  Opens = kw<"opens"> ident
+  Sends = kw<"sends"> ident
+  Icon = kw<"icon"> ident
+
+  // Text made of fields and words, joined by spaces: `.minutes "· serves" .serves`.
+  Words = (fieldRef | string)+
+  // `.name`: a field of the thing being shown.
+  fieldRef = "." ident
+  Named = fieldRef
+}
