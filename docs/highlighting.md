@@ -89,6 +89,9 @@ itself, or `~x any` where `x` is more than one character.
   a query cannot follow the `use` line.
 - Leaving out `~x` makes the generated grammar accept a little more than Ohm.
   Diagnostics come from the toolkit, never from an editor's tree.
+- Where a grammar allows both a keyword and a name of several words, an editor
+  may see the name. In `examples/machine`, the `success` of `on success` gets the
+  colour of an event.
 - It makes grammars, not editor plugins: point an editor at the folders in
   `tree-sitter/`.
 

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 
 import type { Node } from 'ohm-js';
@@ -18,7 +18,9 @@ import { highlightsSource, languageName, writeTreeSitter } from '../src/tree-sit
 const root = join(import.meta.dirname, '..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
 const definitions = [loadDefinition(join(root, 'dsl/api')), loadDefinition(join(root, 'dsl/store'))];
-const flags = loadDefinition(join(root, 'examples/flags/flags'));
+/** The examples' own definitions, and their files. */
+const examples = readdirSync(join(root, 'examples'), { recursive: true, encoding: 'utf8' }).sort();
+const own = examples.filter((f) => f.endsWith('dsl.yaml')).map((f) => loadDefinition(join(root, 'examples', dirname(f))));
 
 mkdirSync(join(root, '.context'), { recursive: true });
 const temp = mkdtempSync(join(root, '.context/tree-sitter-'));
@@ -36,7 +38,11 @@ function run(folder: string, ...args: string[]): string {
 
 /** The bodies of the blocks of a file, by keyword. */
 function blocks(path: string): { keyword: string; body: string }[] {
-  return [...read(path).matchAll(/^(\w+) \w+ \{\n([\s\S]*?)^\}/gm)].map((m) => ({ keyword: m[1]!, body: m[2]! }));
+  const source = read(path);
+  // A block alone on its line has the rest of the file.
+  const whole = /^(?!use |import )(\w+) \w+\n([\s\S]*)/m.exec(source);
+  if (whole) return [{ keyword: whole[1]!, body: whole[2]! }];
+  return [...source.matchAll(/^(\w+) \w+ \{\n([\s\S]*?)^\}/gm)].map((m) => ({ keyword: m[1]!, body: m[2]! }));
 }
 
 /** Every node of the Ohm parse that tree-sitter shows too, as `name line:byte`. */
@@ -70,10 +76,10 @@ function ohmNodes(d: Definition, src: string): string[] {
 const samples = (process.env['ALL_HAPPY']
   ? (['api', 'desktop'] as const).flatMap((dir) => readdirSync(join(root, 'happy', dir)).map((f) => `happy/${dir}/${f}`))
   : ['happy/api/common.delight', 'happy/api/network.delight', 'happy/api/tasks.delight', 'happy/desktop/feed.delight', 'happy/desktop/workspace.delight']
-).concat('examples/todos/app.delight', 'examples/flags/app.delight');
+).concat(examples.filter((f) => f.endsWith('.delight')).map((f) => `examples/${f}`));
 
 before(() => {
-  writeTreeSitter(temp, [...definitions, flags]);
+  writeTreeSitter(temp, [...definitions, ...own]);
   // A theme that has every colour a definition may use.
   const theme = Object.fromEntries(COLOURS.map((c) => [c, '#808080']));
   writeFileSync(join(temp, 'config.json'), JSON.stringify({ 'parser-directories': [], theme }));
@@ -84,13 +90,16 @@ test('the generated grammars see what the Ohm grammars see', () => {
   for (const path of samples) {
     assert.doesNotMatch(run(join(temp, 'delight'), 'parse', '-p', '.', join(root, path)), /ERROR|MISSING/, path);
     for (const { keyword, body } of blocks(path)) {
-      const d = [...definitions, flags].find((x) => x.module.endsWith(`/${keyword}`))!;
+      const d = [...definitions, ...own].find((x) => basename(x.path) === keyword)!;
       const file = join(temp, 'block.txt');
       writeFileSync(file, body);
       const tree = run(join(temp, languageName(d.module)), 'parse', '-p', '.', file);
       const actual = [...tree.matchAll(/\((\w+) \[(\d+), (\d+)\]/g)].map((m) => `${m[1]} ${m[2]}:${m[3]}`);
       const nodes = actual.slice(1).filter((n) => !n.startsWith('comment '));
-      assert.deepEqual(nodes.sort(), ohmNodes(d, body), `${path}: ${keyword}`);
+      const expected = ohmNodes(d, body);
+      // `on success` reads as an event in editors: a name of several words wins over a keyword (docs/highlighting.md).
+      const same = keyword === 'machine' ? (n: string) => !/^(on|success|failure|phrase) /.test(n) : () => true;
+      assert.deepEqual(nodes.filter(same).sort(), expected.filter(same), `${path}: ${keyword}`);
       count += nodes.length;
     }
   }
@@ -100,7 +109,13 @@ test('the generated grammars see what the Ohm grammars see', () => {
 test('everything in a file is coloured', () => {
   for (const path of samples) {
     const html = run(temp, 'highlight', '--html', '--layout', 'fragment', join(root, path));
-    const rest = html.replace(/<span class=['"][^'"]+['"]>[^<]*<\/span>/g, '').replace(/<[^>]*>/g, '');
+    // Colours may be inside others, such as a name in a string.
+    let rest = html;
+    for (let before = ''; before !== rest; ) {
+      before = rest;
+      rest = rest.replace(/<span class=['"][^'"]+['"]>[^<]*<\/span>/g, '');
+    }
+    rest = rest.replace(/<[^>]*>/g, '');
     assert.equal(rest.trim(), '', path);
   }
 });

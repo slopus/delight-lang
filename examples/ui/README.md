@@ -113,7 +113,7 @@ serves is a number {
 | In Delight | 289 | 725 |
 | By hand, in TypeScript | 718 | 6336 |
 | **By hand / Delight** | **2.5x** | **8.7x** |
-| The DSL's definition, written once | 916 | 8390 |
+| The DSL's definition, written once | 914 | 8384 |
 <!-- /measure -->
 
 Lines show a small difference on purpose. The language puts one idea on a line,
