@@ -199,8 +199,8 @@ a change costs, and in the mistakes that are found before anything runs.
 
 [happy/](happy/README.md) uses both DSLs at full size: every API Happy serves,
 and the state of its desktop app on top of it. [happy/sync](happy/sync/README.md)
-is a program: the reducer that keeps the desktop the same as the server, with its
-logic in Delight, tested on hundreds of simulated bad networks.
+is a program: the reducer that keeps the desktop the same as the server, declared
+in 160 lines and tested on hundreds of simulated bad networks.
 
 ## Make your own DSL
 

@@ -1,71 +1,80 @@
-// State, what changes it, and the code that does. The meaning is in README.md.
+// What an app keeps the same as its server, and the decisions that are its own. The meaning is in
+// README.md; how it is done is in library/.
 
 Reducer <: Base {
   Reducer = Decl*
-  Decl = Alias | Const | State | After | Resource | On | Action | Read | Write | Timer | Step | View | Fn
+  Decl = Feed | OneValue | State | Resource | Table | Opened | Read | On | View
 
-  Alias = kw<"type"> ident "=" Type
-  Const = kw<"const"> ident "=" Expr
+  // The one feed of events, and what is read first and after events were lost.
+  Feed = kw<"feed"> ident "=" Request "{" (Draining | Fill)* "}"
+  Draining = kw<"draining"> qualified
+  // `agents <- subagents`: that field of the answer goes there. Alone, the field has the same name.
+  Fill = ident Source?
+  Source = "<-" ident
+
+  // Read whole, and again on an event.
+  OneValue = kw<"value"> ident ":" Type "=" Request kw<"on"> qualified
   State = kw<"state"> "{" StateField* "}"
   StateField = ident ":" Type "=" Expr
-  // The state field that holds the cursor of the last event; older events change nothing.
-  After = kw<"events"> kw<"after"> ident
 
   Resource = kw<"resource"> ident ":" Type "{" ResourceItem* "}"
-  ResourceItem = Created | Updated | Removed | ReadBy | Gap | Nested | Keep
+  ResourceItem = Created | Updated | Removed | ReadBy | Missed | Nested | Keep
   Created = kw<"created"> qualified "->" ident
   Updated = kw<"updated"> qualified "->" ident
   Removed = kw<"removed"> qualified "->" ident
-  ReadBy = kw<"read"> qualified "->" ident Then?
-  Then = kw<"then"> "(" Param ")" Block
-  Gap = kw<"gap"> "(" Param ")" Block
+  ReadBy = kw<"read"> qualified "->" ident
+  Missed = kw<"missed"> ident "(" ident ")"
   Nested = kw<"nested"> ident "->" ident
   Keep = kw<"keep"> ident
 
-  On = kw<"on"> NonemptyListOf<qualified, ","> "(" Param ")" Scope? Block
-  Action = kw<"action"> ident Params Scope? Block
-  Step = kw<"step"> ident Params Scope? Block
-  Timer = kw<"timer"> ident Params kw<"after"> Expr Scope? Block
-  Read = kw<"read"> ident Params "=" Request "{" Outcome* "}"
-  Write = kw<"write"> ident Params Lane? "=" Request "{" Outcome* "}"
-  Lane = kw<"per"> ident
-  Request = qualified "(" Items<ObjectItem> ")"
-  Outcome = Replay | Done | Failed
-  Replay = kw<"replay"> Replayed?
-  Replayed = ident "[" Expr "]"
-  Done = kw<"done"> "(" Param ")" Scope? Block
-  Failed = kw<"failed"> "(" Param ")" Scope? Block
+  // Values without a version of their own, by a field of the value or of the event.
+  Table = kw<"table"> ident ":" Type kw<"by"> ident "{" TableItem* "}"
+  TableItem = Updated | Removed | Beside | Newest
+  // The answer to reading that resource has it too.
+  Beside = kw<"beside"> ident "<-" ident
+  Newest = kw<"newest"> ident
 
-  Fn = kw<"fn"> ident Params ":" Type Block
+  Opened = kw<"opened"> ident "(" Param ")" kw<"of"> ident "{" OpenedItem* "}"
+  OpenedItem = Timeline | Saved | ReadIn | OpenedField
+  OpenedField = ident ":" Type "=" Expr (From | Latest)?
+  From = kw<"from"> qualified
+  Latest = kw<"latest"> Lambda
+  Saved = kw<"saved"> OpenedField "{" Typed Save "}"
+  Typed = kw<"action"> ident "(" TypedParam ")" "=>" Expr
+  Save = kw<"after"> duration kw<"write"> ident "=" Request
+  ReadIn = kw<"read"> ident "=" Request Answer
+  Timeline = kw<"timeline"> ident ":" Type kw<"in"> Type "{" TimelineItem* "}"
+  TimelineItem = Pages | Rule | Accepted | Send | Follow
+  Pages = kw<"pages"> ident "(" Param ")" "=" Request
+  Follow = followWord qualified
+  followWord = kw<"started"> | kw<"boundary"> | kw<"finished"> | kw<"created"> | kw<"updated"> | kw<"partial"> | kw<"delta"> | kw<"deleted">
+  Rule = ruleWord Lambda
+  ruleWord = kw<"streams"> | kw<"running"> | kw<"resting">
+  Accepted = kw<"accepted"> ObjectOfExpr
+  Send = kw<"action"> ident Params "=>" Expr kw<"write"> ident "=" Request
+
+  Read = kw<"read"> ident Params "=" Request Answer
+  Answer = "{" (Done | Fill)* "}"
+  Done = kw<"done"> "(" Param ")" Block
+  Request = qualified "(" Items<ObjectItem> ")"
+
+  On = kw<"on"> qualified "(" Param ")" Block
   // Without a type it returns what its code does.
   View = kw<"view"> ident Params OfType? Block
 
   Params = "(" Items<TypedParam> ")"
   TypedParam = ident ":" Type
   Param = ident
-  Scope = kw<"in"> ident "[" Expr "]" kw<"as"> ident
 
   Block = "{" Statement* "}"
-  Statement = Let | Var | If | For | Return | Start | Stop | Delete | Table | Assign | Do
-  Let = kw<"let"> ident OfType? "=" Expr Otherwise?
+  Statement = Let | If | Return | Start | Assign
+  Let = kw<"let"> ident OfType? "=" Expr
   OfType = ":" Type
-  Otherwise = kw<"else"> Block
-  Var = kw<"var"> ident ":" Type "=" Expr
   If = kw<"if"> Expr Block Else?
   Else = kw<"else"> (If | Block)
-  For = kw<"for"> ident Second? kw<"in"> Expr Block
-  Second = "," ident
   Return = kw<"return"> Expr?
   Start = kw<"start"> ident "(" Items<Expr> ")"
-  Stop = kw<"stop"> ident "(" Items<Expr> ")"
-  Delete = kw<"delete"> Place
-  Table = tableWord ident "(" Expr ")"
-  tableWord = kw<"put"> | kw<"reset"> | kw<"reread"> | kw<"again">
-  Assign = Place "=" Expr
-  Do = ident "(" Items<Expr> ")"
-  Place = Place "." name  -- member
-        | Place "[" Expr "]"  -- index
-        | Ref
+  Assign = ident "=" Expr
 
   Expr = Lambda | Choose | Or
   Lambda = Param "=>" Expr
@@ -106,6 +115,5 @@ Reducer <: Base {
 
   ident := ~reserved name
   reserved = kw<"if"> | kw<"then"> | kw<"else"> | kw<"and"> | kw<"or"> | kw<"not"> | kw<"true"> | kw<"false"> | kw<"null">
-           | kw<"let"> | kw<"var"> | kw<"for"> | kw<"in"> | kw<"as"> | kw<"return"> | kw<"start"> | kw<"stop">
-           | kw<"delete"> | kw<"put"> | kw<"reset"> | kw<"reread"> | kw<"again">
+           | kw<"let"> | kw<"return"> | kw<"start"> | kw<"from"> | kw<"latest">
 }

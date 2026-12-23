@@ -2,7 +2,7 @@
 // calls `act`; `server` is the only thing that touches the network.
 
 import { type Action, initial, type Input, reduce, type Snapshot, type State } from './generated/sync.ts';
-import type { Effect, FeedEvent, Problem, Request } from './generator/runtime.ts';
+import type { Effect, FeedEvent, Problem, Request } from './library/runtime.ts';
 
 /** One item of the feed, as the desktop's client gives them (`HappyAgentClient.updates`). */
 export type Update =

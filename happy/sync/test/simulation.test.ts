@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { type Action, initial, type Input, openQuestion, reduce, type Snapshot, transcript } from '../generated/sync.ts';
-import type { Effect } from '../generator/runtime.ts';
+import type { Effect } from '../library/runtime.ts';
 import { FakeServer, type Json } from './server.ts';
 
 const RUNS = Number(process.env['RUNS'] ?? 300);
@@ -166,7 +166,7 @@ function simulate(seed: number): { lost: number; reads: number; repairs: number 
 test(`${RUNS} simulated days on a bad network end with what the server has`, () => {
   const total = { lost: 0, reads: 0, repairs: 0 };
   // The others found a mistake once that few do.
-  const seeds = [...Array.from({ length: RUNS }, (_, i) => FROM + i), 41385, 58115, 75733];
+  const seeds = [...Array.from({ length: RUNS }, (_, i) => FROM + i), 41385, 58115, 75733, 194812];
   for (const seed of seeds) {
     const seen = simulate(seed);
     for (const k of Object.keys(total) as (keyof typeof total)[]) total[k] += seen[k];

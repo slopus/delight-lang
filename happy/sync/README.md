@@ -1,8 +1,9 @@
 # The desktop's data sync, as a reducer
 
-What Happy's desktop app does to stay the same as the server, written in Delight
-with all of its logic: which events change what, how text streams in, what is
-read again when something was missed, and what happens to a message one sends.
+What Happy's desktop app does to stay the same as the server, in 160 lines of
+Delight. They say what is Happy's: what is read, which events change it, what is
+sent. How it is done, such as merging streamed text or finding out that an event
+was missed, is in a [library](library), written once.
 
 ```
 (state, input) → state, effects
@@ -13,30 +14,28 @@ An effect is a request, a timer, or stopping one. The reducer does nothing
 itself, so it can be tested without a network, a clock or a UI.
 
 ```delight
-/// A message sent shows at once, and one at a time goes to the server.
-action send(agentId: String, id: String, text: String, mode: api.common.MessageMode) in sessions[agentId] as s {
-  …
-  s.messages[id] = { ...unknown(null), message, sending: { error: null } }
-  start post(agentId, id, text, mode)
-}
+opened sessions(agentId) of agents {
+  context: api.usage.AgentContextUsage? = null from api.events.AgentContextUpdated
 
-on api.events.MessageDelta(e) in sessions[e.agentId] as s {
-  let held = s.messages[e.messageId] ?? unknown(e.runId)
-  if held.status != "live" {
-    return
+  read overview = api.agents.getAgentBootstrap(agentId) {
+    agents <- agent
+    agents <- subagents
+    processes
+    context
+    transcript <- pending
   }
-  let next = append(held, e, now)
-  s.messages[e.messageId] = next
-  if held.dirtySince == null and next.dirtySince != null {
-    start missing(e.agentId, e.messageId)
-  }
-}
 
-/// Text is missing and no whole copy brought it: history has it.
-timer missing(agentId: String, messageId: String) after grace in sessions[agentId] as s {
-  let held = s.messages[messageId]
-  if held?.status == "live" and held.dirtySince != null {
-    refresh(agentId)
+  timeline transcript: api.messages.Message in api.messages.Run {
+    pages history(before) = api.messages.getMessages(agentId, before, limit: 100)
+    delta api.events.MessageDelta
+    …
+    streams message => message.role == "agent"
+    running run => run.status == "running"
+
+    action send(id: String, text: String, mode: api.common.MessageMode) => {
+      id, role: "user", createdAt: now, content: [{ type: "text", text }], …
+    }
+    write post = api.agents.sendMessage(agentId, id, text, mode, delivery: "queue")
   }
 }
 ```
@@ -45,39 +44,49 @@ timer missing(agentId: String, messageId: String) after grace in sessions[agentI
 
 | File | What |
 |---|---|
-| [sync.delight](sync.delight) | The connection, the first read, and reading everything again when the server lost its journal |
-| [catalog.delight](catalog.delight) | Projects, workspaces, bots, tasks, agents, questions and processes, each with a version |
-| [sessions.delight](sessions.delight) | Open conversations: history, messages, runs, sending, drafts |
-| [messages.delight](messages.delight) | One message while it streams |
+| [sync.delight](sync.delight) | What is read first, the config and the profile |
+| [catalog.delight](catalog.delight) | Projects, workspaces, bots, tasks, agents, questions and processes |
+| [sessions.delight](sessions.delight) | Conversations: messages, runs, drafts, and what one sends |
 
-Types, endpoints and events come from [the API spec](../api.delight): an event
-handler knows what its event carries, and a `read` what its endpoint answers.
-
-## What the language does for you
-
-[reducer/](reducer) is the definition of the language, and
-[generator/](generator) makes TypeScript of it. These rules are written once,
-in [generator/runtime.ts](generator/runtime.ts), and hold for every program:
-
-- **`resource`**: an update that does not follow the version held means one was
-  missed, so the resource is read again. An older copy never replaces a newer one,
-  and resources inside others go into tables of their own.
-- **`read`**: asked for twice, it runs once more after it ends and not twice at
-  once. With `replay`, events that came while it ran are applied after its
-  answer, so an answer never takes away what is newer. When events were lost
-  meanwhile, the answer is not used and it is read again.
-- **`write … per x`**: one at a time for each `x`, in order.
-- **`in table[key] as s`**: the handler only runs when the entry is there.
-- **`fn`** is pure: it cannot read state or change it.
-- Nothing is changed in place, and what did not change stays the same object, so
-  a view can compare by identity.
-
-A mistake is reported at its line of the program:
+Types, endpoints and events come from [the API spec](../api.delight), so every
+name and type is checked, and a mistake is reported at its line:
 
 ```
-sessions.delight:245: `api.events.MessageDelete` is not declared …; did you mean `api.events.MessageDeleted`?
-sessions.delight:144: Property 'more' does not exist on type 'MessageHistoryResponse'.
+sessions.delight:29: Property 'pendng' does not exist on type 'AgentBootstrapResponse'. Did you mean 'pending'?
 ```
+
+## The language
+
+| Declaration | What the library does for it |
+|---|---|
+| `feed` | Follows the events. Reads everything first, and again when the server lost its journal. |
+| `value` | One value, read again when an event says that it changed. |
+| `resource` | Things with a version. An older copy never replaces a newer one; an update that does not follow the one held has it read again. `nested` ones go into tables of their own. `missed` says what to read when it cannot be read alone. |
+| `table` | Values by key. `beside` a resource, reading one brings the other; `newest` lets it go only forward. |
+| `opened` | What a view opens: read then, current while someone looks, read again if something was missed meanwhile. |
+| `saved` | A field that is typed here. It is saved when typing pauses, and what comes from elsewhere does not replace what is being typed. |
+| `timeline` | Messages in runs: streamed text put together, gaps found and read, older pages, messages that wait, and those one sends: at once on screen, one at a time to the server, sent again or discarded when refused. |
+| `read` | A read by itself. |
+| `state`, `on`, `view` | The program's own state, code for an event, and what a view asks. |
+
+`agents <- subagents` puts that field of an answer into `agents`; alone, `context`
+is the field of the same name. An event that comes during a read is applied again
+after its answer when the answer has a cursor, and otherwise has it asked again
+if it may be out of date. No program has to say so.
+
+What no declaration can say belongs in the library, as TypeScript, with a name
+in the language. There is one `opened` for a program so far.
+
+| Library | What |
+|---|---|
+| [runtime.ts](library/runtime.ts) | The reducer: reads, writes, timers, replaying events |
+| [resources.ts](library/resources.ts) | `resource` and `table` |
+| [feed.ts](library/feed.ts) | `feed` and `value` |
+| [opened.ts](library/opened.ts) | `opened`, `timeline` and `saved` |
+| [streamed.ts](library/streamed.ts) | One message as its text streams in |
+
+[reducer/](reducer) defines the language, and [generator/](generator) makes the
+TypeScript that gives the library what a program declares.
 
 ## Use
 
@@ -100,30 +109,28 @@ sync.act({ type: 'send', agentId, id, text, mode });
   every event, and so do its 200 cases of which version of an agent wins.
 - **A bad network.** A simulated server works while events and answers are
   late, repeated, lost or refused, and the journal is lost. When things are
-  quiet, the client must have exactly what the server has. `npm test` runs 303
-  such sessions; 224,000 have passed.
-- **Mistakes on purpose.** 26 mistakes were put into the program, one at a time.
-  The checker reported all 11 of names and types; tests failed for 14 of the 15 in
-  the logic. The other changes a time that nothing reads.
-
-The simulation found mistakes that reading did not: a late answer that put
-messages in another order, an exit of a process lost because it came while the
-overview was read, a message a run took that the client had never heard of.
+  quiet, the client must have exactly what the server has. `npm test` runs 304
+  such sessions; 448,000 have passed.
+- **Step by step**, for what the simulation meets too rarely.
+- **Mistakes on purpose.** 41 were put into the program and the library, one at a
+  time. The 14 of names and types were reported at their line, and tests failed
+  for 26 of the other 27. The last changes a time that nothing reads.
 
 ## Size
 
 Lines without blanks and comments:
 
-| | Lines |
-|---|---:|
-| The program (`*.delight`) | 668 |
-| The code generated from it, without the API's types | 1,103 |
-| The language (`reducer/`) | 283 |
-| The generator and its runtime | 808 |
+| | Lines | |
+|---|---:|---|
+| The program (`*.delight`) | 160 | Happy's |
+| The library | 790 | for any program |
+| The generator | 621 | for any program |
+| The language (`reducer/`) | 257 | for any program |
 
-For this one program, the language costs more than it saves: 1,759 lines with
-all of it. It pays from the second reducer on, or when the same program is to
-run on another platform, which needs a generator and a runtime for it.
+The first version had all of the logic in Delight: 668 lines, and 1,091 for the
+rest. The total did not shrink. What did is what one writes and reads to change
+what Happy syncs, and a rule such as how to find a missed event cannot be left
+out or written differently in two places.
 
 The desktop does this in `connectHappyAgent.ts`, about 9,000 lines that also do
 much more, so the two sizes cannot be compared.

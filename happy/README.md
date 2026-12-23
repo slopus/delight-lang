@@ -6,7 +6,7 @@ Two specs at full size, and a program that runs on one of them, written from Hap
 |---|---|---|
 | [api/](api) | Every HTTP API Happy serves, in 66 [`delight/api`](../dsl/api/README.md) blocks: 836 endpoints, 179 realtime events and the types they carry. | [api.delight](api.delight) |
 | [desktop/](desktop) | The state of the desktop app, in 30 [`delight/store`](../dsl/store/README.md) blocks that import the API: what is loaded on start, what a screen loads, which events keep it current, and every action and mutation. | [desktop.delight](desktop.delight) |
-| [sync/](sync/README.md) | How the desktop stays the same as the server: a reducer with all its logic in Delight, generated to TypeScript and tested on a bad network. | [sync/sync.delight](sync/sync.delight) |
+| [sync/](sync/README.md) | How the desktop stays the same as the server: a reducer declared in 160 lines of Delight, on a library that does the low-level work, tested on a bad network. | [sync/sync.delight](sync/sync.delight) |
 
 ```sh
 delight verify happy

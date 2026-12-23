@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 import { connect, Refused, type Server, type Update } from '../connect.ts';
 import { transcript } from '../generated/sync.ts';
-import type { Request } from '../generator/runtime.ts';
+import type { Request } from '../library/runtime.ts';
 import { FakeServer, type Json } from './server.ts';
 
 /** The fake server behind a feed; `failures` requests get no answer first. */

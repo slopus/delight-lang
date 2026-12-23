@@ -20,8 +20,9 @@ Every project requirement must be documented in `INPUTS.md`.
   after a change to either, run `npm run examples`.
 - `happy/`: Happy's API (`happy/api/`) and its desktop app's state
   (`happy/desktop/`), described with the DSLs. They must compile without
-  diagnostics. `happy/sync/` is the desktop's sync as a reducer that runs, with its
-  logic in Delight: after a change to it, run `npm run sync`. Its rules are found by
+  diagnostics. `happy/sync/` is the desktop's sync as a reducer that runs: what
+  is Happy's in Delight, and how it is done in `library/`. After a change to a program or the
+  generator, run `npm run sync`. Its rules are found by
   simulation: also try `RUNS=20000 node --test happy/sync/test/simulation.test.ts`.
 - `docs/`: the grammar decision, how to write definitions, the output format.
 

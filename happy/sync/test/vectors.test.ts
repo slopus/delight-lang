@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 
 import { type Input, initial, reduce, type Snapshot } from '../generated/sync.ts';
-import { newer } from '../generator/runtime.ts';
+import { newer } from '../library/resources.ts';
 
 const { traces, agents } = JSON.parse(gunzipSync(readFileSync(join(import.meta.dirname, 'vectors.json.gz'))).toString());
 

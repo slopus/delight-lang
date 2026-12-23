@@ -1,4 +1,4 @@
-// The types of a program and of the API it uses, as TypeScript.
+// The types of the API that a program uses, as TypeScript.
 
 import type { Output } from '../../../src/index.ts';
 
@@ -9,14 +9,12 @@ const BUILTIN: Record<string, string> = { String: 'string', Int: 'number', Float
 export class Types {
   /** What other blocks declare, by its dotted name. */
   private readonly api = new Map<string, Node>();
-  private readonly aliases = new Map<string, Node>();
   private readonly names = new Map<string, string>();
   private readonly out: string[] = [];
 
   constructor(output: Output) {
     for (const block of output.blocks) {
       const ast = block.ast as any;
-      if (Array.isArray(ast)) for (const d of ast) if (d.kind === 'alias') this.aliases.set(d.name, d);
       if (Array.isArray(ast)) continue;
       for (const list of [ast.types, ast.enums, ast.events, ast.endpoints]) for (const d of list) this.api.set(`${block.keyword}.${block.name}.${d.name}`, d);
     }
@@ -43,7 +41,6 @@ export class Types {
         const name = t['name'] as string;
         if (name === 'Map') return `{ [key: string]: ${this.ts(t['args'][1], block)} }`;
         if (BUILTIN[name]) return BUILTIN[name];
-        if (block === null && this.aliases.has(name)) return this.aliasName(name);
         return this.apiName(name.includes('.') ? name : `${block}.${name}`);
       }
     }
@@ -54,14 +51,18 @@ export class Types {
     return fields.map((f) => `${/^\w+$/.test(f['name']) ? f['name'] : quote(f['name'])}${f['optional'] ? '?' : ''}: ${this.ts(f['type'], block)};`);
   }
 
-  /** Every type that was used, and the program's own. */
+  /** The names of the fields of an object type. */
+  fieldsOf(t: Node, block: string | null): string[] {
+    if (t['kind'] === 'object') return t['fields'].map((f: Node) => f['name']);
+    if (t['kind'] !== 'named') return [];
+    const name = t['name'].includes('.') ? t['name'] : `${block}.${t['name']}`;
+    const { node, block: home } = this.find(name);
+    return node?.['alias'] ? this.fieldsOf(node['alias'], home) : (node?.['fields'] ?? []).map((f: Node) => f['name']);
+  }
+
+  /** Every type that was used. */
   declarations(): string {
-    const own: string[] = [];
-    for (const [name, d] of this.aliases) {
-      const type = this.ts(d['type']);
-      if (type !== name) own.push(`export type ${name} = ${type};`);
-    }
-    return [...own, ...this.out].join('\n');
+    return this.out.join('\n');
   }
 
   private group(t: Node, block: string | null): string {
@@ -69,18 +70,11 @@ export class Types {
     return ['nullable', 'union'].includes(t['kind']) ? `(${text})` : text;
   }
 
-  private aliasName(name: string): string {
-    const { type } = this.aliases.get(name) as { type: Node };
-    // `type Message = api.messages.Message` is that type.
-    return type['kind'] === 'named' && type['name'].includes('.') && type['name'].endsWith(`.${name}`) ? this.apiName(type['name']) : name;
-  }
-
   private apiName(dotted: string): string {
     const known = this.names.get(dotted);
     if (known) return known;
     const [, block, short] = dotted.split('.') as [string, string, string];
-    const alias = this.aliases.get(short)?.['type'];
-    const taken = [...this.names.values()].includes(short) || ['Event', 'Action', 'State', 'Request', 'Context', 'Resource'].includes(short) || (alias && alias.name !== dotted);
+    const taken = [...this.names.values()].includes(short) || ['Event', 'Action', 'State', 'Request', 'Context', 'Resource', 'Feed', 'Entry', 'Held', 'Table', 'Opened', 'Input', 'Snapshot', 'Work'].includes(short);
     const name = taken ? block[0]!.toUpperCase() + block.slice(1) + short : short;
     this.names.set(dotted, name);
     const d = this.api.get(dotted)!;

@@ -62,3 +62,4 @@ are in the git history.
 ## The desktop's data sync
 
 26. A complete reducer for how Happy's desktop app syncs its data, with its code written in Delight and not only declarations: state and an input give the next state and what to do. It is typed by Happy's API spec, generated to TypeScript that runs, and tested against the desktop's own formal model and a simulated bad network. See [happy/sync/README.md](happy/sync/README.md).
+27. The program says only what is Happy's: what is read, which events change it, what is sent, and the decisions between. Everything low level, such as merging streamed text, finding what was missed, paging, sending and saving, is in the generator's library, once, for any program.

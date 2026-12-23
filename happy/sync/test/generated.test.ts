@@ -20,7 +20,7 @@ test('generated/sync.ts is up to date: `npm run sync`', () => {
 
 test('a mistake is reported at its line of the program', () => {
   const wrong = (from: string, to: string) => () => {
-    const at = (source: string) => source.slice(0, source.indexOf(from)).split('\n').length;
+    const at = (source: string) => source.slice(0, source.indexOf(from) + (from.length - from.trimStart().length)).split('\n').length;
     const line = at(readFileSync(join(folder, 'sync.delight'), 'utf8'));
     let found: string;
     try {
@@ -30,8 +30,8 @@ test('a mistake is reported at its line of the program', () => {
     }
     assert.match(found, new RegExp(`sync\\.delight:${line}:`), `${to}: ${found}`);
   };
-  wrong('config = r.config', 'config = r.settings')();
-  wrong('connection = "offline"', 'connection = "gone"')();
-  wrong('load(id)', 'laod(id)')();
-  wrong('connection = "live"', 'agents = {}')();
+  wrong('agents <- archivedAgents', 'agents <- archived')();
+  wrong('\n  projects\n', '\n  project\n')();
+  wrong('api.events.ConfigUpdated', 'api.events.ConfigUpdate')();
+  wrong('chiefOfStaff = {', 'agents = {')();
 });
