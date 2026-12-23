@@ -3,7 +3,7 @@
 // may be reported.
 
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -244,6 +244,52 @@ test('a broken definition is reported, not thrown', () => {
   }
 });
 
+test('shared names, names inside what another name means, and names as words', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'delight-'));
+  const codes = (src: string) =>
+    compile(src.replace('"x"', `"${dir}"`), { file: join(dir, 'main.delight') }).diagnostics.map(
+      (d) => `${d.file}:${d.range.start.line}:${d.range.start.column} ${d.code}`,
+    );
+  try {
+    writeFileSync(
+      join(dir, 'x.ohm'),
+      'X <: Base { X = (Thing | View)*  Thing = kw<"thing"> ident "{" Part* "}"  Part = ident  View = kw<"view"> ident "{" Use* "}"  Use = ident }',
+    );
+    writeFileSync(
+      join(dir, 'dsl.yaml'),
+      `module: x
+grammar: x.ohm
+start: X
+ast:
+  X: $0
+  Thing: { kind: thing, name: $1, label: { $words: $1 }, names: $3 }
+  Part: { kind: name, name: $0 }
+  View: { kind: view, about: $1, uses: $3 }
+  Use: { kind: use, name: $0 }
+checks:
+  - { unique: name, on: thing, declare: thing, export: shared }
+  - { unique: name, on: name, within: thing, declare: name }
+  - { ref: about, on: view, to: thing }
+  - { ref: name, on: use, to: name, scope: { of: view, name: about, to: thing } }
+highlight: { Thing: { $1: type }, Part: { $0: variable }, View: { $1: type }, Use: { $0: variable } }
+`,
+    );
+    writeFileSync(join(dir, 'other.delight'), `use "${dir}" as x\nx other { thing dueDate { day } }\n`);
+    const start = 'use "x" as x\nimport "other.delight"\n';
+    assert.deepEqual(codes(`${start}x main { view dueDate { day } thing Mine { day } view Mine { day } }\n`), []);
+    assert.deepEqual(codes(`${start}x main { view dueDate { week } }\n`), ['main.delight:3:25 unresolved']);
+    // What is wrong is the name of the thing, so its names are not reported too.
+    assert.deepEqual(codes(`${start}x main { view nope { day } }\n`), ['main.delight:3:15 unresolved']);
+    assert.deepEqual(codes(`${start}x main { thing dueDate { } }\n`), ['main.delight:3:16 duplicate']);
+    // Only what a file reaches is shared with it.
+    assert.deepEqual(codes('use "x" as x\nx main { view dueDate { day } }\n'), ['main.delight:2:15 unresolved']);
+    const [other] = compile(readFileSync(join(dir, 'other.delight'), 'utf8')).blocks;
+    assert.equal((other!.ast as { label: string }[])[0]!.label, 'Due date');
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
 test('a check that says nothing the toolkit knows is reported, not ignored', () => {
   const dir = mkdtempSync(join(tmpdir(), 'delight-'));
   const load = (checks: string) => {
@@ -262,12 +308,65 @@ test('a check that says nothing the toolkit knows is reported, not ignored', () 
       ['[{ unique: name }, { unique: name, onn: x }]', /checks\[1\] \(unique\): unknown keys onn/],
       ['[{ ref: name }]', /checks\[0\] \(ref\): `to` is missing/],
       ['[{ unused: name }]', /checks\[0\] \(unused\): `by` is missing/],
+      ['[{ unique: name, export: everywhere }]', /`export` is `true`, `false` or `shared`/],
+      ['[{ ref: name, to: x, scope: { of: view } }]', /checks\[0\]\.scope: `name` is missing/],
       ['[{ assert: { field: a, equal: 1 } }]', /checks\[0\]\.assert: unknown keys equal/],
       ['[{ assert: { not: { any: [{ filed: a }] } } }]', /checks\[0\]\.assert\.not\.any\[0\]: unknown keys filed/],
       ['[{ unique: name, severity: fatal }]', /`severity` is `error` or `warning`/],
     ] as const) {
       assert.throws(load(checks), (e) => e instanceof DefinitionError && reason.test(e.message), checks);
     }
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test('a block may be the rest of its file', () => {
+  const output = compile('use "delight/store"\n\n/// Doc.\nstore app // note\n\nstate a: Int = 1\nstate b: { c: Int }?\n');
+  assert.deepEqual(output.diagnostics, []);
+  const braces = compile('use "delight/store"\n/// Doc.\nstore app {\nstate a: Int = 1\nstate b: { c: Int }?\n}\n');
+  assert.deepEqual(output.blocks, braces.blocks);
+
+  check('use "delight/store"\nstore app\nstate a: Nope = 1 #> unresolved\nstate a: Int = 1 #> duplicate\n');
+  check('use "delight/store"\nstore app\nstate a: = 1 #> syntax\n');
+  check('use "delight/store"\nnope app #> unknown-keyword\nstate a: Int = 1\n');
+  // A brace that is never closed is still that mistake.
+  check('use "delight/store"\nstore app {\n  state a: Int = 1\n#> syntax');
+});
+
+test("names the whole block's node holds are shared too, and durations may be words", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'delight-'));
+  try {
+    writeFileSync(
+      join(dir, 'x.ohm'),
+      'X <: Base { X = Item* Item = Thing | Use Thing = kw<"thing"> ident Time "{" Item* "}" Use = kw<"use"> ident Time = digits unit digits (a number) = digit+ unit = letter+ }',
+    );
+    writeFileSync(
+      join(dir, 'dsl.yaml'),
+      `module: x
+grammar: x.ohm
+start: X
+highlight: { Thing: { $1: variable }, Use: { $1: variable }, digits: number, unit: number }
+ast:
+  X: { kind: root, items: $0 }
+  Thing: { kind: thing, name: $1, ms: $2, items: $4 }
+  Use: { kind: use, name: $1 }
+  Time: { $duration: $text }
+checks:
+  - { unique: name, on: thing, within: [thing, root], declare: thing, export: shared }
+  - { ref: name, on: use, to: thing }
+`,
+    );
+    const files: Record<string, string> = {
+      'b.delight': `use "${dir}" as x\nx b { thing far 2 minutes { thing inner 1 day { } } thing both 1 second { } }`,
+      'c.delight': `use "${dir}" as x\nx c { thing both 3 hours { } thing near 5 seconds { } }`,
+    };
+    const output = compile(
+      `use "${dir}" as x\nimport "b.delight"\nimport "c.delight"\nx a {\nthing near 1 second { }\nuse near\nuse far\nuse both\nuse inner\nuse nope\n}`,
+      { file: '/app/a.delight', read: (path) => files[path.replace('/app/', '')]! },
+    );
+    assert.deepEqual(output.diagnostics.map((d) => `${d.range.start.line}:${d.code}`), ['2:duplicate', '5:duplicate', '9:unresolved', '10:unresolved']);
+    assert.match(JSON.stringify(output.blocks), /"far","ms":120000.*"inner","ms":86400000.*"both","ms":10800000/);
   } finally {
     rmSync(dir, { recursive: true });
   }

@@ -14,13 +14,26 @@ data app { ... }
 flags { ... }                  // a block may have no name
 ```
 
+A file that is about one thing needs no braces around it. A block's name alone
+on its line has the rest of the file:
+
+```delight
+use "./flags"
+
+flags checkout
+
+flag onePage: Bool = false
+flag cartPreview: Int = 3
+```
+
 - `use "<module>"` loads a definition: `delight/<name>` from this
   repository's `dsl/`, anything else as a folder relative to the file. It
   binds the last path segment as a block keyword, or the name after `as`.
 - `import "<file>"` reads another Delight file, relative to this one. Its
   blocks, and those of the files it imports, can be named here. Files may
   import each other in a circle. Each file has its own `use` lines.
-- A block is `<keyword> [<name>] { <body> }`. The body is parsed with the
+- A block is `<keyword> [<name>] { <body> }`, or `<keyword> [<name>]` on a line of
+  its own, which must be the last in its file. The body is parsed with the
   grammar of the module its keyword names; it may contain anything with
   balanced braces outside strings and comments. A `(keyword, name)` pair is
   declared once in a program.

@@ -45,16 +45,14 @@ export type Stop = () => void;
 
 /** Keeps running exactly the activities that are wanted. */
 export class Activities {
-  readonly #running = new Map<string, Stop>();
+  #running = new Map<string, Stop>();
 
   sync(wanted: Record<string, () => Stop>): void {
     for (const [name, stop] of [...this.#running].reverse()) {
-      if (name in wanted) continue;
-      this.#running.delete(name);
-      stop();
+      if (!(name in wanted)) stop();
     }
-    for (const [name, start] of Object.entries(wanted)) {
-      if (!this.#running.has(name)) this.#running.set(name, start());
-    }
+    this.#running = new Map(
+      Object.entries(wanted).map(([name, start]) => [name, this.#running.get(name) ?? start()]),
+    );
   }
 }

@@ -69,7 +69,9 @@ export function hostGrammar(): { grammar: ohm.Grammar; ast: Record<string, Templ
       Use: { kind: 'use', module: '$1', alias: '$3' },
       Import: { kind: 'import', path: '$1' },
       Block: { kind: 'block', keyword: '$0', name: '$1', body: '$2', doc: '$doc' },
+      wholeBlock: { kind: 'block', keyword: '$0', name: '$2', body: '$6', doc: '$doc' },
       body: '$text',
+      rest: '$text',
     },
   };
   return host;

@@ -1,322 +1,583 @@
 delight: 2
 files:
+  - file: phone.delight
+    uses:
+      - keyword: machine
+        module: example/machine
+    imports:
+      - call.delight
+  - file: talking.delight
+    uses:
+      - keyword: machine
+        module: example/machine
+    imports:
+      - call.delight
+      - phone.delight
   - file: call.delight
     uses:
       - keyword: machine
         module: example/machine
-    imports: []
+    imports:
+      - talking.delight
+      - phone.delight
 blocks:
+  - keyword: machine
+    module: example/machine
+    name: phone
+    file: phone.delight
+    doc: What a call hears from the phone, and what it can ask of it.
+    ast:
+      kind: machine
+      initial: null
+      states: []
+      otherwise: []
+      parts: []
+      events:
+        - kind: event
+          name: dial
+          with:
+            - kind: valueUse
+              name: person
+        - kind: event
+          name: accept
+          with: []
+        - kind: event
+          name: decline
+          with: []
+        - kind: event
+          name: hang up
+          with: []
+        - kind: event
+          name: dismiss
+          with: []
+        - kind: event
+          name: microphone button
+          with: []
+        - kind: event
+          name: camera button
+          with: []
+        - kind: event
+          name: share screen
+          with: []
+        - kind: event
+          name: stop sharing
+          with: []
+        - kind: event
+          name: invited
+          with:
+            - kind: valueUse
+              name: person
+            - kind: valueUse
+              name: call id
+        - kind: event
+          name: cancelled
+          with: []
+        - kind: event
+          name: answered
+          with: []
+        - kind: event
+          name: declined
+          with: []
+        - kind: event
+          name: answered elsewhere
+          with: []
+        - kind: event
+          name: other person left
+          with: []
+        - kind: event
+          name: connection lost
+          with: []
+        - kind: event
+          name: phone call starts
+          with: []
+        - kind: event
+          name: phone call ends
+          with: []
+      measures:
+        - kind: measure
+          name: speed
+          unit: kilobits per second
+      effects:
+        - kind: effect
+          name: cancel the invitation
+          with:
+            - kind: valueUse
+              name: call id
+        - kind: effect
+          name: decline the call
+          with:
+            - kind: valueUse
+              name: call id
+        - kind: effect
+          name: turn the other caller away
+          with:
+            - kind: valueUse
+              name: call id
+        - kind: effect
+          name: leave the room
+          with:
+            - kind: valueUse
+              name: call id
+        - kind: effect
+          name: add the call to the history
+          with:
+            - kind: valueUse
+              name: person
+            - kind: valueUse
+              name: reason
+      activities:
+        - kind: activity
+          name: play the ringback tone
+          with: []
+        - kind: activity
+          name: play the ringtone
+          with:
+            - kind: valueUse
+              name: person
+        - kind: activity
+          name: keep the screen awake
+          with: []
+        - kind: activity
+          name: show the hold screen
+          with:
+            - kind: valueUse
+              name: call id
+        - kind: activity
+          name: send sound
+          with: []
+        - kind: activity
+          name: send the camera picture
+          with: []
+        - kind: activity
+          name: send the screen
+          with: []
+      tasks:
+        - kind: task
+          name: send the invitation
+          with:
+            - kind: valueUse
+              name: person
+          giving:
+            kind: valueUse
+            name: call id
+        - kind: task
+          name: open the camera and microphone
+          with: []
+          giving: null
+        - kind: task
+          name: enter the room
+          with:
+            - kind: valueUse
+              name: call id
+          giving: null
+        - kind: task
+          name: get back into the room
+          with:
+            - kind: valueUse
+              name: call id
+          giving: null
+      values:
+        - kind: value
+          name: person
+          type: thing
+          details:
+            - kind: detail
+              name: name
+              type: text
+            - kind: detail
+              name: id
+              type: text
+        - kind: value
+          name: call id
+          type: text
+          details: []
+  - keyword: machine
+    module: example/machine
+    name: talking
+    file: talking.delight
+    doc: What goes on at the same time while two people talk.
+    ast:
+      kind: machine
+      initial: null
+      states: []
+      otherwise: []
+      parts:
+        - kind: part
+          name: connection
+          doc: null
+          initial:
+            kind: initial
+            state: connected
+          states:
+            - kind: state
+              name: connected
+              doc: null
+              knows: []
+              reason: null
+              stays: false
+              start: []
+              end: []
+              meanwhile: []
+              attempt: null
+              on:
+                - kind: on
+                  event: connection lost
+                  do: []
+                  to:
+                    kind: goto
+                    state: reconnecting
+                    back: false
+                    as: null
+              when: []
+              after: []
+              parts: []
+              initial: null
+              states: []
+            - kind: state
+              name: reconnecting
+              doc: null
+              knows: []
+              reason: null
+              stays: false
+              start: []
+              end: []
+              meanwhile: []
+              attempt:
+                kind: attempt
+                try:
+                  - kind: try
+                    task: get back into the room
+                    times: 6
+                    waitMs: 1000
+                    maxWaitMs: 8000
+                success:
+                  do: []
+                  to:
+                    kind: goto
+                    state: connected
+                    back: false
+                    as: null
+                failure:
+                  do: []
+                  to:
+                    kind: goto
+                    state: ended
+                    back: false
+                    as:
+                      kind: as
+                      case: lost
+              on: []
+              when: []
+              after:
+                - kind: after
+                  ms: 30000
+                  do: []
+                  to:
+                    kind: goto
+                    state: ended
+                    back: false
+                    as:
+                      kind: as
+                      case: lost
+              parts: []
+              initial: null
+              states: []
+        - kind: part
+          name: media
+          doc: null
+          initial:
+            kind: initial
+            state: sending
+          states:
+            - kind: state
+              name: sending
+              doc: null
+              knows: []
+              reason: null
+              stays: false
+              start: []
+              end: []
+              meanwhile: []
+              attempt: null
+              on:
+                - kind: on
+                  event: phone call starts
+                  do: []
+                  to:
+                    kind: goto
+                    state: on hold
+                    back: false
+                    as: null
+              when: []
+              after: []
+              parts:
+                - kind: partUse
+                  name: microphone
+                - kind: partUse
+                  name: picture
+              initial: null
+              states: []
+            - kind: state
+              name: on hold
+              doc: null
+              knows: []
+              reason: null
+              stays: false
+              start: []
+              end: []
+              meanwhile:
+                - kind: meanwhile
+                  activity: show the hold screen
+              attempt: null
+              on:
+                - kind: on
+                  event: phone call ends
+                  do: []
+                  to:
+                    kind: goto
+                    state: sending
+                    back: true
+                    as: null
+              when: []
+              after:
+                - kind: after
+                  ms: 600000
+                  do: []
+                  to:
+                    kind: goto
+                    state: ended
+                    back: false
+                    as:
+                      kind: as
+                      case: lost
+              parts: []
+              initial: null
+              states: []
+        - kind: part
+          name: microphone
+          doc: null
+          initial:
+            kind: initial
+            state: open
+          states:
+            - kind: state
+              name: open
+              doc: null
+              knows: []
+              reason: null
+              stays: false
+              start: []
+              end: []
+              meanwhile:
+                - kind: meanwhile
+                  activity: send sound
+              attempt: null
+              on:
+                - kind: on
+                  event: microphone button
+                  do: []
+                  to:
+                    kind: goto
+                    state: muted
+                    back: false
+                    as: null
+              when: []
+              after: []
+              parts: []
+              initial: null
+              states: []
+            - kind: state
+              name: muted
+              doc: null
+              knows: []
+              reason: null
+              stays: false
+              start: []
+              end: []
+              meanwhile: []
+              attempt: null
+              on:
+                - kind: on
+                  event: microphone button
+                  do: []
+                  to:
+                    kind: goto
+                    state: open
+                    back: false
+                    as: null
+              when: []
+              after: []
+              parts: []
+              initial: null
+              states: []
+        - kind: part
+          name: picture
+          doc: null
+          initial:
+            kind: initial
+            state: camera
+          states:
+            - kind: state
+              name: camera
+              doc: null
+              knows: []
+              reason: null
+              stays: false
+              start: []
+              end: []
+              meanwhile: []
+              attempt: null
+              on:
+                - kind: on
+                  event: share screen
+                  do: []
+                  to:
+                    kind: goto
+                    state: screen
+                    back: false
+                    as: null
+              when: []
+              after: []
+              parts: []
+              initial:
+                kind: initial
+                state: showing
+              states:
+                - kind: state
+                  name: showing
+                  doc: null
+                  knows: []
+                  reason: null
+                  stays: false
+                  start: []
+                  end: []
+                  meanwhile:
+                    - kind: meanwhile
+                      activity: send the camera picture
+                  attempt: null
+                  on:
+                    - kind: on
+                      event: camera button
+                      do: []
+                      to:
+                        kind: goto
+                        state: off
+                        back: false
+                        as: null
+                  when:
+                    - kind: when
+                      measure: speed
+                      is: below
+                      value: 150
+                      unit: kilobits per second
+                      do: []
+                      to:
+                        kind: goto
+                        state: paused
+                        back: false
+                        as: null
+                  after: []
+                  parts: []
+                  initial: null
+                  states: []
+                - kind: state
+                  name: paused
+                  doc: null
+                  knows: []
+                  reason: null
+                  stays: false
+                  start: []
+                  end: []
+                  meanwhile: []
+                  attempt: null
+                  on:
+                    - kind: on
+                      event: camera button
+                      do: []
+                      to:
+                        kind: goto
+                        state: off
+                        back: false
+                        as: null
+                  when:
+                    - kind: when
+                      measure: speed
+                      is: above
+                      value: 400
+                      unit: kilobits per second
+                      do: []
+                      to:
+                        kind: goto
+                        state: showing
+                        back: false
+                        as: null
+                  after: []
+                  parts: []
+                  initial: null
+                  states: []
+                - kind: state
+                  name: off
+                  doc: null
+                  knows: []
+                  reason: null
+                  stays: false
+                  start: []
+                  end: []
+                  meanwhile: []
+                  attempt: null
+                  on:
+                    - kind: on
+                      event: camera button
+                      do: []
+                      to:
+                        kind: goto
+                        state: showing
+                        back: false
+                        as: null
+                  when: []
+                  after: []
+                  parts: []
+                  initial: null
+                  states: []
+            - kind: state
+              name: screen
+              doc: null
+              knows: []
+              reason: null
+              stays: false
+              start: []
+              end: []
+              meanwhile:
+                - kind: meanwhile
+                  activity: send the screen
+              attempt: null
+              on:
+                - kind: on
+                  event: stop sharing
+                  do: []
+                  to:
+                    kind: goto
+                    state: camera
+                    back: true
+                    as: null
+              when: []
+              after: []
+              parts: []
+              initial: null
+              states: []
+      events: []
+      measures: []
+      effects: []
+      activities: []
+      tasks: []
+      values: []
   - keyword: machine
     module: example/machine
     name: call
     file: call.delight
-    doc: null
+    doc: One person's side of a video call between two people.
     ast:
       kind: machine
-      types:
-        - kind: type
-          name: User
-          doc: null
-          params: []
-          alias: null
-          fields:
-            - kind: field
-              name: id
-              doc: null
-              optional: false
-              type:
-                kind: named
-                name: String
-                args: []
-              attributes: []
-              default: null
-            - kind: field
-              name: name
-              doc: null
-              optional: false
-              type:
-                kind: named
-                name: String
-                args: []
-              attributes: []
-              default: null
-          attributes: []
-      enums:
-        - kind: enum
-          name: Ending
-          doc: null
-          members:
-            - kind: case
-              name: hungUp
-              doc: null
-              value: hungUp
-            - kind: case
-              name: declined
-              doc: null
-              value: declined
-            - kind: case
-              name: noAnswer
-              doc: null
-              value: noAnswer
-            - kind: case
-              name: missed
-              doc: null
-              value: missed
-            - kind: case
-              name: failed
-              doc: null
-              value: failed
-            - kind: case
-              name: lost
-              doc: null
-              value: lost
-      events:
-        - kind: event
-          name: dial
-          doc: null
-          params:
-            - kind: param
-              name: peer
-              type:
-                kind: named
-                name: User
-                args: []
-        - kind: event
-          name: accept
-          doc: null
-          params: []
-        - kind: event
-          name: decline
-          doc: null
-          params: []
-        - kind: event
-          name: hangUp
-          doc: null
-          params: []
-        - kind: event
-          name: dismiss
-          doc: null
-          params: []
-        - kind: event
-          name: toggleMic
-          doc: null
-          params: []
-        - kind: event
-          name: toggleCamera
-          doc: null
-          params: []
-        - kind: event
-          name: shareScreen
-          doc: null
-          params: []
-        - kind: event
-          name: stopSharing
-          doc: null
-          params: []
-        - kind: event
-          name: invited
-          doc: null
-          params:
-            - kind: param
-              name: callId
-              type:
-                kind: named
-                name: String
-                args: []
-            - kind: param
-              name: peer
-              type:
-                kind: named
-                name: User
-                args: []
-        - kind: event
-          name: cancelled
-          doc: null
-          params: []
-        - kind: event
-          name: answered
-          doc: null
-          params: []
-        - kind: event
-          name: declined
-          doc: null
-          params: []
-        - kind: event
-          name: answeredElsewhere
-          doc: null
-          params: []
-        - kind: event
-          name: peerLeft
-          doc: null
-          params: []
-        - kind: event
-          name: linkLost
-          doc: null
-          params: []
-        - kind: event
-          name: bandwidth
-          doc: null
-          params:
-            - kind: param
-              name: kbps
-              type:
-                kind: named
-                name: Int
-                args: []
-        - kind: event
-          name: interrupted
-          doc: null
-          params: []
-        - kind: event
-          name: resumed
-          doc: null
-          params: []
-      effects:
-        - kind: effect
-          name: cancelInvite
-          doc: null
-          params:
-            - kind: param
-              name: callId
-              type:
-                kind: named
-                name: String
-                args: []
-        - kind: effect
-          name: reject
-          doc: null
-          params:
-            - kind: param
-              name: callId
-              type:
-                kind: named
-                name: String
-                args: []
-        - kind: effect
-          name: leave
-          doc: null
-          params:
-            - kind: param
-              name: callId
-              type:
-                kind: named
-                name: String
-                args: []
-        - kind: effect
-          name: logCall
-          doc: null
-          params:
-            - kind: param
-              name: peer
-              type:
-                kind: named
-                name: User
-                args: []
-            - kind: param
-              name: reason
-              type:
-                kind: named
-                name: Ending
-                args: []
-      activities:
-        - kind: activity
-          name: ringback
-          doc: null
-          params: []
-        - kind: activity
-          name: ringtone
-          doc: null
-          params:
-            - kind: param
-              name: peer
-              type:
-                kind: named
-                name: User
-                args: []
-        - kind: activity
-          name: keepAwake
-          doc: null
-          params: []
-        - kind: activity
-          name: showOnHold
-          doc: null
-          params:
-            - kind: param
-              name: callId
-              type:
-                kind: named
-                name: String
-                args: []
-        - kind: activity
-          name: sendMic
-          doc: null
-          params: []
-        - kind: activity
-          name: sendCamera
-          doc: null
-          params: []
-        - kind: activity
-          name: sendScreen
-          doc: null
-          params: []
-      tasks:
-        - kind: task
-          name: invite
-          doc: null
-          params:
-            - kind: param
-              name: peer
-              type:
-                kind: named
-                name: User
-                args: []
-          returns:
-            kind: named
-            name: String
-            args: []
-        - kind: task
-          name: openDevices
-          doc: null
-          params: []
-          returns: null
-        - kind: task
-          name: joinRoom
-          doc: null
-          params:
-            - kind: param
-              name: callId
-              type:
-                kind: named
-                name: String
-                args: []
-          returns: null
-        - kind: task
-          name: rejoinRoom
-          doc: null
-          params:
-            - kind: param
-              name: callId
-              type:
-                kind: named
-                name: String
-                args: []
-          returns: null
-      on:
-        - kind: on
-          event: invited
-          binds:
-            - kind: bind
-              name: callId
-          if: null
-          do:
-            - kind: do
-              effect: reject
-              args:
-                callId:
-                  kind: ref
-                  name: callId
-                  path: []
-          to: null
       initial:
         kind: initial
         state: idle
@@ -324,1141 +585,429 @@ blocks:
         - kind: state
           name: idle
           doc: null
-          params: []
+          knows: []
+          reason: null
           stays: false
-          enter: []
-          exit: []
-          while: []
-          run: []
+          start: []
+          end: []
+          meanwhile: []
+          attempt: null
           on:
             - kind: on
               event: dial
-              binds:
-                - kind: bind
-                  name: peer
-              if: null
               do: []
               to:
                 kind: goto
                 state: calling
-                args:
-                  peer:
-                    kind: ref
-                    name: peer
-                    path: []
                 back: false
+                as: null
             - kind: on
               event: invited
-              binds:
-                - kind: bind
-                  name: callId
-                - kind: bind
-                  name: peer
-              if: null
               do: []
               to:
                 kind: goto
                 state: incoming
-                args:
-                  callId:
-                    kind: ref
-                    name: callId
-                    path: []
-                  peer:
-                    kind: ref
-                    name: peer
-                    path: []
                 back: false
+                as: null
+          when: []
           after: []
-          done: []
+          parts: []
           initial: null
           states: []
-          regions: []
         - kind: state
           name: calling
           doc: null
-          params:
-            - kind: param
-              name: peer
-              type:
-                kind: named
-                name: User
-                args: []
+          knows:
+            - kind: valueUse
+              name: person
+          reason: null
           stays: false
-          enter: []
-          exit: []
-          while: []
-          run: []
-          on: []
-          after: []
-          done: []
-          initial:
-            kind: initial
-            state: inviting
-          states:
-            - kind: state
-              name: inviting
-              doc: null
-              params: []
-              stays: false
-              enter: []
-              exit: []
-              while: []
-              run:
-                - kind: run
-                  task: invite
-                  args:
-                    peer:
-                      kind: ref
-                      name: peer
-                      path: []
-                  retry:
-                    times: 0
-                    waitMs: 0
-                    maxWaitMs: 0
-                  ok:
-                    - kind: ok
-                      result:
-                        kind: bind
-                        name: callId
-                      if: null
-                      do: []
-                      to:
-                        kind: goto
-                        state: ringing
-                        args:
-                          callId:
-                            kind: ref
-                            name: callId
-                            path: []
-                        back: false
-                  failed:
-                    - kind: failed
-                      if: null
-                      do: []
-                      to:
-                        kind: goto
-                        state: ended
-                        args:
-                          peer:
-                            kind: ref
-                            name: peer
-                            path: []
-                          reason:
-                            kind: caseRef
-                            name: failed
-                        back: false
-              on:
-                - kind: on
-                  event: hangUp
-                  binds: []
-                  if: null
-                  do: []
-                  to:
-                    kind: goto
-                    state: ended
-                    args:
-                      peer:
-                        kind: ref
-                        name: peer
-                        path: []
-                      reason:
-                        kind: caseRef
-                        name: hungUp
-                    back: false
-              after: []
-              done: []
-              initial: null
-              states: []
-              regions: []
-            - kind: state
-              name: ringing
-              doc: null
-              params:
-                - kind: param
-                  name: callId
-                  type:
-                    kind: named
-                    name: String
-                    args: []
-              stays: false
-              enter: []
-              exit: []
-              while:
-                - kind: while
-                  activity: ringback
-                  args: {}
-              run: []
-              on:
-                - kind: on
-                  event: answered
-                  binds: []
-                  if: null
-                  do: []
-                  to:
-                    kind: goto
-                    state: inCall
-                    args:
-                      callId:
-                        kind: ref
-                        name: callId
-                        path: []
-                      peer:
-                        kind: ref
-                        name: peer
-                        path: []
-                    back: false
-                - kind: on
-                  event: declined
-                  binds: []
-                  if: null
-                  do: []
-                  to:
-                    kind: goto
-                    state: ended
-                    args:
-                      peer:
-                        kind: ref
-                        name: peer
-                        path: []
-                      reason:
-                        kind: caseRef
-                        name: declined
-                    back: false
-                - kind: on
-                  event: hangUp
-                  binds: []
-                  if: null
-                  do:
-                    - kind: do
-                      effect: cancelInvite
-                      args:
-                        callId:
-                          kind: ref
-                          name: callId
-                          path: []
-                  to:
-                    kind: goto
-                    state: ended
-                    args:
-                      peer:
-                        kind: ref
-                        name: peer
-                        path: []
-                      reason:
-                        kind: caseRef
-                        name: hungUp
-                    back: false
-              after:
-                - kind: after
-                  ms: 45000
-                  if: null
-                  do:
-                    - kind: do
-                      effect: cancelInvite
-                      args:
-                        callId:
-                          kind: ref
-                          name: callId
-                          path: []
-                  to:
-                    kind: goto
-                    state: ended
-                    args:
-                      peer:
-                        kind: ref
-                        name: peer
-                        path: []
-                      reason:
-                        kind: caseRef
-                        name: noAnswer
-                    back: false
-              done: []
-              initial: null
-              states: []
-              regions: []
-          regions: []
-        - kind: state
-          name: incoming
-          doc: null
-          params:
-            - kind: param
-              name: callId
-              type:
-                kind: named
-                name: String
-                args: []
-            - kind: param
-              name: peer
-              type:
-                kind: named
-                name: User
-                args: []
-          stays: false
-          enter: []
-          exit: []
-          while:
-            - kind: while
-              activity: ringtone
-              args:
-                peer:
-                  kind: ref
-                  name: peer
-                  path: []
-          run: []
-          on:
-            - kind: on
-              event: accept
-              binds: []
-              if: null
+          start: []
+          end: []
+          meanwhile: []
+          attempt:
+            kind: attempt
+            try:
+              - kind: try
+                task: send the invitation
+                times: 1
+                waitMs: 0
+                maxWaitMs: 0
+            success:
               do: []
               to:
                 kind: goto
-                state: inCall
-                args:
-                  callId:
-                    kind: ref
-                    name: callId
-                    path: []
-                  peer:
-                    kind: ref
-                    name: peer
-                    path: []
+                state: ringing
                 back: false
-            - kind: on
-              event: decline
-              binds: []
-              if: null
-              do:
-                - kind: do
-                  effect: reject
-                  args:
-                    callId:
-                      kind: ref
-                      name: callId
-                      path: []
+                as: null
+            failure:
+              do: []
               to:
                 kind: goto
                 state: ended
-                args:
-                  peer:
-                    kind: ref
-                    name: peer
-                    path: []
-                  reason:
-                    kind: caseRef
-                    name: declined
                 back: false
+                as:
+                  kind: as
+                  case: failed
+          on:
             - kind: on
-              event: answeredElsewhere
-              binds: []
-              if: null
+              event: hang up
+              do: []
+              to:
+                kind: goto
+                state: ended
+                back: false
+                as:
+                  kind: as
+                  case: hung up
+          when: []
+          after: []
+          parts: []
+          initial: null
+          states: []
+        - kind: state
+          name: ringing
+          doc: null
+          knows:
+            - kind: valueUse
+              name: person
+            - kind: valueUse
+              name: call id
+          reason: null
+          stays: false
+          start: []
+          end:
+            - kind: end
+              unless:
+                - kind: eventUse
+                  name: answered
+                - kind: eventUse
+                  name: declined
+              do:
+                kind: do
+                effect: cancel the invitation
+          meanwhile:
+            - kind: meanwhile
+              activity: play the ringback tone
+          attempt: null
+          on:
+            - kind: on
+              event: answered
+              do: []
+              to:
+                kind: goto
+                state: in call
+                back: false
+                as: null
+            - kind: on
+              event: declined
+              do: []
+              to:
+                kind: goto
+                state: ended
+                back: false
+                as:
+                  kind: as
+                  case: declined
+            - kind: on
+              event: hang up
+              do: []
+              to:
+                kind: goto
+                state: ended
+                back: false
+                as:
+                  kind: as
+                  case: hung up
+          when: []
+          after:
+            - kind: after
+              ms: 45000
+              do: []
+              to:
+                kind: goto
+                state: ended
+                back: false
+                as:
+                  kind: as
+                  case: no answer
+          parts: []
+          initial: null
+          states: []
+        - kind: state
+          name: incoming
+          doc: null
+          knows:
+            - kind: valueUse
+              name: person
+            - kind: valueUse
+              name: call id
+          reason: null
+          stays: false
+          start: []
+          end: []
+          meanwhile:
+            - kind: meanwhile
+              activity: play the ringtone
+          attempt: null
+          on:
+            - kind: on
+              event: accept
+              do: []
+              to:
+                kind: goto
+                state: in call
+                back: false
+                as: null
+            - kind: on
+              event: decline
+              do:
+                - kind: do
+                  effect: decline the call
+              to:
+                kind: goto
+                state: ended
+                back: false
+                as:
+                  kind: as
+                  case: declined
+            - kind: on
+              event: answered elsewhere
               do: []
               to:
                 kind: goto
                 state: idle
-                args: {}
                 back: false
+                as: null
             - kind: on
               event: cancelled
-              binds: []
-              if: null
               do: []
               to:
                 kind: goto
                 state: ended
-                args:
-                  peer:
-                    kind: ref
-                    name: peer
-                    path: []
-                  reason:
-                    kind: caseRef
-                    name: missed
                 back: false
+                as:
+                  kind: as
+                  case: missed
+          when: []
           after:
             - kind: after
               ms: 45000
-              if: null
               do: []
               to:
                 kind: goto
                 state: ended
-                args:
-                  peer:
-                    kind: ref
-                    name: peer
-                    path: []
-                  reason:
-                    kind: caseRef
-                    name: missed
                 back: false
-          done: []
+                as:
+                  kind: as
+                  case: missed
+          parts: []
           initial: null
           states: []
-          regions: []
         - kind: state
-          name: inCall
+          name: in call
           doc: null
-          params:
-            - kind: param
-              name: callId
-              type:
-                kind: named
-                name: String
-                args: []
-            - kind: param
-              name: peer
-              type:
-                kind: named
-                name: User
-                args: []
+          knows:
+            - kind: valueUse
+              name: person
+            - kind: valueUse
+              name: call id
+          reason: null
           stays: false
-          enter: []
-          exit:
-            - kind: do
-              effect: leave
-              args:
-                callId:
-                  kind: ref
-                  name: callId
-                  path: []
-          while:
-            - kind: while
-              activity: keepAwake
-              args: {}
-          run: []
+          start: []
+          end:
+            - kind: end
+              unless: []
+              do:
+                kind: do
+                effect: leave the room
+          meanwhile:
+            - kind: meanwhile
+              activity: keep the screen awake
+          attempt: null
           on:
             - kind: on
-              event: hangUp
-              binds: []
-              if: null
+              event: hang up
               do: []
               to:
                 kind: goto
                 state: ended
-                args:
-                  peer:
-                    kind: ref
-                    name: peer
-                    path: []
-                  reason:
-                    kind: caseRef
-                    name: hungUp
                 back: false
+                as:
+                  kind: as
+                  case: hung up
             - kind: on
-              event: peerLeft
-              binds: []
-              if: null
+              event: other person left
               do: []
               to:
                 kind: goto
                 state: ended
-                args:
-                  peer:
-                    kind: ref
-                    name: peer
-                    path: []
-                  reason:
-                    kind: caseRef
-                    name: hungUp
                 back: false
+                as:
+                  kind: as
+                  case: hung up
+          when: []
           after: []
-          done: []
+          parts: []
           initial:
             kind: initial
             state: joining
           states:
             - kind: state
               name: joining
-              doc: Opens the devices and joins the room at the same time; both must succeed.
-              params: []
+              doc: null
+              knows: []
+              reason: null
               stays: false
-              enter: []
-              exit: []
-              while: []
-              run: []
-              on: []
-              after:
-                - kind: after
-                  ms: 20000
-                  if: null
+              start: []
+              end: []
+              meanwhile: []
+              attempt:
+                kind: attempt
+                try:
+                  - kind: try
+                    task: open the camera and microphone
+                    times: 1
+                    waitMs: 0
+                    maxWaitMs: 0
+                  - kind: try
+                    task: enter the room
+                    times: 4
+                    waitMs: 1000
+                    maxWaitMs: 1000
+                success:
+                  do: []
+                  to:
+                    kind: goto
+                    state: talking
+                    back: false
+                    as: null
+                failure:
                   do: []
                   to:
                     kind: goto
                     state: ended
-                    args:
-                      peer:
-                        kind: ref
-                        name: peer
-                        path: []
-                      reason:
-                        kind: caseRef
-                        name: failed
                     back: false
-              done:
-                - kind: done
-                  if: null
+                    as:
+                      kind: as
+                      case: failed
+              on: []
+              when: []
+              after:
+                - kind: after
+                  ms: 20000
                   do: []
                   to:
                     kind: goto
-                    state: live
-                    args: {}
+                    state: ended
                     back: false
+                    as:
+                      kind: as
+                      case: failed
+              parts: []
               initial: null
               states: []
-              regions:
-                - kind: region
-                  name: devices
-                  doc: null
-                  initial:
-                    kind: initial
-                    state: opening
-                  states:
-                    - kind: state
-                      name: opening
-                      doc: null
-                      params: []
-                      stays: false
-                      enter: []
-                      exit: []
-                      while: []
-                      run:
-                        - kind: run
-                          task: openDevices
-                          args: {}
-                          retry:
-                            times: 0
-                            waitMs: 0
-                            maxWaitMs: 0
-                          ok:
-                            - kind: ok
-                              result: null
-                              if: null
-                              do: []
-                              to:
-                                kind: goto
-                                state: open
-                                args: {}
-                                back: false
-                          failed:
-                            - kind: failed
-                              if: null
-                              do: []
-                              to:
-                                kind: goto
-                                state: ended
-                                args:
-                                  peer:
-                                    kind: ref
-                                    name: peer
-                                    path: []
-                                  reason:
-                                    kind: caseRef
-                                    name: failed
-                                back: false
-                      on: []
-                      after: []
-                      done: []
-                      initial: null
-                      states: []
-                      regions: []
-                    - kind: final
-                      name: open
-                      doc: null
-                      params: []
-                      enter: []
-                - kind: region
-                  name: room
-                  doc: null
-                  initial:
-                    kind: initial
-                    state: entering
-                  states:
-                    - kind: state
-                      name: entering
-                      doc: null
-                      params: []
-                      stays: false
-                      enter: []
-                      exit: []
-                      while: []
-                      run:
-                        - kind: run
-                          task: joinRoom
-                          args:
-                            callId:
-                              kind: ref
-                              name: callId
-                              path: []
-                          retry:
-                            times: 3
-                            waitMs: 1000
-                            maxWaitMs: 1000
-                          ok:
-                            - kind: ok
-                              result: null
-                              if: null
-                              do: []
-                              to:
-                                kind: goto
-                                state: entered
-                                args: {}
-                                back: false
-                          failed:
-                            - kind: failed
-                              if: null
-                              do: []
-                              to:
-                                kind: goto
-                                state: ended
-                                args:
-                                  peer:
-                                    kind: ref
-                                    name: peer
-                                    path: []
-                                  reason:
-                                    kind: caseRef
-                                    name: failed
-                                back: false
-                      on: []
-                      after: []
-                      done: []
-                      initial: null
-                      states: []
-                      regions: []
-                    - kind: final
-                      name: entered
-                      doc: null
-                      params: []
-                      enter: []
             - kind: state
-              name: live
+              name: talking
               doc: null
-              params: []
+              knows: []
+              reason: null
               stays: false
-              enter: []
-              exit: []
-              while: []
-              run: []
+              start: []
+              end: []
+              meanwhile: []
+              attempt: null
               on: []
+              when: []
               after: []
-              done: []
+              parts:
+                - kind: partUse
+                  name: connection
+                - kind: partUse
+                  name: media
               initial: null
               states: []
-              regions:
-                - kind: region
-                  name: link
-                  doc: null
-                  initial:
-                    kind: initial
-                    state: connected
-                  states:
-                    - kind: state
-                      name: connected
-                      doc: null
-                      params: []
-                      stays: false
-                      enter: []
-                      exit: []
-                      while: []
-                      run: []
-                      on:
-                        - kind: on
-                          event: linkLost
-                          binds: []
-                          if: null
-                          do: []
-                          to:
-                            kind: goto
-                            state: reconnecting
-                            args: {}
-                            back: false
-                      after: []
-                      done: []
-                      initial: null
-                      states: []
-                      regions: []
-                    - kind: state
-                      name: reconnecting
-                      doc: null
-                      params: []
-                      stays: false
-                      enter: []
-                      exit: []
-                      while: []
-                      run:
-                        - kind: run
-                          task: rejoinRoom
-                          args:
-                            callId:
-                              kind: ref
-                              name: callId
-                              path: []
-                          retry:
-                            times: 5
-                            waitMs: 1000
-                            maxWaitMs: 8000
-                          ok:
-                            - kind: ok
-                              result: null
-                              if: null
-                              do: []
-                              to:
-                                kind: goto
-                                state: connected
-                                args: {}
-                                back: false
-                          failed:
-                            - kind: failed
-                              if: null
-                              do: []
-                              to:
-                                kind: goto
-                                state: ended
-                                args:
-                                  peer:
-                                    kind: ref
-                                    name: peer
-                                    path: []
-                                  reason:
-                                    kind: caseRef
-                                    name: lost
-                                back: false
-                      on: []
-                      after:
-                        - kind: after
-                          ms: 30000
-                          if: null
-                          do: []
-                          to:
-                            kind: goto
-                            state: ended
-                            args:
-                              peer:
-                                kind: ref
-                                name: peer
-                                path: []
-                              reason:
-                                kind: caseRef
-                                name: lost
-                            back: false
-                      done: []
-                      initial: null
-                      states: []
-                      regions: []
-                - kind: region
-                  name: media
-                  doc: null
-                  initial:
-                    kind: initial
-                    state: active
-                  states:
-                    - kind: state
-                      name: active
-                      doc: null
-                      params: []
-                      stays: false
-                      enter: []
-                      exit: []
-                      while: []
-                      run: []
-                      on:
-                        - kind: on
-                          event: interrupted
-                          binds: []
-                          if: null
-                          do: []
-                          to:
-                            kind: goto
-                            state: onHold
-                            args: {}
-                            back: false
-                      after: []
-                      done: []
-                      initial: null
-                      states: []
-                      regions:
-                        - kind: region
-                          name: mic
-                          doc: null
-                          initial:
-                            kind: initial
-                            state: open
-                          states:
-                            - kind: state
-                              name: open
-                              doc: null
-                              params: []
-                              stays: false
-                              enter: []
-                              exit: []
-                              while:
-                                - kind: while
-                                  activity: sendMic
-                                  args: {}
-                              run: []
-                              on:
-                                - kind: on
-                                  event: toggleMic
-                                  binds: []
-                                  if: null
-                                  do: []
-                                  to:
-                                    kind: goto
-                                    state: muted
-                                    args: {}
-                                    back: false
-                              after: []
-                              done: []
-                              initial: null
-                              states: []
-                              regions: []
-                            - kind: state
-                              name: muted
-                              doc: null
-                              params: []
-                              stays: false
-                              enter: []
-                              exit: []
-                              while: []
-                              run: []
-                              on:
-                                - kind: on
-                                  event: toggleMic
-                                  binds: []
-                                  if: null
-                                  do: []
-                                  to:
-                                    kind: goto
-                                    state: open
-                                    args: {}
-                                    back: false
-                              after: []
-                              done: []
-                              initial: null
-                              states: []
-                              regions: []
-                        - kind: region
-                          name: picture
-                          doc: null
-                          initial:
-                            kind: initial
-                            state: camera
-                          states:
-                            - kind: state
-                              name: camera
-                              doc: null
-                              params: []
-                              stays: false
-                              enter: []
-                              exit: []
-                              while: []
-                              run: []
-                              on:
-                                - kind: on
-                                  event: shareScreen
-                                  binds: []
-                                  if: null
-                                  do: []
-                                  to:
-                                    kind: goto
-                                    state: screen
-                                    args: {}
-                                    back: false
-                              after: []
-                              done: []
-                              initial:
-                                kind: initial
-                                state: sending
-                              states:
-                                - kind: state
-                                  name: sending
-                                  doc: null
-                                  params: []
-                                  stays: false
-                                  enter: []
-                                  exit: []
-                                  while:
-                                    - kind: while
-                                      activity: sendCamera
-                                      args: {}
-                                  run: []
-                                  on:
-                                    - kind: on
-                                      event: toggleCamera
-                                      binds: []
-                                      if: null
-                                      do: []
-                                      to:
-                                        kind: goto
-                                        state: off
-                                        args: {}
-                                        back: false
-                                    - kind: on
-                                      event: bandwidth
-                                      binds:
-                                        - kind: bind
-                                          name: kbps
-                                      if:
-                                        kind: compare
-                                        left:
-                                          kind: ref
-                                          name: kbps
-                                          path: []
-                                        op: <
-                                        right: 150
-                                      do: []
-                                      to:
-                                        kind: goto
-                                        state: paused
-                                        args: {}
-                                        back: false
-                                  after: []
-                                  done: []
-                                  initial: null
-                                  states: []
-                                  regions: []
-                                - kind: state
-                                  name: paused
-                                  doc: Too little bandwidth. It takes more to start again, so it does not flicker.
-                                  params: []
-                                  stays: false
-                                  enter: []
-                                  exit: []
-                                  while: []
-                                  run: []
-                                  on:
-                                    - kind: on
-                                      event: toggleCamera
-                                      binds: []
-                                      if: null
-                                      do: []
-                                      to:
-                                        kind: goto
-                                        state: off
-                                        args: {}
-                                        back: false
-                                    - kind: on
-                                      event: bandwidth
-                                      binds:
-                                        - kind: bind
-                                          name: kbps
-                                      if:
-                                        kind: compare
-                                        left:
-                                          kind: ref
-                                          name: kbps
-                                          path: []
-                                        op: ">"
-                                        right: 400
-                                      do: []
-                                      to:
-                                        kind: goto
-                                        state: sending
-                                        args: {}
-                                        back: false
-                                  after: []
-                                  done: []
-                                  initial: null
-                                  states: []
-                                  regions: []
-                                - kind: state
-                                  name: off
-                                  doc: null
-                                  params: []
-                                  stays: false
-                                  enter: []
-                                  exit: []
-                                  while: []
-                                  run: []
-                                  on:
-                                    - kind: on
-                                      event: toggleCamera
-                                      binds: []
-                                      if: null
-                                      do: []
-                                      to:
-                                        kind: goto
-                                        state: sending
-                                        args: {}
-                                        back: false
-                                  after: []
-                                  done: []
-                                  initial: null
-                                  states: []
-                                  regions: []
-                              regions: []
-                            - kind: state
-                              name: screen
-                              doc: null
-                              params: []
-                              stays: false
-                              enter: []
-                              exit: []
-                              while:
-                                - kind: while
-                                  activity: sendScreen
-                                  args: {}
-                              run: []
-                              on:
-                                - kind: on
-                                  event: stopSharing
-                                  binds: []
-                                  if: null
-                                  do: []
-                                  to:
-                                    kind: goto
-                                    state: camera
-                                    args: {}
-                                    back: true
-                              after: []
-                              done: []
-                              initial: null
-                              states: []
-                              regions: []
-                    - kind: state
-                      name: onHold
-                      doc: Nothing is sent. Afterwards, whatever was muted or shared is so again.
-                      params: []
-                      stays: false
-                      enter: []
-                      exit: []
-                      while:
-                        - kind: while
-                          activity: showOnHold
-                          args:
-                            callId:
-                              kind: ref
-                              name: callId
-                              path: []
-                      run: []
-                      on:
-                        - kind: on
-                          event: resumed
-                          binds: []
-                          if: null
-                          do: []
-                          to:
-                            kind: goto
-                            state: active
-                            args: {}
-                            back: true
-                      after:
-                        - kind: after
-                          ms: 600000
-                          if: null
-                          do: []
-                          to:
-                            kind: goto
-                            state: ended
-                            args:
-                              peer:
-                                kind: ref
-                                name: peer
-                                path: []
-                              reason:
-                                kind: caseRef
-                                name: lost
-                            back: false
-                      done: []
-                      initial: null
-                      states: []
-                      regions: []
-          regions: []
         - kind: state
           name: ended
           doc: null
-          params:
-            - kind: param
-              name: peer
-              type:
-                kind: named
-                name: User
-                args: []
-            - kind: param
-              name: reason
-              type:
-                kind: named
-                name: Ending
-                args: []
+          knows:
+            - kind: valueUse
+              name: person
+          reason:
+            kind: reason
+            name: reason
+            cases:
+              - kind: case
+                name: hung up
+              - kind: case
+                name: declined
+              - kind: case
+                name: no answer
+              - kind: case
+                name: missed
+              - kind: case
+                name: failed
+              - kind: case
+                name: lost
           stays: false
-          enter:
-            - kind: do
-              effect: logCall
-              args:
-                peer:
-                  kind: ref
-                  name: peer
-                  path: []
-                reason:
-                  kind: ref
-                  name: reason
-                  path: []
-          exit: []
-          while: []
-          run: []
+          start:
+            - kind: start
+              do:
+                kind: do
+                effect: add the call to the history
+          end: []
+          meanwhile: []
+          attempt: null
           on:
             - kind: on
               event: dial
-              binds:
-                - kind: bind
-                  name: peer
-              if: null
               do: []
               to:
                 kind: goto
                 state: calling
-                args:
-                  peer:
-                    kind: ref
-                    name: peer
-                    path: []
                 back: false
+                as: null
             - kind: on
               event: invited
-              binds:
-                - kind: bind
-                  name: callId
-                - kind: bind
-                  name: peer
-              if: null
               do: []
               to:
                 kind: goto
                 state: incoming
-                args:
-                  callId:
-                    kind: ref
-                    name: callId
-                    path: []
-                  peer:
-                    kind: ref
-                    name: peer
-                    path: []
                 back: false
+                as: null
             - kind: on
               event: dismiss
-              binds: []
-              if: null
               do: []
               to:
                 kind: goto
                 state: idle
-                args: {}
                 back: false
+                as: null
+          when: []
           after:
             - kind: after
               ms: 5000
-              if: null
               do: []
               to:
                 kind: goto
                 state: idle
-                args: {}
                 back: false
-          done: []
+                as: null
+          parts: []
           initial: null
           states: []
-          regions: []
+      otherwise:
+        - kind: on
+          event: invited
+          do:
+            - kind: do
+              effect: turn the other caller away
+          to: null
+      parts: []
+      events: []
+      measures: []
+      effects: []
+      activities: []
+      tasks: []
+      values: []
 diagnostics: []

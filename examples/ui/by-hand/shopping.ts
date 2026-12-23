@@ -19,7 +19,7 @@ export function shoppingScreen(app: App): Element[] {
         retry: () => app.actions.retry('shopping'),
         empty: message(
           'Nothing to buy',
-          'What you plan and add shows up here.',
+          'What you add shows up here.',
           h('button', { label: 'Add an item', onPress: () => addItem(app) }),
         ),
       },
@@ -29,13 +29,13 @@ export function shoppingScreen(app: App): Element[] {
 }
 
 function itemRow(app: App, item: Item): Element {
-  const name = `${item.name} ${item.amount}`.trim();
   return h(
     'row',
-    { label: name },
+    { label: item.name },
+    item.amount ? h('text', { tone: 'muted' }, item.amount) : null,
     app.toggle(
       `bought ${item.id}`,
-      { label: `Bought: ${name}` },
+      { label: `Bought: ${item.name}` },
       item.bought,
       (bought) => app.actions.tickItem(item, bought),
       'The item did not change',

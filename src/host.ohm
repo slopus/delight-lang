@@ -1,16 +1,20 @@
 // The host language: `use` and `import` lines and blocks. A block's body is kept as text
-// with balanced braces; the toolkit parses it again with the grammar of the
-// module its keyword names.
+// with balanced braces, or everything after its line; the toolkit parses it again
+// with the grammar of the module its keyword names.
 
 Host <: Base {
-  File = (Use | Import | Block)*
+  File = (Use | Import | Block | wholeBlock)*
 
   Use = kw<"use"> string (kw<"as"> ident)?
   Import = kw<"import"> string
   Block = ident ident? body
+  // `ui supper` alone on its line: the rest of the file is its body.
+  wholeBlock = ident (blank+ ident)? blank* comment? ("\n" | end) rest
 
   ident := ~(kw<"use"> | kw<"import">) name
 
   body = "{" chunk* "}"
+  rest = ~(space* "{") any*
+  blank = " " | "\t" | "\r"
   chunk = string | comment | body | ~("{" | "}" | "\"") any
 }

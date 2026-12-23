@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 
-import { BlockChecker, type Symbol, type Usages } from './checks.ts';
+import { BlockChecker, type Shared, type Symbol, type Usages } from './checks.ts';
 import { type Definition, hostGrammar, loadModule } from './definition.ts';
 import { DefinitionError, type Diagnostic, Lines, type Severity, type Span } from './diagnostics.ts';
 import { lower, metaOf } from './lower.ts';
@@ -187,7 +187,8 @@ class Program {
     unit.names.push({ prefix, span: meta });
 
     const body = fields['body']!;
-    const offset = body.start + 1;
+    const braces = src[body.start] === '{';
+    const offset = braces ? body.start + 1 : body.start;
     const block: Block = {
       keyword,
       module: definition.module,
@@ -198,7 +199,7 @@ class Program {
     };
     unit.blocks.push(block);
 
-    const match = definition.grammar.match(src.slice(offset, body.end - 1), definition.start);
+    const match = definition.grammar.match(src.slice(offset, braces ? body.end - 1 : body.end), definition.start);
     if (match.failed()) {
       const at = offset + match.getRightmostFailurePosition();
       report({ start: at, end: at }, 'syntax', `expected ${match.getExpectedText()}`, definition.module);
@@ -236,9 +237,32 @@ class Program {
     }
   }
 
+  /** Two blocks of one module that some file reaches both share a name. */
+  private duplicateShared(): void {
+    const reported = new Set<Shared>();
+    for (const root of this.order) {
+      const reached = reachable(root);
+      const seen = new Set<string>();
+      for (const unit of this.order) {
+        if (!reached.has(unit)) continue;
+        for (const { checker, module } of unit.checkers) {
+          for (const shared of checker.shared) {
+            const key = JSON.stringify([module, shared.namespace, shared.symbol.name]);
+            if (seen.has(key) && !reported.has(shared)) {
+              reported.add(shared);
+              checker.clash(shared);
+            }
+            seen.add(key);
+          }
+        }
+      }
+    }
+  }
+
   /** Links every file's names against the files it reaches, then collects the output. */
   finish(): Output {
     this.duplicateBlocks();
+    this.duplicateShared();
     const exports = new Map<Unit, [string, Symbol][]>();
     for (const unit of this.order) {
       exports.set(
@@ -250,7 +274,13 @@ class Program {
     }
     for (const unit of this.order) {
       const visible = new Map([...reachable(unit)].flatMap((u) => exports.get(u) ?? []));
-      for (const { checker } of unit.checkers) checker.link(visible);
+      const shared = new Map<string, Map<string, Symbol[]>>();
+      for (const { checker, module } of [...reachable(unit)].flatMap((u) => u.checkers)) {
+        const names = shared.get(module) ?? new Map<string, Symbol[]>();
+        shared.set(module, names);
+        for (const { symbol } of checker.shared) names.set(symbol.name, [...(names.get(symbol.name) ?? []), symbol]);
+      }
+      for (const { checker, module } of unit.checkers) checker.link(visible, shared.get(module)!);
     }
     for (const unit of this.order) for (const { checker } of unit.checkers) checker.unusedChecks();
     for (const unit of this.order) {

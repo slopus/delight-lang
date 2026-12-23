@@ -1,0 +1,81 @@
+use "./ui"
+import "app.delight"
+
+ui plan
+
+screen Plan {
+  icon calendar
+
+  main button "Plan a meal" adds a meal
+
+  list week {
+    title "This week"
+    holds every meal
+    where day is in the next 7 days
+    group by day
+
+    loading "Loading the week"
+    failed "The plan did not load"
+    empty "An open week" {
+      hint "Pick a recipe and a day to begin."
+      button "Plan a meal" adds a meal
+    }
+  }
+}
+
+list tonight {
+  title "Tonight"
+  holds every meal
+  where day is today
+    and slot is dinner
+
+  loading "Checking the plan"
+  failed "Tonight's plan did not load"
+  empty "Nothing planned for tonight" {
+    button "Plan a meal" adds a meal
+  }
+}
+
+each meal {
+  title recipe
+  detail "{slot} · serves {serves}"
+  opens the recipe
+
+  button "Take off the plan" deletes this meal {
+    icon close
+    without asking
+    failed "The meal is still on the plan"
+  }
+}
+
+form for a meal {
+  title "Plan a meal"
+
+  ask recipe
+  ask day
+  ask slot
+  ask serves
+
+  save "Add to the plan"
+  done "Added to the plan"
+  failed "The meal was not planned"
+}
+
+thing meal {
+  recipe is picked from recipes
+  day is a date
+
+  slot is one of {
+    label "Meal"
+
+    lunch
+    dinner
+
+    starts with dinner
+  }
+
+  serves is a number {
+    from 1 to 20
+    starts with 4
+  }
+}

@@ -37,13 +37,16 @@ export interface UniqueCheck extends Common {
   unique: string;
   namespace?: string;
   declare?: string;
-  export?: boolean;
+  /** Whether other blocks see it: by its dotted name, by its bare name too (`shared`), or not. */
+  export?: boolean | 'shared';
 }
 
 export interface RefCheck extends Common {
   ref: string;
   to: string | string[];
   builtins?: Record<string, number>;
+  /** Look the name up in what field `name` of the nearest `of` node, this one included, resolves to: a symbol of kind `to`. */
+  scope?: { of: string | string[]; name: string; to: string };
   arguments?: {
     ref: string;
     decl: string;
@@ -110,13 +113,23 @@ interface Pending {
   node: Obj;
   ancestors: Obj[];
   span: Span;
+  /** What an undotted name is here, when that is not of an expected kind. */
+  local: Symbol | null;
+}
+
+/** A symbol other blocks see by its bare name. */
+export interface Shared {
+  symbol: Symbol;
+  namespace: string;
+  check: UniqueCheck;
+  span: Span;
 }
 
 const COMMON = ['on', 'within', 'when', 'unless', 'severity', 'code', 'message'];
 /** The keys of each check, by the one that names it, besides the common ones. */
 const KEYS: Record<string, string[]> = {
   unique: ['namespace', 'declare', 'export'],
-  ref: ['to', 'builtins', 'arguments', 'target'],
+  ref: ['to', 'builtins', 'arguments', 'scope', 'target'],
   same: [],
   unused: ['by'],
   assert: ['at'],
@@ -162,6 +175,13 @@ export function readChecks(raw: unknown, file: string): Check[] {
     common(check, where);
     for (const key of REQUIRED[kind]!) if (check[key] === undefined) fail(`${where} (${kind})`, `\`${key}\` is missing`);
     if (kind === 'assert') condition(check['assert'], `${where}.assert`);
+    if (kind === 'unique' && check['export'] !== undefined && ![true, false, 'shared'].includes(check['export'] as boolean)) {
+      fail(where, '`export` is `true`, `false` or `shared`');
+    }
+    if (check['scope'] !== undefined) {
+      const scope = object(check['scope'], `${where}.scope`, ['of', 'name', 'to']);
+      for (const key of ['of', 'name', 'to']) if (scope[key] === undefined) fail(`${where}.scope`, `\`${key}\` is missing`);
+    }
     if (kind === 'unused') object(check['by'], `${where}.by`, ['on', 'within']);
     if (kind === 'same') {
       const same = object(check['same'], `${where}.same`, ['left', 'right', 'missing', 'extra']);
@@ -190,6 +210,7 @@ export class BlockChecker {
   readonly found: Found[] = [];
   /** Names this block declares at its top level, for other blocks. */
   readonly exports: Symbol[] = [];
+  readonly shared: Shared[] = [];
   private readonly nodes: { node: Obj; ancestors: Obj[] }[] = [];
   private readonly ancestorsOf = new WeakMap<Obj, Obj[]>();
   /** What each enclosing node, or the block, declares, by name. */
@@ -197,8 +218,10 @@ export class BlockChecker {
   private readonly pending: Pending[] = [];
   private readonly checks: Check[];
   private readonly usages: Usages;
+  private readonly root: unknown;
 
   constructor(ast: unknown, checks: Check[], usages: Usages) {
+    this.root = ast;
     this.checks = checks;
     this.usages = usages;
     this.walk(ast, []);
@@ -214,11 +237,35 @@ export class BlockChecker {
     }
   }
 
-  /** Resolves dotted names against every block's exports. */
-  link(globals: Map<string, Symbol>): void {
+  /** Resolves dotted names against every block's exports, and others against the names blocks of this module share. */
+  link(globals: Map<string, Symbol>, shared: Map<string, Symbol[]>): void {
     for (const p of this.pending) {
-      this.resolved(p, globals.get(p.name) ?? null);
+      if (p.name.includes('.')) {
+        this.resolved(p, globals.get(p.name) ?? null);
+        continue;
+      }
+      const { scope } = p.check;
+      if (!scope) {
+        const found = shared.get(p.name) ?? [];
+        this.resolved(p, found.find((s) => list(p.check.to).includes(s.kind)) ?? p.local ?? found[0] ?? null);
+        continue;
+      }
+      const from = [p.node, ...p.ancestors].find((a) => list(scope.of).includes(String(a['kind'])));
+      const name = from && get(from, scope.name)[0]?.v;
+      if (typeof name === 'string') {
+        const owner = [...(this.scopes.get(BLOCK)?.get(name) ?? []), ...(shared.get(name) ?? [])].find((s) => s.kind === scope.to);
+        // Without an owner, the name of the owner is what is wrong.
+        if (owner) this.resolved(p, owner.owner.scopes.get(owner.node)?.get(p.name)?.[0] ?? null);
+      } else {
+        this.resolved(p, null);
+      }
     }
+  }
+
+  /** Reports a shared name that another block has too. */
+  clash({ check, span, symbol }: Shared): void {
+    const { name, node } = symbol;
+    this.report(check, span, 'duplicate', `\`${name}\` is declared twice`, node, { value: name });
   }
 
   /** Runs `unused` checks; call after every block linked. */
@@ -277,8 +324,10 @@ export class BlockChecker {
       const namespace = check.namespace ?? `#${index}`;
       const within = check.within === undefined ? null : list(check.within);
       for (const { node, ancestors } of this.select(check)) {
-        const owner = within ? ancestors.find((a) => within.includes(String(a['kind']))) : BLOCK;
-        if (!owner) continue;
+        const holder = within ? ancestors.find((a) => within.includes(String(a['kind']))) : BLOCK;
+        if (!holder) continue;
+        // What the whole block's own node holds is at the top of the block.
+        const owner = holder === this.root ? BLOCK : holder;
         for (const { v, origin } of get(node, check.unique)) {
           if (typeof v === 'string' || typeof v === 'number') {
             candidates.push({ check, namespace, node, owner, v: String(v), origin });
@@ -304,7 +353,9 @@ export class BlockChecker {
       const scope = this.scopes.get(owner) ?? new Map<string, Symbol[]>();
       this.scopes.set(owner, scope);
       scope.set(v, [...(scope.get(v) ?? []), symbol]);
-      if (owner === BLOCK && check.export !== false) this.exports.push(symbol);
+      if (owner !== BLOCK || check.export === false) continue;
+      this.exports.push(symbol);
+      if (check.export === 'shared') this.shared.push({ symbol, namespace, check, span: origin });
     }
   }
 
@@ -312,8 +363,8 @@ export class BlockChecker {
     for (const { node, ancestors } of this.select(check)) {
       for (const { v, origin } of get(node, check.ref)) {
         if (typeof v !== 'string') continue;
-        const pending: Pending = { check, name: v, node, ancestors, span: origin };
-        if (v.includes('.')) {
+        const pending: Pending = { check, name: v, node, ancestors, span: origin, local: null };
+        if (v.includes('.') || check.scope) {
           this.pending.push(pending);
           continue;
         }
@@ -332,7 +383,8 @@ export class BlockChecker {
           }
           continue;
         }
-        this.resolved(pending, symbol);
+        if (symbol && to.includes(symbol.kind)) this.resolved(pending, symbol);
+        else this.pending.push({ ...pending, local: symbol });
       }
     }
   }

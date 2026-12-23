@@ -95,7 +95,7 @@ test('nobody answers', async (t) => {
   assert.equal(s.call.state.at, 'ringing');
   await s.wait(1);
   assert.deepEqual(s.call.state, ended('noAnswer'));
-  assert.deepEqual(s.did().slice(2), ['cancelInvite c1', '-ringback', 'logCall Ada noAnswer']);
+  assert.deepEqual(s.did().slice(2), ['-ringback', 'cancelInvite c1', 'logCall Ada noAnswer']);
 });
 
 test('hanging up before the invitation is sent ignores its answer', async (t) => {

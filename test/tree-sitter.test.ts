@@ -112,6 +112,21 @@ test('code keeps its colours while it is typed', () => {
   for (const word of ['store', 'state', 'lazy', 'from']) assert.match(html, new RegExp(`<span class='keyword'>${word}</span>`));
 });
 
+test('a block that is the rest of its file has the same colours', () => {
+  const file = join(temp, 'whole.delight');
+  const highlight = (source: string) => {
+    writeFileSync(file, source);
+    return run(temp, 'highlight', '--html', '--layout', 'fragment', file).match(/<span class='[^']*'>[^<]*<\/span>/g)!;
+  };
+  const body = '/// Doc.\nstate a: Int = 1\n\nstate b: [String] = [] { persist: true }\n';
+  const whole = highlight(`use "delight/store"\n\nstore app\n\n${body}`);
+  const braces = highlight(`use "delight/store"\n\nstore app {\n\n${body}}\n`);
+  // The same but for the block's own braces.
+  braces.splice(braces.findIndex((span) => span.includes('>{<')), 1);
+  assert.deepEqual(whole, braces.slice(0, -1));
+  assert.ok(whole.includes("<span class='keyword'>state</span>"), whole.join('\n'));
+});
+
 test("tree-sitter's own program makes the same of grammar.js", () => {
   for (const name of ['delight', 'delight_api', 'delight_store', 'acme_flags']) {
     const folder = join(temp, name);

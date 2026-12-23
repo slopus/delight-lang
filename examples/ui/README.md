@@ -1,43 +1,67 @@
 # App UI
 
-A small language (a DSL) for the UI of an app, and one real app written in it.
-[Delight](../../README.md) checks the program and turns it into JSON. An
-*implementor*, a program for iOS, Android or the web, reads that JSON and shows
-the app.
-
-**Supper** keeps a household's recipes, plans the week's meals and holds the
-shopping list. It has four tabs, a recipe page, three forms, search and filters.
-It runs on a phone and on a desktop.
-
-| File | What it is |
-|---|---|
-| [supper.delight](supper.delight) | the whole app |
-| [supper.json](supper.json) | what an implementor reads |
-| [ui/](ui/README.md) | the language: its spec, grammar and checks |
-| [by-hand/](by-hand) | the same app in TypeScript, with tests |
-| [diagnostics.test.ts](diagnostics.test.ts) | every mistake the language catches |
-
-## The DSL next to the code
-
-A meal, and the form that plans one:
-
 ```delight
-thing Meal named .recipe {
-  recipe: one of recipes "Recipe"
-  day: Date "Day"
-  slot: Slot = dinner "Meal"
-  serves: Number(1..20) = 4 "Serves"
+screen Shopping {
+  icon basket
 
-  form planMeal "Plan a meal" {
-    submit "Add to the plan" sends saveMeal
+  main button "Add an item" adds an item
+
+  list shopping {
+    title "Shopping list"
+    holds every item
+    group by aisle
+
+    loading "Loading your list"
+    failed "Your list did not load"
+    empty "Nothing to buy" {
+      hint "What you add shows up here."
+      button "Add an item" adds an item
+    }
   }
+}
 
-  action saveMeal { done: "Added to the plan", failed: "The meal was not planned" }
+each item {
+  title name
+  detail amount
+  switch bought
 }
 ```
 
-The code it stands for, from [by-hand/plan.ts](by-hand/plan.ts), without the
-type of a meal and the form helpers:
+This is most of one tab of **Supper**, an app for a household's recipes, dinners
+and shopping list. It is written in a small language (a DSL) for app UI.
+[Delight](../../README.md) checks it and turns it into JSON. An *implementor*, a
+program for iOS, Android or the web, reads that JSON and shows the app.
+
+| Read | |
+|---|---|
+| [app.delight](app.delight) | the tabs, phone and desktop, the colours |
+| [shopping.delight](shopping.delight) | the shopping list, whole |
+| [plan.delight](plan.delight) | the week, and what is for dinner tonight |
+| [recipes.delight](recipes.delight), [recipe.delight](recipe.delight), [recipe-fields.delight](recipe-fields.delight) | all recipes; one recipe and its form; what a recipe is made of |
+| [ui/](ui/README.md) | the language: its spec, grammar and checks |
+| [by-hand/](by-hand) | the same app in TypeScript, with tests |
+| [app.json](app.json) | what an implementor reads |
+
+## Next to the code
+
+Planning a meal:
+
+```delight
+form for a meal {
+  title "Plan a meal"
+
+  ask recipe
+  ask day
+  ask slot
+  ask serves
+
+  save "Add to the plan"
+  done "Added to the plan"
+  failed "The meal was not planned"
+}
+```
+
+The same form in [by-hand/plan.ts](by-hand/plan.ts), without its helpers:
 
 ```ts
 export function planMeal(app: App, recipe: Recipe | null = null): void {
@@ -62,12 +86,6 @@ export function planMeal(app: App, recipe: Recipe | null = null): void {
   });
 }
 
-function recipePicker(app: App, form: Form<MealDraft>): Element {
-  const { recipes } = app.data();
-  const options = recipes.state === 'ready' ? recipes.value.map((value) => ({ value, label: value.name })) : [];
-  return h('pickerField', { ...form.field('recipe', 'Recipe'), options, disabled: recipes.state !== 'ready' });
-}
-
 function checkMeal(draft: MealDraft): Errors<MealDraft> {
   return {
     recipe: required(draft.recipe, 'Recipe'),
@@ -77,125 +95,121 @@ function checkMeal(draft: MealDraft): Errors<MealDraft> {
 }
 ```
 
-Both open the form from a recipe with that recipe already picked. The DSL does
-not say so, because its spec says it once for every form.
+The limits, labels and starting values are not missing from the DSL. They are
+said once, where a meal is described:
+
+```delight
+serves is a number {
+  from 1 to 20
+  starts with 4
+}
+```
 
 ## How much simpler
 
 <!-- measure -->
 | | Lines | Tokens |
 |---|---:|---:|
-| In Delight | 139 | 673 |
-| By hand, in TypeScript | 718 | 6322 |
-| **By hand / Delight** | **5.2x** | **9.4x** |
-| The DSL's definition, written once | 545 | 4345 |
+| In Delight | 289 | 725 |
+| By hand, in TypeScript | 718 | 6336 |
+| **By hand / Delight** | **2.5x** | **8.7x** |
+| The DSL's definition, written once | 916 | 8390 |
 <!-- /measure -->
 
-Tokens are the fairer number. The DSL's lines are short, so lines show a
-smaller difference.
+Lines show a small difference on purpose. The language puts one idea on a line,
+because that is what makes it easy to read. Tokens count the words, whatever the
+layout.
 
 - **Some of the code is generic.** [by-hand/kit](by-hand/kit) is 1,305 of the
-  6,322 tokens (21%): the element tree, loading states and form
-  handling, which a UI library would normally provide. Without it the
-  hand-written app is still 7.5 times the size of the DSL.
-- **The code runs, and the DSL does not.** The DSL needs an implementor. It is
-  written once and then runs every app written in this language.
-- **The gap is widest here because apps repeat themselves.** Five lists, four
-  tabs and three forms follow the same rules. An app with one unusual screen
-  would gain far less.
+  6,336 tokens (21%): the element tree, loading states and form handling,
+  which a UI library would normally provide. Without it the hand-written app is
+  6.8 times the size of the DSL.
+- **The code runs, and the DSL does not.** The DSL needs an implementor, which is
+  written once and then runs every app in this language.
+- **Apps repeat themselves.** Five lists and three forms follow the same rules.
+  An app with one unusual screen would gain far less.
 
 ## Why it is simpler
 
-The program names three things: a recipe, a meal and an item. For each it says
-how one looks in a row, in a list, on a page and in a form.
-
 What every app does the same way is in the language's
-[spec](ui/README.md#what-a-program-can-count-on), not in the program. Examples
-are trying again, flipping a switch before the server answers, keeping what was
-typed when saving fails, and remembering each tab's page. The hand-written app
-has to do each of these in code and test it.
+[spec](ui/README.md#what-a-program-can-count-on), not in the program: trying
+again, flipping a switch before the server answers, keeping what was typed when
+saving fails, remembering each tab's page. The hand-written app does each of
+these in code, and tests it.
 
 What is left is mostly words that people read. No language makes those shorter.
 
 ## What the checks catch
 
-Both find a misspelled field. A type checker accepts all of these:
+A type checker accepts all of these:
 
-- A list that says nothing while it loads, when it is empty or when it failed.
-- A search that can find nothing, with no message for it.
-- A page for a recipe that someone else just deleted.
-- An action that fails in silence, or destroys something without asking.
-- A button with only an icon, which a screen reader cannot name.
-- Two primary buttons on one screen.
-- A page or form that nothing opens.
+- a list that says nothing while it loads, when it is empty or when it failed
+- a search that can find nothing, with no message for it
+- a page for a recipe that someone else just deleted
+- something that deletes without asking, unless it says `without asking`
+- a form that never asks for something a recipe cannot do without
+- two main buttons on one screen
+- a page or form that nothing opens
 
-A pixel size or a condition inside a view is a syntax error. There is no way to
-write one.
+A width or a condition inside a view is a syntax error. There is no way to write
+one.
 
 ## What an implementor still has to write
 
-- **An interpreter or generator** that follows the eight rules of the spec. To
-  prove that the AST is enough, we wrote a throwaway interpreter for it, of
-  about 3,600 tokens on top of the same kit. It ran Supper from
-  [supper.json](supper.json). We pressed the same buttons in it and in the
+- **An interpreter or generator** that follows the spec's nine rules. To prove
+  that the JSON is enough, we wrote a throwaway interpreter of about 3,600
+  tokens on top of the same kit. We pressed the same buttons in it and in the
   hand-written app, on phone and desktop. All 291 element trees were
-  identical, and so were the actions sent.
-- **The drawing**: how a row, a sheet or a date field looks on each platform.
-  The hand-written app stops at the same place, so it needs this too.
-- **The data and the actions**: loading `recipes`, saving a meal. A state
-  language such as [`delight/store`](../../dsl/store/README.md) can describe
-  these.
+  identical, and so was every action sent.
+- **The drawing**: how a row, a sheet or a date field looks on each platform. The
+  hand-written app stops at the same place, so it needs this too.
+- **The data**: loading `recipes` and `tonight`, saving a meal. A state language
+  such as [`delight/store`](../../dsl/store/README.md) can describe these.
 - **Shared wording**: "Try again", "Name is needed", dates, translations.
 
-The interpreter and the kit together come to about three quarters of the
-hand-written app, and a production one would be larger. So one app roughly breaks
-even. The language pays off with the second app or the second platform.
+The interpreter and the kit together are about three quarters of the hand-written
+app, and a production one would be larger. So one app roughly breaks even. The
+language pays off with the second app or the second platform.
 
 ## Best practices
 
-**1. Name the things, not the widgets.** The first question is not "which
-components?" but "what is this app about?". A `thing` holds its row, list, page
-and form, so a recipe looks the same on every tab. Today shows `favourites` and
-Recipes shows `recipes`, and both use one `row`.
+**1. Write the program before the grammar.** These files were written first, as
+plain text, until they were pleasant to read. The grammar was then built to
+accept them. Four AI readers, each new to the language and given no spec, read
+the drafts in turn and listed every line they had to guess at. `form EditRecipe`,
+which also made new recipes, became `form for a recipe`.
 
-**2. Make people answer the questions they forget.** A missing `empty` is an
-error, not a blank screen that a customer finds. Ask only when it applies:
-`unmatched` is needed only for a list with `search` or `filter`.
+**2. Name the things, not the widgets.** Ask what the app is about before asking
+which components it has. `each recipe` is said once, so a recipe looks the same
+on every tab.
 
-```
-needs-unmatched: `recipes` can be narrowed to nothing: add `unmatched`
-```
+**3. One idea per line, most important word first.** `loading`, `failed`, `empty`:
+the left edge alone tells you what a list covers.
 
-**3. Put behaviour in the spec and intent in the program.** `toggle .bought
-sends tickItem` says what the switch is for. That it flips at once, and flips
-back on failure, is one rule for all of them.
+**4. Make people answer the questions they forget.** A missing `empty` is an
+error here, not a blank screen that a customer finds. Ask only when it applies:
+`no match` is needed only when a list can be searched or filtered.
 
-**4. Say the exception, not the list.** A form asks for every field, and
-`skips: .favourite` names the one it does not. A new field cannot be left out by
-accident, and skipping one without a default is an error.
+**5. A choice that is easy to regret must be written down.** Deleting takes a
+`confirm`, or the words `without asking`. Leaving out both is an error, so nobody
+deletes without asking by accident.
 
-**5. Give each word one job, everywhere.** `minutes: Number(1..600) "Time" unit
-"min"` gives the form its label, limits and unit, the page its fact, and the
-screen reader its name. An accessible name that is also the visible one cannot be
-forgotten.
+**6. Put behaviour in the spec and intent in the program.** `switch bought` says
+what it is for. That it flips at once, and flips back on failure, is one rule for
+all switches.
 
-**6. Leave out what a screen must not do.** A view reads data by name and sends
-actions by name. There are no conditions and no assignments, so data can only
-flow one way. Raw colours and sizes exist only in `theme`.
+**7. Say what is true of a thing where the thing is described.** `from 1 to 20`
+stands with `serves`, so the form, its check and the page all follow it.
 
-**7. State what holds for the whole app once.** Two lines, `phone` and `desktop`,
-turn tabs into a sidebar and sheets into dialogs. No screen mentions a width.
-
-**8. Nest what belongs together, and let scope do the checking.** An action
-declared in `Recipe` can only be sent from a recipe. `.field` always means the
-thing around it. Both are checked by looking up a name, without a type system.
+**8. Leave out what a screen must not do.** There are no conditions, assignments,
+widths or raw colours in a view. Data can only flow one way, because there are no
+words for the other.
 
 ### When not to use a DSL here
 
-- **The screens have little in common**: a drawing canvas, a video editor, a
-  game. The rules in a spec only help when many screens follow them.
-- **The look is the product.** A marketing page that needs exact control of
-  layout and motion will fight a language that has no words for them.
+- **The screens have little in common**: a drawing canvas, a video editor, a game.
+- **The look is the product.** A page that needs exact control of layout and
+  motion will fight a language without words for them.
 - **It is one small app on one platform.** Writing the implementor costs as much
   as writing the app. Use a UI library.
 - **You start adding `if` and expressions.** That screen wants code. Let the

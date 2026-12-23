@@ -130,6 +130,7 @@ const TRANSFORMS = [
   '$get',
   '$has',
   '$concat',
+  '$words',
 ];
 
 function evaluate(t: Template, s: Scope): Lowered {
@@ -184,6 +185,8 @@ function applyTransform(name: string, t: Record<string, Template>, s: Scope): Lo
       return keep(unescape(String(arg.v)));
     case '$number':
       return keep(Number(arg.v));
+    case '$words':
+      return keep(words(String(arg.v)));
     case '$bool':
       return keep(arg.v === true || arg.v === 'true');
     case '$concat': {
@@ -283,9 +286,15 @@ function unescape(quoted: string): string {
   return inner.replace(/\\(.)/g, (_, c: string) => (c === 'n' ? '\n' : c === 't' ? '\t' : c));
 }
 
+/** A name as people read it: `addItem` is "Add item". */
+function words(name: string): string {
+  const text = name.replace(/_+/g, ' ').replace(/([a-z0-9])([A-Z])/g, (_, a: string, b: string) => `${a} ${b.toLowerCase()}`).trim();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 function durationMs(text: string): number {
-  const m = /^(\d+)(ms|s|m|h|d)$/.exec(text);
+  const m = /^(\d+)(?:(ms|s|m|h|d)|\s+(second|minute|hour|day)s?)$/.exec(text);
   if (!m) return Number.NaN;
-  const unit = { ms: 1, s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 }[m[2] as 'ms'];
+  const unit = { ms: 1, s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 }[(m[2] ?? m[3]![0]) as 'ms'];
   return Number(m[1]) * unit;
 }

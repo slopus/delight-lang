@@ -3,398 +3,633 @@ description: What an app shows, and what a person can do with it.
 grammar: ui.ohm
 start: Ui
 
-# The AST is described in README.md; every default is written out.
+# The AST is described in README.md. Words may be left out on the page, never here.
 ast:
   Ui:
     kind: ui
-    theme: { $single: $0, kind: theme, field: tokens }
+    tabs: { $single: $0, kind: tabs, field: tabs }
     phone: { $single: $0, kind: phone, field: layout }
     desktop: { $single: $0, kind: desktop, field: layout }
+    light: { $single: $0, kind: light, field: colours }
+    dark: { $single: $0, kind: dark, field: colours }
+    spacing: { $single: $0, kind: spacing, field: value }
+    corners: { $single: $0, kind: corners, field: value }
     screens: { $filter: $0, kind: screen }
-    choices: { $filter: $0, kind: choice }
+    lists: { $filter: $0, kind: list }
+    rows: { $filter: $0, kind: row }
+    pages: { $filter: $0, kind: page }
+    forms: { $filter: $0, kind: form }
     things: { $filter: $0, kind: thing }
-    commands: { $filter: $0, kind: command }
 
-  Theme: { kind: theme, tokens: { $object: $2 } }
-  Token_colour: { key: $0, value: { kind: colour, light: $2, dark: $4 } }
-  Token_size: { key: $0, value: $2 }
-
+  Tabs: { kind: tabs, tabs: $2 }
+  Phone: { kind: phone, layout: $3 }
+  Desktop: { kind: desktop, layout: $3 }
   Layout:
-    kind: $0
-    layout:
-      kind: layout
-      tabs: { $get: $1, field: tabs }
-      pages: { $get: $1, field: pages }
-      forms: { $get: $1, field: forms }
-      cards: { $get: $1, field: cards }
-  LayoutBody: { $object: $1 }
-  LayoutOption_tabs: { key: tabs, value: $2 }
-  LayoutOption_pages: { key: pages, value: $2 }
-  LayoutOption_forms: { key: forms, value: $2 }
-  LayoutOption_cards: { key: cards, value: $2 }
+    kind: layout
+    tabs: { $single: $1, kind: tabs, field: value }
+    pages: { $single: $1, kind: pages, field: value }
+    forms: { $single: $1, kind: forms, field: value }
+    cards: { $single: $1, kind: cards, field: value }
+  LayoutLine_bottom: { kind: tabs, value: bottom }
+  LayoutLine_side: { kind: tabs, value: side }
+  LayoutLine_cover: { kind: pages, value: cover }
+  LayoutLine_beside: { kind: pages, value: beside }
+  LayoutLine_sheet: { kind: forms, value: sheet }
+  LayoutLine_dialog: { kind: forms, value: dialog }
+  LayoutLine_column: { kind: cards, value: column }
+  LayoutLine_grid: { kind: cards, value: grid }
+  Colours:
+    kind: $1
+    colours:
+      kind: colours
+      accent: { $single: $3, kind: accent, field: value }
+      danger: { $single: $3, kind: danger, field: value }
+      text: { $single: $3, kind: text, field: value }
+      muted: { $single: $3, kind: muted, field: value }
+      surface: { $single: $3, kind: surface, field: value }
+  Colour: { kind: $0, value: $1 }
+  Size: { kind: $0, value: $1 }
 
   Screen:
     kind: screen
     name: $1
     doc: $doc
-    title: $2
-    icon: $3
-    lists: { $filter: $5, kind: show, field: list }
-    buttons: { $filter: $5, kind: button }
-  Show: { kind: show, list: $1 }
+    title: { $or: [{ $single: $3, kind: title, field: value }, { $words: $1 }] }
+    icon: { $single: $3, kind: icon, field: value }
+    body: { $filter: $3, kind: part, field: part }
+  Show: { kind: part, part: { kind: show, name: $1, list: null } }
+  ShowHere: { kind: part, part: { kind: show, name: { $get: $0, field: name }, list: $0 } }
 
-  Choice: { kind: choice, name: $1, doc: $doc, options: $3 }
-  ChoiceOption: { kind: option, name: $0, label: $1 }
-
-  Thing:
-    kind: thing
-    name: $1
-    doc: $doc
-    named: $3
-    fields: { $filter: $5, kind: field }
-    row: { $single: $5, kind: row }
-    lists: { $filter: $5, kind: list }
-    pages: { $filter: $5, kind: page }
-    forms: { $filter: $5, kind: form }
-    actions: { $filter: $5, kind: action }
-  ThingField:
-    kind: field
-    name: $0
-    doc: $doc
-    label: $4
-    type: $2
-    optional: { $or: [{ $get: $3, field: optional }, false] }
-    default: { $get: $3, field: default }
-    unit: $5
-  Start_optional: { optional: true }
-  Start_default: { default: $1 }
-  Unit: $1
-  FieldType_pick: { kind: pick, list: $2 }
-  FieldType_many: { kind: many, of: $1, min: { $get: $3, field: min }, max: { $get: $3, field: max } }
-  FieldType_one: { kind: one, of: $0, min: { $get: $1, field: min }, max: { $get: $1, field: max } }
-  Range: { min: $1, max: $3 }
-
-  Row:
-    kind: row
-    detail: { $or: [{ $get: { $get: $1, field: settings }, field: detail }, []] }
-    picture: { $get: { $get: $1, field: settings }, field: picture }
-    opens: { $get: { $get: $1, field: settings }, field: opens }
-    controls: { $get: $1, field: controls }
-  RowBody:
-    settings: { $object: { $filter: $1, kind: setting } }
-    controls: { $filter: $1, kind: control, field: control }
-  RowControl: { kind: control, control: $0 }
-  RowOption_detail: { kind: setting, key: detail, value: $2 }
-  RowOption_picture: { kind: setting, key: picture, value: $2 }
-  RowOption_opens: { kind: setting, key: opens, value: $2 }
-
-  ThingList:
+  ListDecl:
     kind: list
     name: $1
     doc: $doc
-    title: $2
-    as: { $or: [$4, rows] }
-    search: { $or: [{ $get: $5, field: search }, []] }
-    filter: { $get: $5, field: filter }
-    group: { $get: $5, field: group }
-    loading: { $get: $5, field: loading }
-    empty: { $get: $5, field: empty }
-    unmatched: { $get: $5, field: unmatched }
-    failed: { $get: $5, field: failed }
-  ListBody: { $object: $1 }
-  ListOption_search: { key: search, value: $2 }
-  ListOption_filter: { key: filter, value: $2 }
-  ListOption_group: { key: group, value: $2 }
-  ListOption_unmatched: { key: unmatched, value: $2 }
-  ListOption_empty: { key: empty, value: $2 }
+    title: { $single: $3, kind: title, field: value }
+    thing: { $single: $3, kind: holds, field: thing }
+    where:
+      $concat:
+        - { $single: $3, kind: holds, field: every, default: [] }
+        - { $single: $3, kind: where, field: conditions, default: [] }
+    as: { $single: $3, kind: as, field: value, default: rows }
+    search: { $single: $3, kind: search, field: fields, default: [] }
+    filter: { $single: $3, kind: filter, field: field }
+    group: { $single: $3, kind: group, field: field }
+    loading: { $single: $3, kind: loading, field: value }
+    failed: { $single: $3, kind: failed, field: value }
+    empty: { $single: $3, kind: empty, field: message }
+    noMatch: { $single: $3, kind: noMatch, field: message }
+  Holds_some: { kind: holds, thing: $3, every: [{ kind: condition, field: $2, is: yesOrNo, value: true }] }
+  Holds_all: { kind: holds, thing: $2, every: [] }
+  Where: { kind: where, conditions: { $concat: [[$1], $2] } }
+  And: $1
+  Condition_today: { kind: condition, field: $0, is: today, value: null }
+  Condition_next: { kind: condition, field: $0, is: nextDays, value: $5 }
+  Condition_choice: { kind: condition, field: $0, is: choice, value: $2 }
+  AsCards: { kind: as, value: cards }
+  Search: { kind: search, fields: $2 }
+  Filter: { kind: filter, field: $2 }
+  Group: { kind: group, field: $2 }
 
+  Loading: { kind: loading, value: $1 }
+  Failed: { kind: failed, value: $1 }
+  Gone: { kind: gone, value: $1 }
+  Empty: { kind: empty, message: { kind: message, title: $1, hint: { $get: $2, field: hint }, button: { $get: $2, field: button } } }
+  NoMatch: { kind: noMatch, message: { kind: message, title: $2, hint: { $get: $3, field: hint }, button: { $get: $3, field: button } } }
+  Help:
+    hint: { $single: $1, kind: hint, field: value }
+    button: { $single: $1, kind: part, field: part }
+  Hint: { kind: hint, value: $1 }
+
+  Row:
+    kind: row
+    thing: $1
+    doc: $doc
+    picture: { $single: $3, kind: picture, field: field }
+    title: { $single: $3, kind: titleField, field: field }
+    detail: { $single: $3, kind: detail, field: words, default: [] }
+    opens: { $single: $3, kind: opens, field: value }
+    controls: { $filter: $3, kind: part, field: part }
+  RowLine: $0
+  RowOpens: { kind: opens, value: $2 }
   Page:
     kind: page
-    name: $1
+    thing: $3
     doc: $doc
-    body: { $get: $2, field: body }
-    loading: { $get: { $get: $2, field: settings }, field: loading }
-    gone: { $get: { $get: $2, field: settings }, field: gone }
-    failed: { $get: { $get: $2, field: settings }, field: failed }
-  PageBody:
-    settings: { $object: { $filter: $1, kind: setting } }
-    body: { $filter: $1, kind: element, field: element }
-  PageElement: { kind: element, element: $0 }
-  PageOption_gone: { kind: setting, key: gone, value: $2 }
-  Shown_picture: { kind: picture, field: $2 }
-  Shown_facts: { kind: facts, fields: $2 }
-  Shown_bullets: { kind: bullets, field: $2 }
-  Shown_steps: { kind: steps, field: $2 }
+    body: { $filter: $5, kind: part, field: part }
+    loading: { $single: $5, kind: loading, field: value }
+    failed: { $single: $5, kind: failed, field: value }
+    gone: { $single: $5, kind: gone, field: value }
+  PagePart: { kind: part, part: { $or: [{ $get: $0, field: part }, $0] } }
 
-  WaitState_loading: { kind: setting, key: loading, value: $2 }
-  WaitState_failed: { kind: setting, key: failed, value: $2 }
-  Message: { kind: message, title: $0, detail: $1, button: $2 }
-  Offer: { kind: offer, label: $1, icon: $2, opens: $3 }
+  TitleField: { kind: titleField, field: $1 }
+  Picture: { kind: picture, field: $1 }
+  Detail: { kind: detail, words: $1 }
+  Sentence: $0
+  sentence: $1
+  sentencePart: $0
+  hole: { kind: fieldName, name: $1 }
+  FieldName: [{ kind: fieldName, name: $0 }]
+  Facts: { kind: facts, fields: $1 }
+  Bullets: { kind: bullets, field: $1 }
+  Numbered: { kind: numbered, field: $1 }
+  Switch: { kind: part, part: { kind: switch, field: $1 } }
+
+  Button:
+    kind: part
+    part:
+      kind: button
+      label: $2
+      emphasis: { $or: [$0, normal] }
+      icon: { $get: $3, field: icon }
+      opens: { $get: $3, field: opens }
+      adds: { $get: $3, field: adds }
+      edits: { $get: $3, field: edits }
+      deletes: { $get: $3, field: deletes }
+  # What a button does gives it its icon, unless it names another.
+  Act_opens: { opens: $1, icon: { $get: $2, field: icon } }
+  Act_adds:
+    adds: { kind: add, thing: $2, with: { $get: $3, field: with } }
+    icon: { $or: [{ $get: $3, field: icon }, add] }
+  Act_edits: { edits: { kind: edit, thing: $2 }, icon: { $or: [{ $get: $3, field: icon }, edit] } }
+  Act_deletes:
+    icon: { $or: [{ $get: $2, field: icon }, delete] }
+    deletes:
+      kind: delete
+      every: { $get: $1, field: every }
+      thing: { $get: $1, field: thing }
+      where: { $get: $1, field: where }
+      confirm: { $get: $2, field: confirm }
+      withoutAsking: { $get: $2, field: withoutAsking }
+      done: { $get: $2, field: done }
+      failed: { $get: $2, field: failed }
+  HelpButton:
+    kind: part
+    part:
+      kind: button
+      label: $1
+      emphasis: normal
+      icon: null
+      opens: { $get: $2, field: opens }
+      adds: { $get: $2, field: adds }
+      edits: null
+      deletes: null
+  HelpAct_opens: { opens: $1 }
+  HelpAct_adds: { adds: { kind: add, thing: $2, with: null } }
+  IconBody: { icon: { $single: $1, kind: icon, field: value } }
+  AddBody:
+    icon: { $single: $1, kind: icon, field: value }
+    with: { $single: $1, kind: with, field: field }
+  With: { kind: with, field: $2 }
+  What_this: { every: false, thing: $1, where: null }
+  What_some: { every: true, thing: $2, where: { kind: condition, field: $1, is: yesOrNo, value: true } }
+  What_all: { every: true, thing: $1, where: null }
+  DeleteBody:
+    icon: { $single: $1, kind: icon, field: value }
+    confirm: { $single: $1, kind: confirm, field: message }
+    withoutAsking: { $single: $1, kind: withoutAsking, field: value, default: false }
+    done: { $single: $1, kind: done, field: value }
+    failed: { $single: $1, kind: failed, field: value }
+  Confirm: { kind: confirm, message: { title: $1, hint: $2 } }
+  ConfirmBody: { $get: $1, field: value }
+  WithoutAsking: { kind: withoutAsking, value: true }
+  Done: { kind: done, value: $1 }
+  Icon: { kind: icon, value: $1 }
+  Title: { kind: title, value: $1 }
 
   Form:
     kind: form
-    name: $1
     doc: $doc
-    title: $2
-    editing: { $or: [$4, $2] }
-    skips: { $or: [{ $get: $5, field: skips }, []] }
-    unsaved: { $get: $5, field: unsaved }
-    submit: { $get: $5, field: submit }
-  FormBody: { $object: $1 }
-  FormOption_skips: { key: skips, value: $2 }
-  FormOption_unsaved: { key: unsaved, value: $2 }
-  FormOption_submit: { key: submit, value: { kind: submit, label: $1, sends: $2 } }
+    thing: $3
+    title: { $single: $5, kind: title, field: value }
+    editing: { $or: [{ $single: $5, kind: editing, field: value }, { $single: $5, kind: title, field: value }] }
+    asks: { $filter: $5, kind: ask }
+    save: { $single: $5, kind: save, field: value }
+    done: { $single: $5, kind: done, field: value }
+    failed: { $single: $5, kind: failed, field: value }
+    unsaved: { $single: $5, kind: unsaved, field: value }
+  TitleEditing: { kind: editing, value: $3 }
+  Ask: { kind: ask, field: $1 }
+  Save: { kind: save, value: $1 }
+  Unsaved: { kind: unsaved, value: $1 }
 
-  Action:
-    kind: action
-    name: $1
+  Thing: { kind: thing, name: $1, doc: $doc, fields: $3 }
+  ThingField_text:
+    kind: field
+    name: $0
     doc: $doc
-    destroys: { $has: $2 }
-    confirm: { $get: $3, field: confirm }
-    done: { $get: $3, field: done }
-    failed: { $get: $3, field: failed }
-  Command:
-    kind: command
-    name: $1
+    label: { $or: [{ $single: $4, kind: label, field: value }, { $words: $0 }] }
+    type: { kind: text, atMost: { $single: $4, kind: most, field: value } }
+    optional: { $has: $3 }
+    needed: { $or: [{ $get: { $single: $4, kind: start }, field: needed }, { $get: $3, field: needed }, true] }
+    starts: { $single: $4, kind: start }
+    unit: null
+    icon: null
+    done: null
+    failed: null
+  ThingField_number:
+    kind: field
+    name: $0
     doc: $doc
-    destroys: { $has: $2 }
-    confirm: { $get: $3, field: confirm }
-    done: { $get: $3, field: done }
-    failed: { $get: $3, field: failed }
-  Outcome: { $object: $1 }
-  OutcomeOption_confirm: { key: confirm, value: { title: $2, detail: $3 } }
-  OutcomeOption_done: { key: done, value: $2 }
-  OutcomeOption_failed: { key: failed, value: $2 }
-
-  Toggle: { kind: toggle, field: $1, icon: $2, sends: $3 }
-  Button:
-    kind: button
-    label: $1
-    icon: $2
-    emphasis: $0
-    opens: { $get: $3, field: opens }
-    sends: { $get: $3, field: sends }
-  Target_opens: { opens: $0 }
-  Target_sends: { sends: $0 }
-  Emphasis_primary: primary
-  Emphasis_normal: normal
-  Opens: $1
-  Sends: $1
-  Icon: $1
-  fieldRef: { kind: fieldRef, name: $1 }
-  Named: { $get: $0, field: name }
-
+    label: { $or: [{ $single: $5, kind: label, field: value }, { $words: $0 }] }
+    type: { kind: number, from: { $single: $5, kind: between, field: from }, to: { $single: $5, kind: between, field: to } }
+    optional: { $has: $4 }
+    needed: { $or: [{ $get: { $single: $5, kind: start }, field: needed }, { $get: $4, field: needed }, true] }
+    starts: { $single: $5, kind: start }
+    unit: { $single: $5, kind: unit, field: value }
+    icon: null
+    done: null
+    failed: null
+  ThingField_yesNo:
+    kind: field
+    name: $0
+    doc: $doc
+    label: { $or: [{ $single: $6, kind: label, field: value }, { $words: $0 }] }
+    type: { kind: yesOrNo }
+    optional: { $has: $5 }
+    needed: { $or: [{ $get: { $single: $6, kind: start }, field: needed }, { $get: $5, field: needed }, true] }
+    starts: { $single: $6, kind: start }
+    unit: null
+    icon: { $single: $6, kind: icon, field: value }
+    done: { $single: $6, kind: done, field: value }
+    failed: { $single: $6, kind: failed, field: value }
+  ThingField_date:
+    kind: field
+    name: $0
+    doc: $doc
+    label: { $or: [{ $single: $5, kind: label, field: value }, { $words: $0 }] }
+    type: { kind: date }
+    optional: { $has: $4 }
+    needed: { $or: [{ $get: $4, field: needed }, true] }
+    starts: null
+    unit: null
+    icon: null
+    done: null
+    failed: null
+  ThingField_picture:
+    kind: field
+    name: $0
+    doc: $doc
+    label: { $or: [{ $single: $5, kind: label, field: value }, { $words: $0 }] }
+    type: { kind: picture }
+    optional: { $has: $4 }
+    needed: { $or: [{ $get: $4, field: needed }, true] }
+    starts: null
+    unit: null
+    icon: null
+    done: null
+    failed: null
+  ThingField_choice:
+    kind: field
+    name: $0
+    doc: $doc
+    label: { $or: [{ $single: $5, kind: label, field: value }, { $words: $0 }] }
+    type: { kind: choice, options: { $filter: $5, kind: option } }
+    optional: { $has: $4 }
+    needed: { $or: [{ $get: { $single: $5, kind: start }, field: needed }, { $get: $4, field: needed }, true] }
+    starts: { $single: $5, kind: start }
+    unit: null
+    icon: null
+    done: null
+    failed: null
+  ThingField_choices:
+    kind: field
+    name: $0
+    doc: $doc
+    label: { $or: [{ $single: $4, kind: label, field: value }, { $words: $0 }] }
+    type: { kind: choices, options: { $filter: $4, kind: option } }
+    optional: true
+    needed: false
+    starts: null
+    unit: null
+    icon: null
+    done: null
+    failed: null
+  ThingField_lines:
+    kind: field
+    name: $0
+    doc: $doc
+    label: { $or: [{ $single: $4, kind: label, field: value }, { $words: $0 }] }
+    type: { kind: lines, atMost: { $single: $4, kind: most, field: value } }
+    optional: { $has: $3 }
+    needed: { $or: [{ $get: $3, field: needed }, true] }
+    starts: null
+    unit: null
+    icon: null
+    done: null
+    failed: null
+  ThingField_picked:
+    kind: field
+    name: $0
+    doc: $doc
+    label: { $or: [{ $single: $6, kind: label, field: value }, { $words: $0 }] }
+    type: { kind: picked, list: $4 }
+    optional: { $has: $5 }
+    needed: { $or: [{ $get: $5, field: needed }, true] }
+    starts: null
+    unit: null
+    icon: null
+    done: null
+    failed: null
+  Optional: { needed: false }
+  TextBody: $1
+  NumberBody: $1
+  YesNoBody: $1
+  LabelBody: $1
+  ChoiceBody: $1
+  ChoicesBody: $1
+  LinesBody: $1
+  Label: { kind: label, value: $1 }
+  Unit: { kind: unit, value: $1 }
+  Characters: { kind: most, value: $2 }
+  Lines: { kind: most, value: $2 }
+  Between: { kind: between, from: $1, to: $3 }
+  ChoiceOption: { kind: option, name: $0, label: { $or: [$1, { $words: $0 }] } }
+  StartText: { kind: start, value: $2, needed: false }
+  StartNumber: { kind: start, value: $2, needed: false }
+  StartYesNo: { kind: start, value: $2, needed: false }
+  StartChoice: { kind: start, value: $2, needed: false }
+  yesNo: { $bool: $0 }
 
 checks:
-  # Names. What can be opened and what is read share one namespace.
-  - unique: name
-    on: screen
-    namespace: names
-    declare: screen
-  - unique: name
-    on: list
-    namespace: names
-    declare: list
-  - unique: name
-    on: page
-    namespace: names
-    declare: page
-  - unique: name
-    on: form
-    namespace: names
-    declare: form
-  - unique: name
-    on: choice
-    namespace: types
-    declare: choice
-  - unique: name
-    on: thing
-    namespace: types
-    declare: thing
-  - unique: name
-    on: option
-    within: choice
-  - unique: name
-    on: field
-    within: thing
-    declare: field
-  # Only the thing it belongs to can send an action.
-  - unique: name
-    on: action
-    within: thing
-    declare: action
-  - unique: name
-    on: command
-    declare: command
+  # Names. Every file of a program sees them.
+  - { unique: name, on: screen, namespace: places, declare: screen, export: shared }
+  - { unique: thing, on: form, namespace: forms, declare: form, export: shared }
+  - { unique: thing, on: page, namespace: pages, declare: page, export: shared }
+  - { unique: name, on: list, namespace: lists, declare: list, export: shared }
+  - { unique: thing, on: row, namespace: rows, declare: each, export: shared }
+  - { unique: name, on: thing, namespace: things, declare: thing, export: shared }
+  - { unique: name, on: field, within: thing, declare: field }
+  - { unique: name, on: option, within: field, declare: choice }
+  - { unique: field, on: ask, within: form }
 
   # References.
-  - ref: of
-    on: [one, many]
-    to: choice
-    builtins: { Text: 0, Number: 0, Bool: 0, Date: 0, Image: 0 }
-  - { ref: list, on: pick, to: list }
-  - { ref: "lists[*]", on: screen, to: list }
-  # A page needs a thing to show, and only a thing's row and page have one.
-  - { ref: opens, on: [button, row], within: thing, to: [page, form, screen] }
-  - { ref: opens, on: button, within: screen, to: [form, screen] }
-  - { ref: opens, on: offer, to: [form, screen] }
-  - { ref: sends, on: button, to: [action, command] }
-  - { ref: sends, on: [toggle, submit], to: action }
-  - { ref: name, on: fieldRef, to: field }
-  - { ref: "fields[*]", on: facts, to: field }
-
-  # Fields used for something their type cannot do.
-  - ref: field
-    on: toggle
+  - { ref: "tabs[*]", on: ui, to: screen }
+  - { ref: name, on: show, to: list }
+  - { ref: list, on: picked, to: list }
+  - { ref: thing, on: [row, page, delete], to: thing }
+  - { ref: thing, on: [add, edit], to: form }
+  # `with this recipe` fills in the new thing's field of that name.
+  - ref: with
+    on: add
     to: field
+    scope: { of: add, name: thing, to: thing }
     target:
-      - when: { not: { all: [{ field: type.kind, equals: one }, { field: type.of, equals: Bool }] } }
+      - when: { not: { field: type.kind, equals: picked } }
         code: field-type
-        message: "a toggle needs a Bool, and `{value}` is not one"
+        message: "`with this {value}` fills in a field that is picked from a list, and `{value}` is not"
+  # A list is drawn with the `each` of its thing.
+  - { ref: thing, on: list, to: each }
+  - ref: thing
+    on: form
+    to: thing
+    arguments:
+      ref: "asks[*].field"
+      decl: "fields[needed=true].name"
+      optional: "fields[needed=false].name"
+      code: must-ask
+      message: "a new `{value}` needs {expected}, and the form asks for {given}"
+  # A page needs a thing to show, and only a thing's row and page have one.
+  - { ref: opens, on: row, to: page }
+  - { ref: opens, on: button, within: [row, page], to: [page, screen] }
+  - { ref: opens, on: button, within: [screen, list], to: screen }
+  - ref: value
+    on: start
+    within: field
+    when: { field: value, rule: ident }
+    to: choice
+
+  # Fields, looked up in the thing that the list, row, page or form is about.
+  - ref: name
+    on: fieldName
+    to: field
+    scope: &about { of: [list, row, page, form, delete], name: thing, to: thing }
+  - { ref: field, on: ask, to: field, scope: *about }
+  - { ref: "fields[*]", on: facts, to: field, scope: *about }
   - ref: picture
     on: row
     to: field
-    target: &image
-      - when: { not: { field: type.of, equals: Image } }
-        code: field-type
-        message: "a picture needs an Image, and `{value}` is not one"
-  - { ref: field, on: picture, to: field, target: *image }
-  - ref: field
-    on: [bullets, steps]
-    to: field
+    scope: *about
     target:
-      - when: { not: { field: type.kind, equals: many } }
+      - when: { not: { field: type.kind, equals: picture } }
         code: field-type
-        message: "`{value}` holds one value; show it with `facts`"
+        message: "`{value}` is not a picture"
+  - ref: field
+    on: picture
+    to: field
+    scope: *about
+    target:
+      - when: { not: { field: type.kind, equals: picture } }
+        code: field-type
+        message: "`{value}` is not a picture"
+  - ref: title
+    on: row
+    to: field
+    scope: *about
+    target:
+      - when: { field: type.kind, in: [picture, lines, choices, yesOrNo] }
+        code: field-type
+        message: "a title is one short text, and `{value}` is not"
+  - ref: field
+    on: titleField
+    to: field
+    scope: *about
+    target:
+      - when: { field: type.kind, in: [picture, lines, choices, yesOrNo] }
+        code: field-type
+        message: "a title is one short text, and `{value}` is not"
+  - ref: field
+    on: [bullets, numbered]
+    to: field
+    scope: *about
+    target:
+      - when: { not: { field: type.kind, in: [lines, choices] } }
+        code: field-type
+        message: "`{value}` is one value; show it with `facts`"
+  - ref: field
+    on: switch
+    to: field
+    scope: *about
+    target:
+      - when: { not: { field: type.kind, equals: yesOrNo } }
+        code: field-type
+        message: "a switch needs a yes or no, and `{value}` is not one"
+      - when: { all: [{ field: type.kind, equals: yesOrNo }, { field: failed, missing: true }] }
+        code: needs-failed
+        message: "`{value}` does not say what to tell people when switching it fails: add `failed` to it"
   - ref: "search[*]"
     on: list
     to: field
+    scope: *about
     target:
-      - when: { not: { field: type.of, equals: Text } }
+      - when: { not: { field: type.kind, in: [text, lines] } }
         code: field-type
-        message: "search looks through Text, and `{value}` is not Text"
+        message: "search looks through text and lines, and `{value}` is neither"
   - ref: filter
     on: list
     to: field
+    scope: *about
     target:
-      - when:
-          any:
-            - { field: type.of, in: [Text, Number, Bool, Date, Image] }
-            - { field: type.kind, equals: pick }
+      - when: { not: { field: type.kind, in: [choice, choices] } }
         code: field-type
-        message: "a filter needs a choice, and `{value}` is not one"
+        message: "a filter needs a choice or choices, and `{value}` is neither"
   - ref: group
     on: list
     to: field
+    scope: *about
     target:
-      - when: { any: [{ field: type.kind, equals: many }, { field: type.of, equals: Image }] }
+      - when: { field: type.kind, in: [picture, lines, choices] }
         code: field-type
-        message: "a group needs one value per row, and `{value}` has several or is an Image"
-  - ref: "skips[*]"
-    on: form
+        message: "a group needs one value for each row, and `{value}` has several or is a picture"
+  - ref: field
+    on: condition
+    when: { field: is, equals: yesOrNo }
     to: field
+    scope: *about
     target:
-      - when: { all: [{ field: optional, equals: false }, { field: default, missing: true }] }
-        code: needs-default
-        message: "the form skips `{value}`, so it needs a default or `?`"
-  - assert: { field: type.of, in: [Text, Number] }
-    on: field
-    when:
-      all:
-        - { field: type.kind, equals: one }
-        - { any: [{ field: type.min, missing: false }, { field: type.max, missing: false }] }
-    at: type
-    code: range
-    message: "only Text, Number and lists have a range"
-  - assert:
-      any:
-        - { field: default, missing: true }
-        - { all: [{ field: type.of, equals: Text }, { field: type.kind, equals: one }] }
-        - { all: [{ field: type.of, equals: Number }, { field: default, matches: "^-?[0-9.]+$" }] }
-        - { all: [{ field: type.of, equals: Bool }, { field: default, in: [true, false] }] }
-        - all:
-            - { field: type.kind, equals: one }
-            - { not: { field: type.of, in: [Text, Number, Bool, Date, Image] } }
-            - { field: default, matches: "^[A-Za-z_]" }
-    on: field
-    at: default
-    code: default
-    message: "`{default}` is not a value `{name}` can have"
+      - when: { not: { field: type.kind, equals: yesOrNo } }
+        code: field-type
+        message: "`{value}` is not a yes or no"
+  - ref: field
+    on: condition
+    when: { field: is, in: [today, nextDays] }
+    to: field
+    scope: *about
+    target:
+      - when: { not: { field: type.kind, equals: date } }
+        code: field-type
+        message: "`{value}` is not a date"
+  - ref: field
+    on: condition
+    when: { field: is, equals: choice }
+    to: field
+    scope: *about
+    target:
+      - when: { not: { field: type.kind, equals: choice } }
+        code: field-type
+        message: "`{value}` is not a choice"
 
   # Every view of data says what it shows when there is none.
   - assert: { field: loading, missing: false }
-    on: [list, page]
+    on: list
     at: name
     code: needs-loading
     message: "`{name}` does not say what it shows while it loads: add `loading`"
   - assert: { field: failed, missing: false }
-    on: [list, page]
+    on: list
     at: name
     code: needs-failed
     message: "`{name}` does not say what it shows when it cannot load: add `failed`"
+  - assert: { field: loading, missing: false }
+    on: page
+    at: thing
+    code: needs-loading
+    message: "`{thing}` does not say what it shows while it loads: add `loading`"
+  - assert: { field: failed, missing: false }
+    on: page
+    at: thing
+    code: needs-failed
+    message: "`{thing}` does not say what it shows when it cannot load: add `failed`"
   - assert: { field: empty, missing: false }
     on: list
     at: name
     code: needs-empty
-    message: "`{name}` does not say what it shows when it is empty: add `empty`"
-  - assert: { field: unmatched, missing: false }
+    message: "`{name}` does not say what it shows when there is nothing: add `empty`"
+  - assert: { field: noMatch, missing: false }
     on: list
     when: { any: [{ field: search, exists: true }, { field: filter, missing: false }] }
     at: name
-    code: needs-unmatched
-    message: "`{name}` can be narrowed to nothing: add `unmatched`"
+    code: needs-no-match
+    message: "`{name}` can be narrowed down to nothing: add `no match`"
   - assert: { field: gone, missing: false }
     on: page
-    at: name
+    at: thing
     code: needs-gone
-    message: "`{name}` does not say what it shows when the thing is gone: add `gone`"
+    message: "the page does not say what it shows when its {thing} is gone: add `gone`"
   - assert: { field: failed, missing: false }
-    on: [action, command]
-    at: name
-    code: needs-failed
-    message: "`{name}` does not say what to tell people when it fails: add `failed`"
-  - assert: { field: confirm, missing: false }
-    on: [action, command]
-    when: { field: destroys, equals: true }
-    at: name
-    code: needs-confirm
-    message: "`{name}` cannot be undone: add `confirm`"
-
-  # Everything has a name that can be read out.
-  - assert: { field: label, missing: false }
-    on: [button, offer]
-    code: needs-label
-    message: "a button needs a label, even when only its icon is shown"
-  - assert: { field: label, missing: false }
-    on: field
-    at: name
-    code: needs-label
-    message: "`{name}` needs a label, for forms, facts and screen readers"
-
-  - assert: { field: row, missing: false }
-    on: thing
-    when: { field: lists, exists: true }
-    at: name
-    code: needs-row
-    message: "`{name}` has a list but no `row`"
-  - assert: { field: submit, missing: false }
     on: form
+    at: thing
+    code: needs-failed
+    message: "the form for `{thing}` does not say what to tell people when saving fails: add `failed`"
+  - assert: { field: failed, missing: false }
+    on: delete
+    code: needs-failed
+    message: "this does not say what to tell people when it fails: add `failed`"
+  - assert: { any: [{ field: confirm, missing: false }, { field: withoutAsking, equals: true }] }
+    on: delete
+    code: needs-confirm
+    message: "deleting cannot be undone: add `confirm`, or say `without asking`"
+  - assert: { any: [{ field: confirm, missing: true }, { field: withoutAsking, equals: false }] }
+    on: delete
+    at: confirm
+    code: needs-confirm
+    message: "this asks first and says `without asking`: keep one"
+
+  # Only a row and a page are about one thing.
+  - assert: { field: every, equals: true }
+    on: delete
+    within: screen
+    at: thing
+    code: no-this
+    message: "a screen is about no single thing, so there is no `this {thing}` here"
+  - assert: { field: edits, missing: true }
+    on: button
+    within: screen
+    at: edits
+    code: no-this
+    message: "a screen is about no single thing, so there is no thing to edit here"
+  - assert: { field: with, missing: true }
+    on: add
+    within: screen
+    at: with
+    code: no-this
+    message: "a screen is about no single thing, so there is no `this {with}` here"
+
+  # Parts that must be there.
+  - assert: { field: title, missing: false }
+    on: list
     at: name
-    code: needs-submit
-    message: "`{name}` cannot be sent: add `submit`"
+    code: needs-title
+    message: "`{name}` needs a `title`, for people and for screen readers"
+  - assert: { field: title, missing: false }
+    on: row
+    at: thing
+    code: needs-title
+    message: "`each {thing}` needs a `title`, for people and for screen readers"
+  - assert: { field: thing, missing: false }
+    on: list
+    at: name
+    code: needs-thing
+    message: "`{name}` does not say what is in it: add `holds every` and a thing"
+  - assert: { field: title, missing: false }
+    on: form
+    at: thing
+    code: needs-title
+    message: "the form for `{thing}` needs a `title`, for people and for screen readers"
+  - assert: { field: save, missing: false }
+    on: form
+    at: thing
+    code: needs-save
+    message: "the form for `{thing}` cannot be saved: add `save`"
+  - assert: { field: icon, missing: false }
+    on: screen
+    at: name
+    code: needs-icon
+    message: "`{name}` needs an `icon` for its tab"
   - unique: emphasis
     on: button
-    when: { field: emphasis, equals: primary }
+    when: { field: emphasis, equals: main }
     within: [screen, page, row]
-    code: one-primary
-    message: "one button is the primary one; make this a `button`"
+    code: one-main
+    message: "one button is the main one; make this a `button`"
   - assert:
       all:
         - { field: phone, missing: false }
         - { field: desktop, missing: false }
     on: ui
+    when: { field: tabs, missing: false }
+    at: tabs
     code: needs-layout
-    message: "say how the app is laid out on a `phone` and on a `desktop`"
+    message: "say how the app is laid out `on a phone` and `on a desktop`"
   - assert:
       all:
         - { field: tabs, missing: false }
@@ -403,28 +638,56 @@ checks:
         - { field: cards, missing: false }
     on: layout
     code: needs-layout
-    message: "a layout says `tabs`, `pages`, `forms` and `cards`"
+    message: "a layout says where `tabs`, `pages`, `forms` and `cards` go"
   - assert:
       all:
-        - { field: theme.accent, missing: false }
-        - { field: theme.danger, missing: false }
-        - { field: theme.text, missing: false }
-        - { field: theme.muted, missing: false }
-        - { field: theme.surface, missing: false }
-        - { field: theme.spacing, missing: false }
-        - { field: theme.corner, missing: false }
+        - { field: light, missing: false }
+        - { field: dark, missing: false }
+        - { field: spacing, missing: false }
+        - { field: corners, missing: false }
     on: ui
-    at: theme
-    code: needs-theme
-    message: "a theme gives `accent`, `danger`, `text`, `muted`, `surface`, `spacing` and `corner`"
-  - assert: { field: light, matches: "^#[0-9A-Fa-f]{6}$" }
-    on: colour
-    at: light
+    when: { field: tabs, missing: false }
+    at: tabs
+    code: needs-look
+    message: "an app has `colours light`, `colours dark`, `spacing` and `corners`"
+  - assert:
+      all:
+        - { field: accent, missing: false }
+        - { field: danger, missing: false }
+        - { field: text, missing: false }
+        - { field: muted, missing: false }
+        - { field: surface, missing: false }
+    on: colours
+    code: needs-look
+    message: "colours are `accent`, `danger`, `text`, `muted` and `surface`"
+  - assert: { field: accent, matches: "^#[0-9A-Fa-f]{6}$" }
+    on: colours
+    when: { field: accent, missing: false }
+    at: accent
     code: colour
     message: "a colour is written `#RRGGBB`"
-  - assert: { field: dark, matches: "^#[0-9A-Fa-f]{6}$" }
-    on: colour
-    at: dark
+  - assert: { field: danger, matches: "^#[0-9A-Fa-f]{6}$" }
+    on: colours
+    when: { field: danger, missing: false }
+    at: danger
+    code: colour
+    message: "a colour is written `#RRGGBB`"
+  - assert: { field: text, matches: "^#[0-9A-Fa-f]{6}$" }
+    on: colours
+    when: { field: text, missing: false }
+    at: text
+    code: colour
+    message: "a colour is written `#RRGGBB`"
+  - assert: { field: muted, matches: "^#[0-9A-Fa-f]{6}$" }
+    on: colours
+    when: { field: muted, missing: false }
+    at: muted
+    code: colour
+    message: "a colour is written `#RRGGBB`"
+  - assert: { field: surface, matches: "^#[0-9A-Fa-f]{6}$" }
+    on: colours
+    when: { field: surface, missing: false }
+    at: surface
     code: colour
     message: "a colour is written `#RRGGBB`"
   - assert:
@@ -432,7 +695,7 @@ checks:
       in:
         [add, back, basket, book, calendar, check, clock, close, delete, edit, heart, home,
          person, search, settings, share, star, sun]
-    on: [screen, button, offer, toggle]
+    on: [screen, button, field]
     when: { field: icon, missing: false }
     at: icon
     code: unknown-icon
@@ -440,59 +703,117 @@ checks:
 
   # Declared, and nothing leads to it.
   - unused: name
+    on: screen
+    by: { on: [ui, button, row] }
+    severity: warning
+    code: never-used
+    message: "no tab or button opens `{name}`"
+  - unused: name
     on: list
-    by: { on: [screen, pick] }
+    by: { on: [show, picked] }
     severity: warning
     code: never-used
-    message: "nothing shows `{name}`"
-  - unused: name
-    on: [page, form]
-    by: { on: [button, offer, row] }
+    message: "no screen shows `{name}`"
+  - unused: thing
+    on: page
+    by: { on: [button, row] }
     severity: warning
     code: never-used
-    message: "nothing opens `{name}`"
-  - unused: name
-    on: [action, command]
-    by: { on: [button, toggle, submit] }
+    message: "nothing opens the page `{thing}`"
+  - unused: thing
+    on: form
+    by: { on: [add, edit] }
     severity: warning
     code: never-used
-    message: "nothing sends `{name}`"
+    message: "nothing opens the form for `{thing}`"
 
-# Colours (docs/highlighting.md).
+# Colours (docs/highlighting.md): what a line is, then what it is about, then what people read.
 highlight:
+  scheme: property
   tone: property
   measure: property
-  device: keyword
-  destroys: keyword
-  fieldRef: variable.member
-  LayoutOption_tabs: { $0: property, $2: constant.builtin }
-  LayoutOption_pages: { $0: property, $2: constant.builtin }
-  LayoutOption_forms: { $0: property, $2: constant.builtin }
-  LayoutOption_cards: { $0: property, $2: constant.builtin }
+  article: property
+  yesNo: constant.builtin
+  sentence: string
 
-  # What is declared.
+  Tabs: { $2: type }
+  LayoutLine_bottom: { $0: property, $1: constant, $2: constant, $3: constant }
+  LayoutLine_side: { $0: property, $1: constant, $2: constant, $3: constant }
+  LayoutLine_cover: { $0: property, $1: constant, $2: constant, $3: constant }
+  LayoutLine_beside: { $0: property, $1: constant, $2: constant, $3: constant }
+  LayoutLine_sheet: { $0: property, $1: constant, $2: constant }
+  LayoutLine_dialog: { $0: property, $1: constant, $2: constant, $3: constant }
+  LayoutLine_column: { $0: property, $1: constant, $2: constant, $3: constant }
+  LayoutLine_grid: { $0: property, $1: constant, $2: constant, $3: constant }
   Screen: { $1: type }
-  Choice: { $1: type }
-  ChoiceOption: { $0: constant }
-  Thing: { $1: type }
-  ThingField: { $0: property }
-  Start_default: { $1: constant }
-  ThingList: { $1: variable }
-  Page: { $1: variable }
-  Form: { $1: variable }
-  Action: { $1: function }
-  Command: { $1: function }
-
-  # What is used.
-  FieldType_pick: { $2: variable }
-  FieldType_many: { $1: &type [{ in: [Text, Number, Bool, Date, Image], as: type.builtin }, type] }
-  FieldType_one: { $0: *type }
   Show: { $1: variable }
-  Opens: { $1: variable }
-  Sends: { $1: function }
-  RowOption_opens: { $2: variable }
-  Icon: { $1: constant.builtin }
-
-format:
-  Start_optional: { $0: attached }
-  Range: { $2: joined }
+  ListDecl: { $1: variable }
+  Holds_some: { $0: property, $1: property, $2: variable.member, $3: type }
+  Holds_all: { $0: property, $1: property, $2: type }
+  Where: { $0: property }
+  And: { $0: property }
+  Condition_today: { $0: variable.member, $1: property, $2: constant.builtin }
+  Condition_next: { $0: variable.member, $1: property, $2: property, $3: property, $4: property, $6: property }
+  Condition_choice: { $0: variable.member, $1: property, $2: constant }
+  AsCards: { $0: property, $1: property, $2: property }
+  Search: { $0: property, $1: property }
+  Names: { $0: variable.member }
+  Filter: { $0: property, $1: property, $2: variable.member }
+  Group: { $0: property, $1: property, $2: variable.member }
+  Loading: { $0: property }
+  Failed: { $0: property }
+  Gone: { $0: property }
+  Hint: { $0: property }
+  Confirm: { $0: property }
+  Done: { $0: property }
+  Title: { $0: property }
+  Save: { $0: property }
+  Unsaved: { $0: property }
+  Label: { $0: property }
+  Unit: { $0: property }
+  Empty: { $0: property }
+  NoMatch: { $0: property, $1: property }
+  WithoutAsking: { $0: property, $1: property }
+  Icon: { $0: property, $1: constant }
+  Row: { $1: type }
+  RowOpens: { $0: property, $1: property, $2: type }
+  Page: { $1: property, $3: type }
+  TitleField: { $0: property, $1: variable.member }
+  Picture: { $0: property, $1: variable.member }
+  Bullets: { $0: property, $1: variable.member }
+  Numbered: { $0: property, $1: variable.member }
+  Detail: { $0: property }
+  FieldName: { $0: variable.member }
+  Facts: { $0: property }
+  Switch: { $1: variable.member }
+  Act_opens: { $1: type }
+  Act_adds: { $2: type }
+  Act_edits: { $1: property, $2: type }
+  HelpAct_opens: { $1: type }
+  HelpAct_adds: { $2: type }
+  With: { $0: property, $1: property, $2: type }
+  What_this: { $0: property, $1: type }
+  What_some: { $0: property, $1: variable.member, $2: type }
+  What_all: { $0: property, $1: type }
+  Form: { $1: property, $3: type }
+  TitleEditing: { $0: property, $1: property, $2: property }
+  Ask: { $1: variable.member }
+  Thing: { $1: type }
+  ThingField_text: { $0: variable.member, $1: property, $2: type.builtin }
+  ThingField_number: { $0: variable.member, $1: property, $2: property, $3: type.builtin }
+  ThingField_yesNo: { $0: variable.member, $1: property, $2: type.builtin, $3: type.builtin, $4: type.builtin }
+  ThingField_date: { $0: variable.member, $1: property, $2: property, $3: type.builtin }
+  ThingField_picture: { $0: variable.member, $1: property, $2: property, $3: type.builtin }
+  ThingField_choice: { $0: variable.member, $1: property, $2: type.builtin, $3: type.builtin }
+  ThingField_choices: { $0: variable.member, $1: property, $2: type.builtin, $3: type.builtin }
+  ThingField_lines: { $0: variable.member, $1: property, $2: type.builtin }
+  ThingField_picked: { $0: variable.member, $1: property, $2: property, $3: property, $4: variable }
+  Optional: { $1: property }
+  Characters: { $0: property, $1: property, $3: property }
+  Lines: { $0: property, $1: property, $3: property }
+  Between: { $0: property, $2: property }
+  ChoiceOption: { $0: constant }
+  StartText: { $0: property, $1: property }
+  StartNumber: { $0: property, $1: property }
+  StartYesNo: { $0: property, $1: property }
+  StartChoice: { $0: property, $1: property, $2: constant }
