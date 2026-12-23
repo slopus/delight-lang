@@ -134,8 +134,13 @@ To see that the JSON is enough, we wrote a throwaway implementor of 118 lines. I
 reads the JSON, supplies the `run` of each tool, and hands everything to the engine
 above. In all five scenarios the models were sent exactly the same prompts in the
 same order as by the hand-written team. So were they in 400 runs with random models,
-people and restarts, with the same releases, messages, files and time. This shows
-that the program loses nothing on its way to JSON. It does not test a second engine.
+people and planned restarts, with the same releases, messages, files and time.
+
+That has limits. It is not a second engine, and it does not read everything. It
+begins requests itself, so it skips the triggers and their secret, and it does not
+check what a scenario may cost. Three facts are fixed in the engine instead of read:
+that progress is saved after every step, that harmless calls run again after a
+restart, and that an agent goes on after any report.
 
 ## Why it is simpler
 
