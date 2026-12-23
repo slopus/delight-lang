@@ -1,0 +1,21 @@
+use "./journal"
+import "flat.delight"
+
+/// How the journal is kept. Old events stay as they were written, so
+/// this says how to read those from earlier versions of the app.
+journal keeping
+
+snapshot after every 200 events
+snapshot after books closed
+
+new events are version 3
+
+up to version 2 {
+  a cost did not say shared by
+    it meant every person not moved out at the time
+}
+
+up to version 1 {
+  cost added was called bill added
+  title of a cost was called label
+}

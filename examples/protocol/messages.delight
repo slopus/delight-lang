@@ -1,0 +1,80 @@
+use "./protocol"
+import "document.delight"
+
+/// What each side tells the other without waiting for an answer.
+protocol messages
+
+message edit {
+  1 based on version is a whole number
+  2 position is a whole number
+  3 removed characters is a whole number
+  4 added text is text, at most 2000 characters
+
+  every one arrives, in order
+  at most 20 per second
+  is sent before others
+}
+
+message change {
+  1 version is a whole number
+  2 person id is a whole number
+  3 position is a whole number
+  4 removed characters is a whole number
+  5 added text is text, at most 2000 characters
+
+  every one arrives, in order
+  is sent before others
+}
+
+message all saved {
+  1 version is a whole number
+
+  every one arrives, in order
+}
+
+message who is here {
+  1 everyone is a list, each a person, at most 200
+
+  only the latest matters
+}
+
+message cursor {
+  1 position is a whole number
+  2 selected characters is a whole number, optional
+
+  only the latest matters
+  at most 10 per second
+}
+
+message someone's cursor {
+  1 person id is a whole number
+  2 position is a whole number
+  3 selected characters is a whole number, optional
+
+  only the latest matters, for each person id
+  at most 100 per second
+}
+
+message reaction {
+  1 emoji is text, at most 10 characters
+
+  some may be lost
+  at most 5 per second
+  new in version 2
+}
+
+message someone's reaction {
+  1 person id is a whole number
+  2 emoji is text, at most 10 characters
+
+  some may be lost
+  at most 50 per second
+  new in version 2
+}
+
+a person has {
+  1 person id is a whole number
+  2 name is text, at most 80 characters
+  number 3 is no longer used
+  4 cursor colour is text, at most 20 characters, new in version 2
+}

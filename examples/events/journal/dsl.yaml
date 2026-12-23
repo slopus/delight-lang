@@ -1,0 +1,331 @@
+module: example/journal
+description: A journal of events, what each one changes, and what follows from them.
+grammar: journal.ohm
+start: Journal
+
+# The AST is described in README.md; every default is written out.
+ast:
+  Journal: $0
+
+  Single:
+    kind: thing
+    name: $1
+    doc: $doc
+    single: true
+    parts: $3
+    laws: []
+    needs: [{ kind: needs, rule: undo }, { kind: needs, rule: sending }]
+  First: { kind: part, name: $0, type: $2, of: null, first: $6 }
+  FirstValue_none: { kind: none }
+  FirstValue_text: $0
+  FirstValue_number: $0
+  Thing: { kind: thing, name: $1, doc: $doc, single: false, parts: $3, laws: $4, needs: [] }
+  Part_mark: { kind: part, name: $4, type: mark, of: null, first: false }
+  Part_plain: { kind: part, name: $0, type: $2, of: null, first: null }
+  Part_several: { kind: part, name: $0, type: several, of: $5, first: null }
+  Part_one: { kind: part, name: $0, type: one, of: $3, first: null }
+  sort: $0
+  sort_day: day
+  sort_number: number
+  sort_money: money
+  sort_text: text
+
+  Law_while: { kind: whileMarked, mark: $1, total: $3, equals: $6, refuse: $7 }
+  Law_fixed: { kind: fixed, part: $2, before: { kind: partOf, part: $10, thing: $12 }, refuse: $13 }
+  Law_different: { kind: different, parts: [{ kind: partUse, name: $0 }, { kind: partUse, name: $2 }], refuse: $6 }
+  Law_limit: { kind: limit, part: $0, is: $3, than: $4, refuse: $5 }
+  OrRefuse: $2
+
+  Event:
+    kind: event
+    name: $1
+    doc: $doc
+    change: $3
+    written: $4
+    final: $5
+    saved: $6
+    undone: $7
+  Change_adds: { kind: adds, thing: { kind: owner, name: $2, single: false } }
+  Change_removes: { kind: removes, thing: { kind: owner, name: $2, single: false }, needs: { kind: needs, rule: removed } }
+  Change_any: { kind: changesAny, thing: { kind: owner, name: $5, single: false } }
+  Change_part: { kind: changes, thing: $4, part: $2 }
+  Change_later: { kind: movesLater, thing: $3, part: $1, refuse: $12 }
+  Change_unmark: { kind: marks, thing: $1, part: $3, to: false }
+  Change_mark: { kind: marks, thing: $1, part: $3, to: true }
+  Owner_single: { kind: owner, name: $1, single: true }
+  Owner_any: { kind: owner, name: $1, single: false }
+  Written: $2
+  Final: $3
+  Saved: { kind: work, name: $3 }
+  Undone: { kind: work, name: $3 }
+  sentence: $1
+  sentencePart: $0
+  hole: { kind: show, part: $1 }
+
+  Undo: { kind: always, rule: undo, own: $4, within: $5, since: $6 }
+  Own: { kind: own, refuse: $5 }
+  Within: { kind: within, ms: $2, refuse: $3 }
+  Since: $9
+  Removed: { kind: always, rule: removed, refuse: $7 }
+  Sending: { kind: always, rule: sending, mark: $13, giveUpAfterMs: $28, giveUp: $34 }
+
+  Total_each: { kind: total, name: $1, doc: $doc, each: $4, terms: $6 }
+  Total_plain: { kind: total, name: $1, doc: $doc, each: null, terms: $3 }
+  Term_part: { kind: sum, sign: $0, part: $2, thing: $5, by: $6 }
+  Term_share: { kind: share, sign: $0, rule: $2, thing: $5 }
+  ByThem: $0
+  Rule_thing: { kind: rule, name: $1, doc: $doc, thing: $4, gives: $6, from: $7 }
+  Rule_plain: { kind: rule, name: $1, doc: $doc, thing: null, gives: $3, from: $4 }
+  Gives_money: { kind: moneyForEach, thing: $4 }
+  Gives_list: { kind: list, thing: $6, without: $7 }
+  Without: $2
+  From: $3
+  PartInput: { kind: partInput, name: $0 }
+  TotalInput: { kind: totalInput, name: $0 }
+
+  Snapshot_count: { kind: snapshot, everyEvents: $3, after: null }
+  Snapshot_event: { kind: snapshot, everyEvents: null, after: $2 }
+  Current: { kind: always, rule: version, version: $4 }
+  UpTo: { kind: upTo, version: $3, reads: $5, needs: { kind: needs, rule: version } }
+  Old_missing: { kind: missing, thing: $1, part: $5, meant: $8 }
+  Old_part: { kind: partCalled, part: $0, thing: $3, was: $6 }
+  Old_event: { kind: eventCalled, event: $0, was: $3 }
+  Meant_unmarked: { kind: everyAtTheTime, thing: $1, unless: $3 }
+  Meant_every: { kind: everyAtTheTime, thing: $1, unless: null }
+  Meant_text: $0
+  Meant_number: $0
+
+  PartName: $text
+  TotalName: $text
+  time: { $duration: $text }
+  wholeNumber: { $number: $text }
+
+checks:
+  # Names, shared by all files of a program.
+  - { unique: name, on: thing, declare: thing, export: shared }
+  - { unique: name, on: part, within: thing, declare: part }
+  - { unique: name, on: event, namespace: events, declare: event, export: shared }
+  - unique: was
+    on: eventCalled
+    namespace: events
+    export: shared
+    declare: old event
+    message: "`{value}` is the name of an event now, so it cannot be an old name too"
+  - { unique: name, on: [total, rule], namespace: worked out, declare: worked out, export: shared }
+  - { unique: rule, on: always, declare: always, export: shared, message: "this is said twice" }
+  - { unique: version, on: upTo, export: shared, declare: version }
+  # Two events that change the same: which one happened?
+  - { unique: [thing.name, kind], on: adds, namespace: adds, declare: change, export: shared, severity: warning, code: same-claim, message: "another event does the same; which one happened?" }
+  - { unique: [thing.name, kind], on: removes, namespace: removes, declare: change, export: shared, severity: warning, code: same-claim, message: "another event does the same; which one happened?" }
+  - { unique: [thing.name, kind], on: changesAny, namespace: changes any part, declare: change, export: shared, severity: warning, code: same-claim, message: "another event does the same; which one happened?" }
+  - { unique: [part, thing.name], on: [changes, movesLater], namespace: changes, declare: change, export: shared, severity: warning, code: same-claim, message: "another event does the same; which one happened?" }
+  - { unique: [part, thing.name], on: marks, namespace: marks, when: { field: to, equals: true }, declare: change, export: shared, severity: warning, code: same-claim, message: "another event does the same; which one happened?" }
+  - { unique: [part, thing.name], on: marks, namespace: unmarks, when: { field: to, equals: false }, declare: change, export: shared, severity: warning, code: same-claim, message: "another event does the same; which one happened?" }
+
+  # What the program has to decide once.
+  - ref: rule
+    on: needs
+    when: { field: rule, equals: undo }
+    to: always
+    code: no-undo-rule
+    message: say what people can `undo and redo`
+  - ref: rule
+    on: needs
+    when: { field: rule, equals: sending }
+    to: always
+    code: no-sending-rule
+    message: say what is shown `while an event is being sent`
+  - ref: rule
+    on: needs
+    when: { field: rule, equals: removed }
+    to: always
+    code: no-removed-rule
+    message: say what happens to `an event about something removed`
+  - ref: rule
+    on: needs
+    when: { field: rule, equals: version }
+    to: always
+    code: no-version
+    message: say which version `new events are`
+
+  # Events.
+  - assert: { field: change, exists: true }
+    on: event
+    at: name
+    code: changes-nothing
+    message: "`{name}` changes nothing; what happens and changes nothing is not an event"
+  - assert: { any: [{ field: undone, exists: true }, { field: final, exists: true }] }
+    on: event
+    when: { field: saved, exists: true }
+    at: saved
+    code: undo-forgotten
+    message: this cannot be taken back; say what to do `when undone`, or that it `cannot be undone`
+  - assert: { field: final, exists: false }
+    on: event
+    when: { field: undone, exists: true }
+    at: undone
+    code: never-undone
+    message: "`{name}` cannot be undone, so this never happens"
+  - ref: name
+    on: owner
+    to: thing
+    arguments: { ref: single, decl: single, code: one-or-many, message: "write `the` for what there is one of, and `a` for the rest" }
+  - { ref: thing.name, on: adds, to: thing }
+  - ref: part
+    on: changes
+    to: part
+    scope: &its { of: [changes, movesLater, marks, partOf], name: thing.name, to: thing }
+    target:
+      - when: { field: type, equals: mark }
+        code: a-mark
+        message: "write `marks ... as {value}`"
+  - ref: part
+    on: movesLater
+    to: part
+    scope: *its
+    target: &day
+      - when: { not: { field: type, equals: day } }
+        code: not-a-day
+        message: "`{value}` is not a day"
+  - ref: part
+    on: marks
+    to: part
+    scope: *its
+    target: &mark
+      - when: { not: { field: type, equals: mark } }
+        code: not-a-mark
+        message: "nothing `can be marked as {value}`"
+  - { ref: part, on: show, unless: { field: part, equals: who }, to: part, scope: { of: event, name: change.thing.name, to: thing } }
+
+  # What is known, and what always holds.
+  - { ref: of, on: part, to: thing, target: &many [{ when: { field: single, equals: true }, code: only-one, message: "there is only one `{value}`" }] }
+  - ref: part
+    on: limit
+    to: part
+    target:
+      - when: { not: { field: type, in: [money, number] } }
+        code: not-a-number
+        message: "`{value}` is not a number"
+  - { ref: name, on: partUse, to: part }
+  - { unique: name, on: partUse, within: different, code: always-broken, message: "`{value}` is never different from itself" }
+  - { ref: mark, on: whileMarked, to: part, target: *mark }
+  - ref: total
+    on: whileMarked
+    to: worked out
+    target:
+      - when: { not: { all: [{ field: kind, equals: total }, { field: each, exists: true }] } }
+        code: not-a-balance
+        message: "`{value}` is not a `total ... of each`"
+  - { ref: part, on: fixed, to: part, target: *day }
+  - { ref: part, on: partOf, to: part, scope: *its, target: *day }
+
+  # What follows. Rules of a thing read its parts, totals read those, and other
+  # rules read totals: so nothing can be worked out from itself.
+  - { ref: each, on: total, to: thing, target: *many }
+  - { ref: thing, on: [sum, share, rule, moneyForEach, list, missing, partCalled, everyAtTheTime], to: thing, target: *many }
+  - ref: part
+    on: sum
+    to: part
+    scope: &their { of: [sum, missing, partCalled, list], name: thing, to: thing }
+    target:
+      - when: { not: { field: type, in: [money, number] } }
+        code: not-a-number
+        message: "`{value}` cannot be added up"
+  - ref: by
+    on: sum
+    to: part
+    scope: *their
+    target:
+      - when: { not: { field: type, equals: one } }
+        code: not-one
+        message: "`{value}` is not one of them"
+  - ref: rule
+    on: share
+    to: worked out
+    arguments: { ref: thing, decl: thing, optional: "terms[*].thing", code: not-its-rule, message: "`{value}` is not a rule of this" }
+    target:
+      - when: { field: kind, equals: total }
+        code: circular
+        message: "a total adds up parts and rules of a thing, never `{value}`, another total"
+  - ref: name
+    on: partInput
+    to: part
+    scope: { of: rule, name: thing, to: thing }
+    code: circular
+    message: "a rule of a thing is worked out from its own parts, and `{value}` is none"
+  - ref: name
+    on: totalInput
+    to: worked out
+    target:
+      - when: { field: kind, equals: rule }
+        code: circular
+        message: "a rule is worked out from totals, never from `{value}`, another rule"
+  - { ref: without, on: list, to: part, scope: *their }
+
+  # Old events.
+  - { ref: after, on: snapshot, to: event }
+  - { ref: event, on: eventCalled, to: event }
+  - { ref: part, on: [missing, partCalled], to: part, scope: *their }
+  - { ref: unless, on: everyAtTheTime, to: part, scope: { of: everyAtTheTime, name: thing, to: thing }, target: *mark }
+
+  # What nothing changes, or nothing uses.
+  - unused: name
+    on: thing
+    unless: { field: single, equals: true }
+    by: { on: adds }
+    code: never-added
+    message: "no event adds a {name}, so there is never one"
+  - unused: name
+    on: part
+    when: { field: first, missing: false }
+    by: { on: [changes, movesLater, marks] }
+    code: never-changed
+    message: "no event changes `{name}`, so it is always what it was at first"
+  - unused: name
+    on: part
+    by: { on: [show, limit, partUse, whileMarked, fixed, partOf, sum, partInput, everyAtTheTime] }
+    severity: warning
+    code: never-used
+    message: "nothing uses `{name}`"
+
+# Things are types, events are functions, and what is known is a variable.
+highlight:
+  Single: { $1: type }
+  Thing: { $1: type }
+  PartName: variable.parameter
+  TotalName: function.method
+  Part_mark: { $4: variable.parameter }
+  Part_several: { $5: type }
+  Part_one: { $3: type }
+  FirstValue_none: { $0: constant.builtin }
+  Law_while: { $1: variable.parameter }
+  Event: { $1: function }
+  Owner_single: { $1: type }
+  Owner_any: { $1: type }
+  Change_adds: { $2: type }
+  Change_removes: { $2: type }
+  Change_any: { $5: type }
+  Change_mark: { $3: variable.parameter }
+  Change_unmark: { $3: variable.parameter }
+  Saved: { $3: string.special }
+  Undone: { $3: string.special }
+  sentence: string
+  Total_each: { $4: type }
+  Rule_thing: { $4: type }
+  Term_part: { $5: type }
+  Term_share: { $5: type }
+  Gives_money: { $4: type }
+  Gives_list: { $6: type }
+  Without: { $2: variable.parameter }
+  PartInput: { $0: variable.parameter }
+  TotalInput: { $0: function.method }
+  Snapshot_event: { $2: function }
+  Old_missing: { $1: type, $5: variable.parameter }
+  Old_part: { $3: type, $6: variable.parameter }
+  Old_event: { $3: function }
+  Meant_unmarked: { $1: type }
+  Meant_every: { $1: type }
+  sort_day: keyword
+  sort_number: keyword
+  time: number
+  wholeNumber: number

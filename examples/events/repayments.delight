@@ -1,0 +1,37 @@
+use "./journal"
+import "flat.delight"
+
+/// Money that people give each other to settle up.
+journal repayments
+
+a repayment {
+  amount is money
+  day is a day
+  paid by is a person
+  paid to is a person
+
+  amount is always above 0
+    or refuse "Enter an amount above 0"
+
+  paid by and paid to are always different
+    or refuse "Choose two different people"
+
+  fixed when day, old or new, is before first open day of the flat
+    or refuse "The books are closed for that day"
+}
+
+event repayment added {
+  adds a repayment
+  written as "{paid by} paid {paid to} back"
+
+  when saved, tell the person who was paid
+  when undone, tell them it was a mistake
+}
+
+event repayment removed {
+  removes a repayment
+  written as "{who} removed what {paid by} paid {paid to}"
+
+  when saved, tell the person who was paid
+  when undone, tell them it is there again
+}

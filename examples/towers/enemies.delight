@@ -1,0 +1,92 @@
+use "./defense"
+import "game.delight"
+
+/// What comes in with the fog.
+defense enemies
+
+enemy Wisp {
+  about "A scrap of fog with nowhere to be."
+  has 30 health
+  moves 1.2 squares a second
+  pays 5 money
+}
+
+enemy Skimmer {
+  about "Runs over the wet stones before you can turn."
+  has 24 health
+  moves 2.4 squares a second
+  pays 5 money
+}
+
+enemy Barnacle {
+  about "A walking shell. Small hits do little."
+  has 70 health
+  armour takes 4 off each hit
+  moves 0.8 squares a second
+  resists cold by 50 percent
+  pays 9 money
+}
+
+enemy Gull Shade {
+  about "Does not care where the path goes."
+  flies straight to the goal
+  has 40 health
+  moves 1.5 squares a second
+  pays 8 money
+}
+
+enemy Murk {
+  about "Break it, and there are three."
+  has 80 health
+  moves 0.9 squares a second
+  splits into 3 Wisps when it dies
+  pays 6 money
+}
+
+enemy Drifter {
+  about "A soft bell of fog that mends the others."
+  has 110 health
+  moves 0.9 squares a second
+  heals others within 2 squares by 6 health every second
+  pays 14 money
+}
+
+enemy Lurker {
+  about "You only see it when it is too late."
+  cannot be aimed at, except in reach of Searchlight
+  has 90 health
+  moves 1 square a second
+  weak to light by 50 percent
+  pays 14 money
+  takes 2 lives
+}
+
+enemy Hush {
+  about "It does not hear your bells."
+  has 60 health
+  moves 1.1 squares a second
+  immune to sound
+  pays 8 money
+}
+
+enemy Barge {
+  about "It sank long ago, and has not noticed."
+  has 420 health
+  armour takes 6 off each hit
+  moves 0.5 squares a second
+  resists light by 30 percent
+  pays 40 money
+  takes 5 lives
+}
+
+boss The Undertow {
+  about "The sea itself, standing up."
+  has 2600 health
+  armour takes 5 off each hit
+  moves 0.5 squares a second
+  resists cold by 60 percent
+  cannot be slowed or stopped
+  calls 2 Wisps every 6 seconds
+  pays 200 money
+  takes 20 lives
+}

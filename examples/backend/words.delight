@@ -1,0 +1,58 @@
+use "./backend"
+import "encore.delight"
+
+/// The words that services use with each other.
+backend words
+
+/// Each belongs to one region, and its code says which.
+codes with a region {
+  show
+  basket, of a show
+  customer
+}
+
+codes {
+  seat
+  order
+  ticket
+  scan
+  charge
+}
+
+text {
+  artist
+  city
+}
+
+money {
+  price
+  total price
+}
+
+times {
+  start time
+  time used
+}
+
+yes or no {
+  sold
+}
+
+lists {
+  seats, each a seat
+  free seats, each a seat
+  tickets, each with ticket, seat
+  shows found, each with show, artist, city, start time
+  suggested shows, each a show
+}
+
+/// About a person. Never leaves that person's region.
+personal {
+  name
+  email
+}
+
+/// Passed on, and never kept or told to anyone else.
+secret {
+  card
+}
