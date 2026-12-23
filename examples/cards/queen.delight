@@ -1,0 +1,56 @@
+use "./deckbuilder"
+import "beekeeper.delight"
+
+/// The last enemy, and those who serve her.
+deckbuilder queen
+
+boss Hornet Queen {
+  has 150 health
+
+  first turn, Summon
+  the first time below 50 percent health, plan Fury of the Nest instead
+
+  move Summon {
+    call 1 Drone
+    gain 8 guard
+    next turn, Long Sting
+  }
+
+  move Long Sting {
+    deal 14 damage
+    next turn, Hail of Stings 50 percent of the time, otherwise Drip
+  }
+
+  move Drip {
+    deal 6 damage
+    apply 3 Sting
+    next turn, Summon
+  }
+
+  move Hail of Stings {
+    deal 3 damage 5 times
+    next turn, Summon
+  }
+
+  move Fury of the Nest {
+    call 2 Drone
+    everyone on its side gains 2 Fury
+    next turn, Hail of Stings
+  }
+}
+
+enemy Drone {
+  has 10 to 12 health
+
+  first turn, Buzz
+
+  move Buzz {
+    deal 4 damage
+    next turn, Buzz 70 percent of the time, otherwise Guard Her
+  }
+
+  move Guard Her {
+    everyone on its side gains 5 guard
+    next turn, Buzz
+  }
+}

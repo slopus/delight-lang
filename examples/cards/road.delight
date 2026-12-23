@@ -1,0 +1,83 @@
+use "./deckbuilder"
+import "beekeeper.delight"
+
+/// One journey, from the garden gate to the warm valley. Where a stop
+/// says "or", the player picks.
+deckbuilder road
+
+the road {
+  an easy fight
+  an easy fight or an event
+  an easy fight or an event
+  a fight or a shop
+  a rest
+  a hard fight or a fight
+  an event or a shop
+  a fight or an event
+  a rest or a shop
+  a hard fight or a fight
+  a rest
+  the last fight
+}
+
+easy fights {
+  Paper Wasp
+  Mite Cloud, Mite Cloud
+  Robber Bee
+}
+
+fights {
+  Shrike
+  Hedge Toad
+  Paper Wasp, Paper Wasp
+  Robber Bee, Mite Cloud
+}
+
+hard fights {
+  Bear Cub
+  Frost Moth
+  Hedge Toad, Shrike
+}
+
+last fights {
+  Hornet Queen
+}
+
+after an easy fight {
+  gain 10 to 16 coins
+  choose 1 of 3 cards, or none
+}
+
+after a fight {
+  gain 16 to 24 coins
+  choose 1 of 3 cards, or none
+}
+
+after a hard fight {
+  gain 28 to 36 coins
+  choose 1 of 3 cards, or none
+  find a random keepsake
+}
+
+each card to choose from is {
+  rare 8 percent of the time
+  uncommon 32 percent of the time
+  otherwise common
+}
+
+every rest {
+  choose "Sleep by the fire" {
+    heal 30 percent of your full health
+  }
+  choose "Mend your tools" {
+    upgrade 1 card
+  }
+}
+
+every shop {
+  sells 3 common cards, for 40 to 55 coins each
+  sells 2 uncommon cards, for 65 to 80 coins each
+  sells 1 rare card, for 120 to 140 coins each
+  sells 2 keepsakes, for 110 to 140 coins each
+  removes a card, for 60 coins
+}

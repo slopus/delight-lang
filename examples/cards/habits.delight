@@ -1,0 +1,54 @@
+use "./deckbuilder"
+import "beekeeper.delight"
+
+/// Habits stay with you for the rest of the fight. Burdens only get in
+/// the way.
+deckbuilder habits
+
+common habit Flower Row {
+  costs 1 energy
+  at the start of your turn, gain 1 Pollen, 2 when upgraded
+}
+
+uncommon habit Busy Hands {
+  costs 1 energy
+  whenever you play a skill, gain 2 guard, 3 when upgraded
+}
+
+uncommon habit Old Grudge {
+  costs 2 energy, 1 when upgraded
+  whenever you play an attack, apply 1 Sting to a random enemy
+}
+
+uncommon habit Up Before Dawn {
+  costs 2 energy, 1 when upgraded
+  draw 1 more card every turn
+}
+
+rare habit Standing Orders {
+  costs 3 energy, 2 when upgraded
+  keep your guard every turn
+}
+
+rare habit Second Wind {
+  costs 2 energy
+  when upgraded, also draw 2 cards
+  gain 1 more energy every turn
+}
+
+burden Burr {
+  costs 1 energy
+  does nothing
+  Once
+}
+
+burden Wet Wings {
+  cannot be played
+  does nothing
+  Fleeting
+}
+
+burden Frostbite {
+  cannot be played
+  if you still hold this at the end of your turn, lose 2 health
+}

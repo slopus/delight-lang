@@ -1,0 +1,54 @@
+use "./deckbuilder"
+import "beekeeper.delight"
+
+/// Small things you carry for the whole journey. Each bends a rule.
+deckbuilder keepsakes
+
+starting keepsake Old Smoker {
+  at the start of every fight, apply 1 Haze to all enemies
+}
+
+starting keepsake Straw Hat {
+  at the start of every fight, gain 8 guard
+}
+
+keepsake Tin Whistle {
+  every 3rd attack you play in a turn, gain 5 guard
+}
+
+keepsake Dented Pail {
+  whenever an enemy is defeated, gain 1 energy
+}
+
+keepsake Thistle Glove {
+  whenever you are hit, the attacker loses 2 health
+}
+
+keepsake Seed Pouch {
+  at the start of every fight, gain 3 Pollen
+}
+
+keepsake Wooden Spoon {
+  at the end of every fight, heal 5 health
+}
+
+keepsake Flask of Tea {
+  gain 1 more energy every turn
+  rests heal 50 percent less health
+}
+
+keepsake Wool Socks {
+  rests heal 40 percent more health
+}
+
+keepsake Lucky Feather {
+  choose from 1 more card after every fight
+}
+
+keepsake Market Basket {
+  shops cost 25 percent less
+}
+
+special keepsake Pressed Flower {
+  your hits deal 2 more damage
+}
