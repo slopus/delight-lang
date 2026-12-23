@@ -1,0 +1,2075 @@
+{
+  "delight": 2,
+  "files": [
+    {
+      "file": "call.delight",
+      "uses": [
+        {
+          "keyword": "machine",
+          "module": "example/machine"
+        }
+      ],
+      "imports": []
+    }
+  ],
+  "blocks": [
+    {
+      "keyword": "machine",
+      "module": "example/machine",
+      "name": "call",
+      "file": "call.delight",
+      "doc": null,
+      "ast": {
+        "kind": "machine",
+        "types": [
+          {
+            "kind": "type",
+            "name": "User",
+            "doc": null,
+            "params": [],
+            "alias": null,
+            "fields": [
+              {
+                "kind": "field",
+                "name": "id",
+                "doc": null,
+                "optional": false,
+                "type": {
+                  "kind": "named",
+                  "name": "String",
+                  "args": []
+                },
+                "attributes": [],
+                "default": null
+              },
+              {
+                "kind": "field",
+                "name": "name",
+                "doc": null,
+                "optional": false,
+                "type": {
+                  "kind": "named",
+                  "name": "String",
+                  "args": []
+                },
+                "attributes": [],
+                "default": null
+              }
+            ],
+            "attributes": []
+          }
+        ],
+        "enums": [
+          {
+            "kind": "enum",
+            "name": "Ending",
+            "doc": null,
+            "members": [
+              {
+                "kind": "case",
+                "name": "hungUp",
+                "doc": null,
+                "value": "hungUp"
+              },
+              {
+                "kind": "case",
+                "name": "declined",
+                "doc": null,
+                "value": "declined"
+              },
+              {
+                "kind": "case",
+                "name": "noAnswer",
+                "doc": null,
+                "value": "noAnswer"
+              },
+              {
+                "kind": "case",
+                "name": "missed",
+                "doc": null,
+                "value": "missed"
+              },
+              {
+                "kind": "case",
+                "name": "failed",
+                "doc": null,
+                "value": "failed"
+              },
+              {
+                "kind": "case",
+                "name": "lost",
+                "doc": null,
+                "value": "lost"
+              }
+            ]
+          }
+        ],
+        "events": [
+          {
+            "kind": "event",
+            "name": "dial",
+            "doc": null,
+            "params": [
+              {
+                "kind": "param",
+                "name": "peer",
+                "type": {
+                  "kind": "named",
+                  "name": "User",
+                  "args": []
+                }
+              }
+            ]
+          },
+          {
+            "kind": "event",
+            "name": "accept",
+            "doc": null,
+            "params": []
+          },
+          {
+            "kind": "event",
+            "name": "decline",
+            "doc": null,
+            "params": []
+          },
+          {
+            "kind": "event",
+            "name": "hangUp",
+            "doc": null,
+            "params": []
+          },
+          {
+            "kind": "event",
+            "name": "dismiss",
+            "doc": null,
+            "params": []
+          },
+          {
+            "kind": "event",
+            "name": "toggleMic",
+            "doc": null,
+            "params": []
+          },
+          {
+            "kind": "event",
+            "name": "toggleCamera",
+            "doc": null,
+            "params": []
+          },
+          {
+            "kind": "event",
+            "name": "shareScreen",
+            "doc": null,
+            "params": []
+          },
+          {
+            "kind": "event",
+            "name": "stopSharing",
+            "doc": null,
+            "params": []
+          },
+          {
+            "kind": "event",
+            "name": "invited",
+            "doc": null,
+            "params": [
+              {
+                "kind": "param",
+                "name": "callId",
+                "type": {
+                  "kind": "named",
+                  "name": "String",
+                  "args": []
+                }
+              },
+              {
+                "kind": "param",
+                "name": "peer",
+                "type": {
+                  "kind": "named",
+                  "name": "User",
+                  "args": []
+                }
+              }
+            ]
+          },
+          {
+            "kind": "event",
+            "name": "cancelled",
+            "doc": null,
+            "params": []
+          },
+          {
+            "kind": "event",
+            "name": "answered",
+            "doc": null,
+            "params": []
+          },
+          {
+            "kind": "event",
+            "name": "declined",
+            "doc": null,
+            "params": []
+          },
+          {
+            "kind": "event",
+            "name": "answeredElsewhere",
+            "doc": null,
+            "params": []
+          },
+          {
+            "kind": "event",
+            "name": "peerLeft",
+            "doc": null,
+            "params": []
+          },
+          {
+            "kind": "event",
+            "name": "linkLost",
+            "doc": null,
+            "params": []
+          },
+          {
+            "kind": "event",
+            "name": "bandwidth",
+            "doc": null,
+            "params": [
+              {
+                "kind": "param",
+                "name": "kbps",
+                "type": {
+                  "kind": "named",
+                  "name": "Int",
+                  "args": []
+                }
+              }
+            ]
+          },
+          {
+            "kind": "event",
+            "name": "interrupted",
+            "doc": null,
+            "params": []
+          },
+          {
+            "kind": "event",
+            "name": "resumed",
+            "doc": null,
+            "params": []
+          }
+        ],
+        "effects": [
+          {
+            "kind": "effect",
+            "name": "cancelInvite",
+            "doc": null,
+            "params": [
+              {
+                "kind": "param",
+                "name": "callId",
+                "type": {
+                  "kind": "named",
+                  "name": "String",
+                  "args": []
+                }
+              }
+            ]
+          },
+          {
+            "kind": "effect",
+            "name": "reject",
+            "doc": null,
+            "params": [
+              {
+                "kind": "param",
+                "name": "callId",
+                "type": {
+                  "kind": "named",
+                  "name": "String",
+                  "args": []
+                }
+              }
+            ]
+          },
+          {
+            "kind": "effect",
+            "name": "leave",
+            "doc": null,
+            "params": [
+              {
+                "kind": "param",
+                "name": "callId",
+                "type": {
+                  "kind": "named",
+                  "name": "String",
+                  "args": []
+                }
+              }
+            ]
+          },
+          {
+            "kind": "effect",
+            "name": "logCall",
+            "doc": null,
+            "params": [
+              {
+                "kind": "param",
+                "name": "peer",
+                "type": {
+                  "kind": "named",
+                  "name": "User",
+                  "args": []
+                }
+              },
+              {
+                "kind": "param",
+                "name": "reason",
+                "type": {
+                  "kind": "named",
+                  "name": "Ending",
+                  "args": []
+                }
+              }
+            ]
+          }
+        ],
+        "activities": [
+          {
+            "kind": "activity",
+            "name": "ringback",
+            "doc": null,
+            "params": []
+          },
+          {
+            "kind": "activity",
+            "name": "ringtone",
+            "doc": null,
+            "params": [
+              {
+                "kind": "param",
+                "name": "peer",
+                "type": {
+                  "kind": "named",
+                  "name": "User",
+                  "args": []
+                }
+              }
+            ]
+          },
+          {
+            "kind": "activity",
+            "name": "keepAwake",
+            "doc": null,
+            "params": []
+          },
+          {
+            "kind": "activity",
+            "name": "showOnHold",
+            "doc": null,
+            "params": [
+              {
+                "kind": "param",
+                "name": "callId",
+                "type": {
+                  "kind": "named",
+                  "name": "String",
+                  "args": []
+                }
+              }
+            ]
+          },
+          {
+            "kind": "activity",
+            "name": "sendMic",
+            "doc": null,
+            "params": []
+          },
+          {
+            "kind": "activity",
+            "name": "sendCamera",
+            "doc": null,
+            "params": []
+          },
+          {
+            "kind": "activity",
+            "name": "sendScreen",
+            "doc": null,
+            "params": []
+          }
+        ],
+        "tasks": [
+          {
+            "kind": "task",
+            "name": "invite",
+            "doc": null,
+            "params": [
+              {
+                "kind": "param",
+                "name": "peer",
+                "type": {
+                  "kind": "named",
+                  "name": "User",
+                  "args": []
+                }
+              }
+            ],
+            "returns": {
+              "kind": "named",
+              "name": "String",
+              "args": []
+            }
+          },
+          {
+            "kind": "task",
+            "name": "openDevices",
+            "doc": null,
+            "params": [],
+            "returns": null
+          },
+          {
+            "kind": "task",
+            "name": "joinRoom",
+            "doc": null,
+            "params": [
+              {
+                "kind": "param",
+                "name": "callId",
+                "type": {
+                  "kind": "named",
+                  "name": "String",
+                  "args": []
+                }
+              }
+            ],
+            "returns": null
+          },
+          {
+            "kind": "task",
+            "name": "rejoinRoom",
+            "doc": null,
+            "params": [
+              {
+                "kind": "param",
+                "name": "callId",
+                "type": {
+                  "kind": "named",
+                  "name": "String",
+                  "args": []
+                }
+              }
+            ],
+            "returns": null
+          }
+        ],
+        "on": [
+          {
+            "kind": "on",
+            "event": "invited",
+            "binds": [
+              {
+                "kind": "bind",
+                "name": "callId"
+              }
+            ],
+            "if": null,
+            "do": [
+              {
+                "kind": "do",
+                "effect": "reject",
+                "args": {
+                  "callId": {
+                    "kind": "ref",
+                    "name": "callId",
+                    "path": []
+                  }
+                }
+              }
+            ],
+            "to": null
+          }
+        ],
+        "initial": {
+          "kind": "initial",
+          "state": "idle"
+        },
+        "states": [
+          {
+            "kind": "state",
+            "name": "idle",
+            "doc": null,
+            "params": [],
+            "stays": false,
+            "enter": [],
+            "exit": [],
+            "while": [],
+            "run": [],
+            "on": [
+              {
+                "kind": "on",
+                "event": "dial",
+                "binds": [
+                  {
+                    "kind": "bind",
+                    "name": "peer"
+                  }
+                ],
+                "if": null,
+                "do": [],
+                "to": {
+                  "kind": "goto",
+                  "state": "calling",
+                  "args": {
+                    "peer": {
+                      "kind": "ref",
+                      "name": "peer",
+                      "path": []
+                    }
+                  },
+                  "back": false
+                }
+              },
+              {
+                "kind": "on",
+                "event": "invited",
+                "binds": [
+                  {
+                    "kind": "bind",
+                    "name": "callId"
+                  },
+                  {
+                    "kind": "bind",
+                    "name": "peer"
+                  }
+                ],
+                "if": null,
+                "do": [],
+                "to": {
+                  "kind": "goto",
+                  "state": "incoming",
+                  "args": {
+                    "callId": {
+                      "kind": "ref",
+                      "name": "callId",
+                      "path": []
+                    },
+                    "peer": {
+                      "kind": "ref",
+                      "name": "peer",
+                      "path": []
+                    }
+                  },
+                  "back": false
+                }
+              }
+            ],
+            "after": [],
+            "done": [],
+            "initial": null,
+            "states": [],
+            "regions": []
+          },
+          {
+            "kind": "state",
+            "name": "calling",
+            "doc": null,
+            "params": [
+              {
+                "kind": "param",
+                "name": "peer",
+                "type": {
+                  "kind": "named",
+                  "name": "User",
+                  "args": []
+                }
+              }
+            ],
+            "stays": false,
+            "enter": [],
+            "exit": [],
+            "while": [],
+            "run": [],
+            "on": [],
+            "after": [],
+            "done": [],
+            "initial": {
+              "kind": "initial",
+              "state": "inviting"
+            },
+            "states": [
+              {
+                "kind": "state",
+                "name": "inviting",
+                "doc": null,
+                "params": [],
+                "stays": false,
+                "enter": [],
+                "exit": [],
+                "while": [],
+                "run": [
+                  {
+                    "kind": "run",
+                    "task": "invite",
+                    "args": {
+                      "peer": {
+                        "kind": "ref",
+                        "name": "peer",
+                        "path": []
+                      }
+                    },
+                    "retry": {
+                      "times": 0,
+                      "waitMs": 0,
+                      "maxWaitMs": 0
+                    },
+                    "ok": [
+                      {
+                        "kind": "ok",
+                        "result": {
+                          "kind": "bind",
+                          "name": "callId"
+                        },
+                        "if": null,
+                        "do": [],
+                        "to": {
+                          "kind": "goto",
+                          "state": "ringing",
+                          "args": {
+                            "callId": {
+                              "kind": "ref",
+                              "name": "callId",
+                              "path": []
+                            }
+                          },
+                          "back": false
+                        }
+                      }
+                    ],
+                    "failed": [
+                      {
+                        "kind": "failed",
+                        "if": null,
+                        "do": [],
+                        "to": {
+                          "kind": "goto",
+                          "state": "ended",
+                          "args": {
+                            "peer": {
+                              "kind": "ref",
+                              "name": "peer",
+                              "path": []
+                            },
+                            "reason": {
+                              "kind": "caseRef",
+                              "name": "failed"
+                            }
+                          },
+                          "back": false
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "on": [
+                  {
+                    "kind": "on",
+                    "event": "hangUp",
+                    "binds": [],
+                    "if": null,
+                    "do": [],
+                    "to": {
+                      "kind": "goto",
+                      "state": "ended",
+                      "args": {
+                        "peer": {
+                          "kind": "ref",
+                          "name": "peer",
+                          "path": []
+                        },
+                        "reason": {
+                          "kind": "caseRef",
+                          "name": "hungUp"
+                        }
+                      },
+                      "back": false
+                    }
+                  }
+                ],
+                "after": [],
+                "done": [],
+                "initial": null,
+                "states": [],
+                "regions": []
+              },
+              {
+                "kind": "state",
+                "name": "ringing",
+                "doc": null,
+                "params": [
+                  {
+                    "kind": "param",
+                    "name": "callId",
+                    "type": {
+                      "kind": "named",
+                      "name": "String",
+                      "args": []
+                    }
+                  }
+                ],
+                "stays": false,
+                "enter": [],
+                "exit": [],
+                "while": [
+                  {
+                    "kind": "while",
+                    "activity": "ringback",
+                    "args": {}
+                  }
+                ],
+                "run": [],
+                "on": [
+                  {
+                    "kind": "on",
+                    "event": "answered",
+                    "binds": [],
+                    "if": null,
+                    "do": [],
+                    "to": {
+                      "kind": "goto",
+                      "state": "inCall",
+                      "args": {
+                        "callId": {
+                          "kind": "ref",
+                          "name": "callId",
+                          "path": []
+                        },
+                        "peer": {
+                          "kind": "ref",
+                          "name": "peer",
+                          "path": []
+                        }
+                      },
+                      "back": false
+                    }
+                  },
+                  {
+                    "kind": "on",
+                    "event": "declined",
+                    "binds": [],
+                    "if": null,
+                    "do": [],
+                    "to": {
+                      "kind": "goto",
+                      "state": "ended",
+                      "args": {
+                        "peer": {
+                          "kind": "ref",
+                          "name": "peer",
+                          "path": []
+                        },
+                        "reason": {
+                          "kind": "caseRef",
+                          "name": "declined"
+                        }
+                      },
+                      "back": false
+                    }
+                  },
+                  {
+                    "kind": "on",
+                    "event": "hangUp",
+                    "binds": [],
+                    "if": null,
+                    "do": [
+                      {
+                        "kind": "do",
+                        "effect": "cancelInvite",
+                        "args": {
+                          "callId": {
+                            "kind": "ref",
+                            "name": "callId",
+                            "path": []
+                          }
+                        }
+                      }
+                    ],
+                    "to": {
+                      "kind": "goto",
+                      "state": "ended",
+                      "args": {
+                        "peer": {
+                          "kind": "ref",
+                          "name": "peer",
+                          "path": []
+                        },
+                        "reason": {
+                          "kind": "caseRef",
+                          "name": "hungUp"
+                        }
+                      },
+                      "back": false
+                    }
+                  }
+                ],
+                "after": [
+                  {
+                    "kind": "after",
+                    "ms": 45000,
+                    "if": null,
+                    "do": [
+                      {
+                        "kind": "do",
+                        "effect": "cancelInvite",
+                        "args": {
+                          "callId": {
+                            "kind": "ref",
+                            "name": "callId",
+                            "path": []
+                          }
+                        }
+                      }
+                    ],
+                    "to": {
+                      "kind": "goto",
+                      "state": "ended",
+                      "args": {
+                        "peer": {
+                          "kind": "ref",
+                          "name": "peer",
+                          "path": []
+                        },
+                        "reason": {
+                          "kind": "caseRef",
+                          "name": "noAnswer"
+                        }
+                      },
+                      "back": false
+                    }
+                  }
+                ],
+                "done": [],
+                "initial": null,
+                "states": [],
+                "regions": []
+              }
+            ],
+            "regions": []
+          },
+          {
+            "kind": "state",
+            "name": "incoming",
+            "doc": null,
+            "params": [
+              {
+                "kind": "param",
+                "name": "callId",
+                "type": {
+                  "kind": "named",
+                  "name": "String",
+                  "args": []
+                }
+              },
+              {
+                "kind": "param",
+                "name": "peer",
+                "type": {
+                  "kind": "named",
+                  "name": "User",
+                  "args": []
+                }
+              }
+            ],
+            "stays": false,
+            "enter": [],
+            "exit": [],
+            "while": [
+              {
+                "kind": "while",
+                "activity": "ringtone",
+                "args": {
+                  "peer": {
+                    "kind": "ref",
+                    "name": "peer",
+                    "path": []
+                  }
+                }
+              }
+            ],
+            "run": [],
+            "on": [
+              {
+                "kind": "on",
+                "event": "accept",
+                "binds": [],
+                "if": null,
+                "do": [],
+                "to": {
+                  "kind": "goto",
+                  "state": "inCall",
+                  "args": {
+                    "callId": {
+                      "kind": "ref",
+                      "name": "callId",
+                      "path": []
+                    },
+                    "peer": {
+                      "kind": "ref",
+                      "name": "peer",
+                      "path": []
+                    }
+                  },
+                  "back": false
+                }
+              },
+              {
+                "kind": "on",
+                "event": "decline",
+                "binds": [],
+                "if": null,
+                "do": [
+                  {
+                    "kind": "do",
+                    "effect": "reject",
+                    "args": {
+                      "callId": {
+                        "kind": "ref",
+                        "name": "callId",
+                        "path": []
+                      }
+                    }
+                  }
+                ],
+                "to": {
+                  "kind": "goto",
+                  "state": "ended",
+                  "args": {
+                    "peer": {
+                      "kind": "ref",
+                      "name": "peer",
+                      "path": []
+                    },
+                    "reason": {
+                      "kind": "caseRef",
+                      "name": "declined"
+                    }
+                  },
+                  "back": false
+                }
+              },
+              {
+                "kind": "on",
+                "event": "answeredElsewhere",
+                "binds": [],
+                "if": null,
+                "do": [],
+                "to": {
+                  "kind": "goto",
+                  "state": "idle",
+                  "args": {},
+                  "back": false
+                }
+              },
+              {
+                "kind": "on",
+                "event": "cancelled",
+                "binds": [],
+                "if": null,
+                "do": [],
+                "to": {
+                  "kind": "goto",
+                  "state": "ended",
+                  "args": {
+                    "peer": {
+                      "kind": "ref",
+                      "name": "peer",
+                      "path": []
+                    },
+                    "reason": {
+                      "kind": "caseRef",
+                      "name": "missed"
+                    }
+                  },
+                  "back": false
+                }
+              }
+            ],
+            "after": [
+              {
+                "kind": "after",
+                "ms": 45000,
+                "if": null,
+                "do": [],
+                "to": {
+                  "kind": "goto",
+                  "state": "ended",
+                  "args": {
+                    "peer": {
+                      "kind": "ref",
+                      "name": "peer",
+                      "path": []
+                    },
+                    "reason": {
+                      "kind": "caseRef",
+                      "name": "missed"
+                    }
+                  },
+                  "back": false
+                }
+              }
+            ],
+            "done": [],
+            "initial": null,
+            "states": [],
+            "regions": []
+          },
+          {
+            "kind": "state",
+            "name": "inCall",
+            "doc": null,
+            "params": [
+              {
+                "kind": "param",
+                "name": "callId",
+                "type": {
+                  "kind": "named",
+                  "name": "String",
+                  "args": []
+                }
+              },
+              {
+                "kind": "param",
+                "name": "peer",
+                "type": {
+                  "kind": "named",
+                  "name": "User",
+                  "args": []
+                }
+              }
+            ],
+            "stays": false,
+            "enter": [],
+            "exit": [
+              {
+                "kind": "do",
+                "effect": "leave",
+                "args": {
+                  "callId": {
+                    "kind": "ref",
+                    "name": "callId",
+                    "path": []
+                  }
+                }
+              }
+            ],
+            "while": [
+              {
+                "kind": "while",
+                "activity": "keepAwake",
+                "args": {}
+              }
+            ],
+            "run": [],
+            "on": [
+              {
+                "kind": "on",
+                "event": "hangUp",
+                "binds": [],
+                "if": null,
+                "do": [],
+                "to": {
+                  "kind": "goto",
+                  "state": "ended",
+                  "args": {
+                    "peer": {
+                      "kind": "ref",
+                      "name": "peer",
+                      "path": []
+                    },
+                    "reason": {
+                      "kind": "caseRef",
+                      "name": "hungUp"
+                    }
+                  },
+                  "back": false
+                }
+              },
+              {
+                "kind": "on",
+                "event": "peerLeft",
+                "binds": [],
+                "if": null,
+                "do": [],
+                "to": {
+                  "kind": "goto",
+                  "state": "ended",
+                  "args": {
+                    "peer": {
+                      "kind": "ref",
+                      "name": "peer",
+                      "path": []
+                    },
+                    "reason": {
+                      "kind": "caseRef",
+                      "name": "hungUp"
+                    }
+                  },
+                  "back": false
+                }
+              }
+            ],
+            "after": [],
+            "done": [],
+            "initial": {
+              "kind": "initial",
+              "state": "joining"
+            },
+            "states": [
+              {
+                "kind": "state",
+                "name": "joining",
+                "doc": "Opens the devices and joins the room at the same time; both must succeed.",
+                "params": [],
+                "stays": false,
+                "enter": [],
+                "exit": [],
+                "while": [],
+                "run": [],
+                "on": [],
+                "after": [
+                  {
+                    "kind": "after",
+                    "ms": 20000,
+                    "if": null,
+                    "do": [],
+                    "to": {
+                      "kind": "goto",
+                      "state": "ended",
+                      "args": {
+                        "peer": {
+                          "kind": "ref",
+                          "name": "peer",
+                          "path": []
+                        },
+                        "reason": {
+                          "kind": "caseRef",
+                          "name": "failed"
+                        }
+                      },
+                      "back": false
+                    }
+                  }
+                ],
+                "done": [
+                  {
+                    "kind": "done",
+                    "if": null,
+                    "do": [],
+                    "to": {
+                      "kind": "goto",
+                      "state": "live",
+                      "args": {},
+                      "back": false
+                    }
+                  }
+                ],
+                "initial": null,
+                "states": [],
+                "regions": [
+                  {
+                    "kind": "region",
+                    "name": "devices",
+                    "doc": null,
+                    "initial": {
+                      "kind": "initial",
+                      "state": "opening"
+                    },
+                    "states": [
+                      {
+                        "kind": "state",
+                        "name": "opening",
+                        "doc": null,
+                        "params": [],
+                        "stays": false,
+                        "enter": [],
+                        "exit": [],
+                        "while": [],
+                        "run": [
+                          {
+                            "kind": "run",
+                            "task": "openDevices",
+                            "args": {},
+                            "retry": {
+                              "times": 0,
+                              "waitMs": 0,
+                              "maxWaitMs": 0
+                            },
+                            "ok": [
+                              {
+                                "kind": "ok",
+                                "result": null,
+                                "if": null,
+                                "do": [],
+                                "to": {
+                                  "kind": "goto",
+                                  "state": "open",
+                                  "args": {},
+                                  "back": false
+                                }
+                              }
+                            ],
+                            "failed": [
+                              {
+                                "kind": "failed",
+                                "if": null,
+                                "do": [],
+                                "to": {
+                                  "kind": "goto",
+                                  "state": "ended",
+                                  "args": {
+                                    "peer": {
+                                      "kind": "ref",
+                                      "name": "peer",
+                                      "path": []
+                                    },
+                                    "reason": {
+                                      "kind": "caseRef",
+                                      "name": "failed"
+                                    }
+                                  },
+                                  "back": false
+                                }
+                              }
+                            ]
+                          }
+                        ],
+                        "on": [],
+                        "after": [],
+                        "done": [],
+                        "initial": null,
+                        "states": [],
+                        "regions": []
+                      },
+                      {
+                        "kind": "final",
+                        "name": "open",
+                        "doc": null,
+                        "params": [],
+                        "enter": []
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "region",
+                    "name": "room",
+                    "doc": null,
+                    "initial": {
+                      "kind": "initial",
+                      "state": "entering"
+                    },
+                    "states": [
+                      {
+                        "kind": "state",
+                        "name": "entering",
+                        "doc": null,
+                        "params": [],
+                        "stays": false,
+                        "enter": [],
+                        "exit": [],
+                        "while": [],
+                        "run": [
+                          {
+                            "kind": "run",
+                            "task": "joinRoom",
+                            "args": {
+                              "callId": {
+                                "kind": "ref",
+                                "name": "callId",
+                                "path": []
+                              }
+                            },
+                            "retry": {
+                              "times": 3,
+                              "waitMs": 1000,
+                              "maxWaitMs": 1000
+                            },
+                            "ok": [
+                              {
+                                "kind": "ok",
+                                "result": null,
+                                "if": null,
+                                "do": [],
+                                "to": {
+                                  "kind": "goto",
+                                  "state": "entered",
+                                  "args": {},
+                                  "back": false
+                                }
+                              }
+                            ],
+                            "failed": [
+                              {
+                                "kind": "failed",
+                                "if": null,
+                                "do": [],
+                                "to": {
+                                  "kind": "goto",
+                                  "state": "ended",
+                                  "args": {
+                                    "peer": {
+                                      "kind": "ref",
+                                      "name": "peer",
+                                      "path": []
+                                    },
+                                    "reason": {
+                                      "kind": "caseRef",
+                                      "name": "failed"
+                                    }
+                                  },
+                                  "back": false
+                                }
+                              }
+                            ]
+                          }
+                        ],
+                        "on": [],
+                        "after": [],
+                        "done": [],
+                        "initial": null,
+                        "states": [],
+                        "regions": []
+                      },
+                      {
+                        "kind": "final",
+                        "name": "entered",
+                        "doc": null,
+                        "params": [],
+                        "enter": []
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "kind": "state",
+                "name": "live",
+                "doc": null,
+                "params": [],
+                "stays": false,
+                "enter": [],
+                "exit": [],
+                "while": [],
+                "run": [],
+                "on": [],
+                "after": [],
+                "done": [],
+                "initial": null,
+                "states": [],
+                "regions": [
+                  {
+                    "kind": "region",
+                    "name": "link",
+                    "doc": null,
+                    "initial": {
+                      "kind": "initial",
+                      "state": "connected"
+                    },
+                    "states": [
+                      {
+                        "kind": "state",
+                        "name": "connected",
+                        "doc": null,
+                        "params": [],
+                        "stays": false,
+                        "enter": [],
+                        "exit": [],
+                        "while": [],
+                        "run": [],
+                        "on": [
+                          {
+                            "kind": "on",
+                            "event": "linkLost",
+                            "binds": [],
+                            "if": null,
+                            "do": [],
+                            "to": {
+                              "kind": "goto",
+                              "state": "reconnecting",
+                              "args": {},
+                              "back": false
+                            }
+                          }
+                        ],
+                        "after": [],
+                        "done": [],
+                        "initial": null,
+                        "states": [],
+                        "regions": []
+                      },
+                      {
+                        "kind": "state",
+                        "name": "reconnecting",
+                        "doc": null,
+                        "params": [],
+                        "stays": false,
+                        "enter": [],
+                        "exit": [],
+                        "while": [],
+                        "run": [
+                          {
+                            "kind": "run",
+                            "task": "rejoinRoom",
+                            "args": {
+                              "callId": {
+                                "kind": "ref",
+                                "name": "callId",
+                                "path": []
+                              }
+                            },
+                            "retry": {
+                              "times": 5,
+                              "waitMs": 1000,
+                              "maxWaitMs": 8000
+                            },
+                            "ok": [
+                              {
+                                "kind": "ok",
+                                "result": null,
+                                "if": null,
+                                "do": [],
+                                "to": {
+                                  "kind": "goto",
+                                  "state": "connected",
+                                  "args": {},
+                                  "back": false
+                                }
+                              }
+                            ],
+                            "failed": [
+                              {
+                                "kind": "failed",
+                                "if": null,
+                                "do": [],
+                                "to": {
+                                  "kind": "goto",
+                                  "state": "ended",
+                                  "args": {
+                                    "peer": {
+                                      "kind": "ref",
+                                      "name": "peer",
+                                      "path": []
+                                    },
+                                    "reason": {
+                                      "kind": "caseRef",
+                                      "name": "lost"
+                                    }
+                                  },
+                                  "back": false
+                                }
+                              }
+                            ]
+                          }
+                        ],
+                        "on": [],
+                        "after": [
+                          {
+                            "kind": "after",
+                            "ms": 30000,
+                            "if": null,
+                            "do": [],
+                            "to": {
+                              "kind": "goto",
+                              "state": "ended",
+                              "args": {
+                                "peer": {
+                                  "kind": "ref",
+                                  "name": "peer",
+                                  "path": []
+                                },
+                                "reason": {
+                                  "kind": "caseRef",
+                                  "name": "lost"
+                                }
+                              },
+                              "back": false
+                            }
+                          }
+                        ],
+                        "done": [],
+                        "initial": null,
+                        "states": [],
+                        "regions": []
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "region",
+                    "name": "media",
+                    "doc": null,
+                    "initial": {
+                      "kind": "initial",
+                      "state": "active"
+                    },
+                    "states": [
+                      {
+                        "kind": "state",
+                        "name": "active",
+                        "doc": null,
+                        "params": [],
+                        "stays": false,
+                        "enter": [],
+                        "exit": [],
+                        "while": [],
+                        "run": [],
+                        "on": [
+                          {
+                            "kind": "on",
+                            "event": "interrupted",
+                            "binds": [],
+                            "if": null,
+                            "do": [],
+                            "to": {
+                              "kind": "goto",
+                              "state": "onHold",
+                              "args": {},
+                              "back": false
+                            }
+                          }
+                        ],
+                        "after": [],
+                        "done": [],
+                        "initial": null,
+                        "states": [],
+                        "regions": [
+                          {
+                            "kind": "region",
+                            "name": "mic",
+                            "doc": null,
+                            "initial": {
+                              "kind": "initial",
+                              "state": "open"
+                            },
+                            "states": [
+                              {
+                                "kind": "state",
+                                "name": "open",
+                                "doc": null,
+                                "params": [],
+                                "stays": false,
+                                "enter": [],
+                                "exit": [],
+                                "while": [
+                                  {
+                                    "kind": "while",
+                                    "activity": "sendMic",
+                                    "args": {}
+                                  }
+                                ],
+                                "run": [],
+                                "on": [
+                                  {
+                                    "kind": "on",
+                                    "event": "toggleMic",
+                                    "binds": [],
+                                    "if": null,
+                                    "do": [],
+                                    "to": {
+                                      "kind": "goto",
+                                      "state": "muted",
+                                      "args": {},
+                                      "back": false
+                                    }
+                                  }
+                                ],
+                                "after": [],
+                                "done": [],
+                                "initial": null,
+                                "states": [],
+                                "regions": []
+                              },
+                              {
+                                "kind": "state",
+                                "name": "muted",
+                                "doc": null,
+                                "params": [],
+                                "stays": false,
+                                "enter": [],
+                                "exit": [],
+                                "while": [],
+                                "run": [],
+                                "on": [
+                                  {
+                                    "kind": "on",
+                                    "event": "toggleMic",
+                                    "binds": [],
+                                    "if": null,
+                                    "do": [],
+                                    "to": {
+                                      "kind": "goto",
+                                      "state": "open",
+                                      "args": {},
+                                      "back": false
+                                    }
+                                  }
+                                ],
+                                "after": [],
+                                "done": [],
+                                "initial": null,
+                                "states": [],
+                                "regions": []
+                              }
+                            ]
+                          },
+                          {
+                            "kind": "region",
+                            "name": "picture",
+                            "doc": null,
+                            "initial": {
+                              "kind": "initial",
+                              "state": "camera"
+                            },
+                            "states": [
+                              {
+                                "kind": "state",
+                                "name": "camera",
+                                "doc": null,
+                                "params": [],
+                                "stays": false,
+                                "enter": [],
+                                "exit": [],
+                                "while": [],
+                                "run": [],
+                                "on": [
+                                  {
+                                    "kind": "on",
+                                    "event": "shareScreen",
+                                    "binds": [],
+                                    "if": null,
+                                    "do": [],
+                                    "to": {
+                                      "kind": "goto",
+                                      "state": "screen",
+                                      "args": {},
+                                      "back": false
+                                    }
+                                  }
+                                ],
+                                "after": [],
+                                "done": [],
+                                "initial": {
+                                  "kind": "initial",
+                                  "state": "sending"
+                                },
+                                "states": [
+                                  {
+                                    "kind": "state",
+                                    "name": "sending",
+                                    "doc": null,
+                                    "params": [],
+                                    "stays": false,
+                                    "enter": [],
+                                    "exit": [],
+                                    "while": [
+                                      {
+                                        "kind": "while",
+                                        "activity": "sendCamera",
+                                        "args": {}
+                                      }
+                                    ],
+                                    "run": [],
+                                    "on": [
+                                      {
+                                        "kind": "on",
+                                        "event": "toggleCamera",
+                                        "binds": [],
+                                        "if": null,
+                                        "do": [],
+                                        "to": {
+                                          "kind": "goto",
+                                          "state": "off",
+                                          "args": {},
+                                          "back": false
+                                        }
+                                      },
+                                      {
+                                        "kind": "on",
+                                        "event": "bandwidth",
+                                        "binds": [
+                                          {
+                                            "kind": "bind",
+                                            "name": "kbps"
+                                          }
+                                        ],
+                                        "if": {
+                                          "kind": "compare",
+                                          "left": {
+                                            "kind": "ref",
+                                            "name": "kbps",
+                                            "path": []
+                                          },
+                                          "op": "<",
+                                          "right": 150
+                                        },
+                                        "do": [],
+                                        "to": {
+                                          "kind": "goto",
+                                          "state": "paused",
+                                          "args": {},
+                                          "back": false
+                                        }
+                                      }
+                                    ],
+                                    "after": [],
+                                    "done": [],
+                                    "initial": null,
+                                    "states": [],
+                                    "regions": []
+                                  },
+                                  {
+                                    "kind": "state",
+                                    "name": "paused",
+                                    "doc": "Too little bandwidth. It takes more to start again, so it does not flicker.",
+                                    "params": [],
+                                    "stays": false,
+                                    "enter": [],
+                                    "exit": [],
+                                    "while": [],
+                                    "run": [],
+                                    "on": [
+                                      {
+                                        "kind": "on",
+                                        "event": "toggleCamera",
+                                        "binds": [],
+                                        "if": null,
+                                        "do": [],
+                                        "to": {
+                                          "kind": "goto",
+                                          "state": "off",
+                                          "args": {},
+                                          "back": false
+                                        }
+                                      },
+                                      {
+                                        "kind": "on",
+                                        "event": "bandwidth",
+                                        "binds": [
+                                          {
+                                            "kind": "bind",
+                                            "name": "kbps"
+                                          }
+                                        ],
+                                        "if": {
+                                          "kind": "compare",
+                                          "left": {
+                                            "kind": "ref",
+                                            "name": "kbps",
+                                            "path": []
+                                          },
+                                          "op": ">",
+                                          "right": 400
+                                        },
+                                        "do": [],
+                                        "to": {
+                                          "kind": "goto",
+                                          "state": "sending",
+                                          "args": {},
+                                          "back": false
+                                        }
+                                      }
+                                    ],
+                                    "after": [],
+                                    "done": [],
+                                    "initial": null,
+                                    "states": [],
+                                    "regions": []
+                                  },
+                                  {
+                                    "kind": "state",
+                                    "name": "off",
+                                    "doc": null,
+                                    "params": [],
+                                    "stays": false,
+                                    "enter": [],
+                                    "exit": [],
+                                    "while": [],
+                                    "run": [],
+                                    "on": [
+                                      {
+                                        "kind": "on",
+                                        "event": "toggleCamera",
+                                        "binds": [],
+                                        "if": null,
+                                        "do": [],
+                                        "to": {
+                                          "kind": "goto",
+                                          "state": "sending",
+                                          "args": {},
+                                          "back": false
+                                        }
+                                      }
+                                    ],
+                                    "after": [],
+                                    "done": [],
+                                    "initial": null,
+                                    "states": [],
+                                    "regions": []
+                                  }
+                                ],
+                                "regions": []
+                              },
+                              {
+                                "kind": "state",
+                                "name": "screen",
+                                "doc": null,
+                                "params": [],
+                                "stays": false,
+                                "enter": [],
+                                "exit": [],
+                                "while": [
+                                  {
+                                    "kind": "while",
+                                    "activity": "sendScreen",
+                                    "args": {}
+                                  }
+                                ],
+                                "run": [],
+                                "on": [
+                                  {
+                                    "kind": "on",
+                                    "event": "stopSharing",
+                                    "binds": [],
+                                    "if": null,
+                                    "do": [],
+                                    "to": {
+                                      "kind": "goto",
+                                      "state": "camera",
+                                      "args": {},
+                                      "back": true
+                                    }
+                                  }
+                                ],
+                                "after": [],
+                                "done": [],
+                                "initial": null,
+                                "states": [],
+                                "regions": []
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "kind": "state",
+                        "name": "onHold",
+                        "doc": "Nothing is sent. Afterwards, whatever was muted or shared is so again.",
+                        "params": [],
+                        "stays": false,
+                        "enter": [],
+                        "exit": [],
+                        "while": [
+                          {
+                            "kind": "while",
+                            "activity": "showOnHold",
+                            "args": {
+                              "callId": {
+                                "kind": "ref",
+                                "name": "callId",
+                                "path": []
+                              }
+                            }
+                          }
+                        ],
+                        "run": [],
+                        "on": [
+                          {
+                            "kind": "on",
+                            "event": "resumed",
+                            "binds": [],
+                            "if": null,
+                            "do": [],
+                            "to": {
+                              "kind": "goto",
+                              "state": "active",
+                              "args": {},
+                              "back": true
+                            }
+                          }
+                        ],
+                        "after": [
+                          {
+                            "kind": "after",
+                            "ms": 600000,
+                            "if": null,
+                            "do": [],
+                            "to": {
+                              "kind": "goto",
+                              "state": "ended",
+                              "args": {
+                                "peer": {
+                                  "kind": "ref",
+                                  "name": "peer",
+                                  "path": []
+                                },
+                                "reason": {
+                                  "kind": "caseRef",
+                                  "name": "lost"
+                                }
+                              },
+                              "back": false
+                            }
+                          }
+                        ],
+                        "done": [],
+                        "initial": null,
+                        "states": [],
+                        "regions": []
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "regions": []
+          },
+          {
+            "kind": "state",
+            "name": "ended",
+            "doc": null,
+            "params": [
+              {
+                "kind": "param",
+                "name": "peer",
+                "type": {
+                  "kind": "named",
+                  "name": "User",
+                  "args": []
+                }
+              },
+              {
+                "kind": "param",
+                "name": "reason",
+                "type": {
+                  "kind": "named",
+                  "name": "Ending",
+                  "args": []
+                }
+              }
+            ],
+            "stays": false,
+            "enter": [
+              {
+                "kind": "do",
+                "effect": "logCall",
+                "args": {
+                  "peer": {
+                    "kind": "ref",
+                    "name": "peer",
+                    "path": []
+                  },
+                  "reason": {
+                    "kind": "ref",
+                    "name": "reason",
+                    "path": []
+                  }
+                }
+              }
+            ],
+            "exit": [],
+            "while": [],
+            "run": [],
+            "on": [
+              {
+                "kind": "on",
+                "event": "dial",
+                "binds": [
+                  {
+                    "kind": "bind",
+                    "name": "peer"
+                  }
+                ],
+                "if": null,
+                "do": [],
+                "to": {
+                  "kind": "goto",
+                  "state": "calling",
+                  "args": {
+                    "peer": {
+                      "kind": "ref",
+                      "name": "peer",
+                      "path": []
+                    }
+                  },
+                  "back": false
+                }
+              },
+              {
+                "kind": "on",
+                "event": "invited",
+                "binds": [
+                  {
+                    "kind": "bind",
+                    "name": "callId"
+                  },
+                  {
+                    "kind": "bind",
+                    "name": "peer"
+                  }
+                ],
+                "if": null,
+                "do": [],
+                "to": {
+                  "kind": "goto",
+                  "state": "incoming",
+                  "args": {
+                    "callId": {
+                      "kind": "ref",
+                      "name": "callId",
+                      "path": []
+                    },
+                    "peer": {
+                      "kind": "ref",
+                      "name": "peer",
+                      "path": []
+                    }
+                  },
+                  "back": false
+                }
+              },
+              {
+                "kind": "on",
+                "event": "dismiss",
+                "binds": [],
+                "if": null,
+                "do": [],
+                "to": {
+                  "kind": "goto",
+                  "state": "idle",
+                  "args": {},
+                  "back": false
+                }
+              }
+            ],
+            "after": [
+              {
+                "kind": "after",
+                "ms": 5000,
+                "if": null,
+                "do": [],
+                "to": {
+                  "kind": "goto",
+                  "state": "idle",
+                  "args": {},
+                  "back": false
+                }
+              }
+            ],
+            "done": [],
+            "initial": null,
+            "states": [],
+            "regions": []
+          }
+        ]
+      }
+    }
+  ],
+  "diagnostics": []
+}
