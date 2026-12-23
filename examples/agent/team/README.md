@@ -7,31 +7,34 @@ agree, what happens when something breaks, and how we know that it works.
 ```delight
 use "./team"
 
-team models {
-  model Atlas {
-    runs on "north/atlas-large"
-    fits 200 thousand tokens
-    costs 5 dollars per million tokens read
-    costs 25 dollars per million tokens written
-  }
+/// The models the agents think with.
+team models
+
+model Atlas {
+  runs on "north/atlas-large"
+  fits 200 thousand tokens
+
+  costs 5 dollars per million tokens read
+  costs 25 dollars per million tokens written
 }
 ```
 
-A program has any number of `team` blocks, in one file or many. Their names only
-say what each is about: all blocks reached by `import` are one team, and a name
-declared in one can be used in every other.
+A program is one team, split over files by topic. The name after `team` only says
+what a file is about. Files that import each other, directly or through another,
+use each other's names as they are.
 
 ## Rules of the whole language
 
-- **One line, one fact.** The lines of a block may come in any order.
+- **One line, one fact.** The lines of a block may come in any order. Several
+  lines may start alike: `can`, `takes`, `says`.
 - **Three kinds of name.** Who and where are capitalised (`Mia`, `Library`). What
-  is lowercase and may have several words (`merge and release`); it stays on one
-  line, with one space between words. Titles are quoted and have no full stop
-  (`"House rules"`).
-- **Power has three steps:** `nothing`, `files`, `files and the outside world`.
-- **Money** is `40 dollars`. **Time** is `4 hours`, in seconds, minutes, hours or days.
-- **Shapes** of what goes in and out: `text`, `number`, `yes or no`,
-  `list of text`, `one of passed, failed`. End with `, optional` when it may be absent.
+  is lowercase and may have several words (`merge and release`), on one line with
+  one space between them. Titles are quoted and have no full stop (`"House rules"`).
+- **Power has three steps:** nothing, files, files and the outside world.
+- **Time** is `4 hours`, in seconds, minutes, hours or days. **Money** is `40 dollars`.
+- **What goes in and out** is text, unless the line says more: `, as a list` (of
+  text), `, a number`, `, yes or no`, `, approved or needs changes` (one of these
+  words). `, optional` at the end means that it may be absent.
 
 ## Agents
 
@@ -50,12 +53,12 @@ agent Coder {
   follows "House rules"
   remembers past decisions
 
-  reports { summary text }
+  reports summary
+  reports tests, passed or failed
 
-  limits, helpers included {
-    stops after 10 dollars
-    needs approval by Mia after every 4 dollars
-  }
+  pauses every 4 dollars until Mia agrees
+  stops after 10 dollars
+  helpers count towards these limits
 }
 ```
 
@@ -73,7 +76,9 @@ agent Coder {
 | `follows` | Instructions it is given. |
 | `remembers` | A memory it can read. It can write it too, unless it `may change nothing`. |
 | `reports` | What it hands back. A report that does not fit is returned to it. |
-| `limits` | `stops after` ends the work, and whoever gave the task is told why. `needs approval by X after every` pauses until X agrees; a no ends the work. With `helpers included`, what the agents below it spend counts, at every level. Time is time on the clock, waiting included. |
+| `stops after` | Ends the work after this much money or time, whichever comes first. Whoever gave the task is told why. Time is time on the clock, waiting included. |
+| `pauses every ... until X agrees` | At each multiple of this amount, X is asked. A no, or silence to the end, ends the work. |
+| `helpers count towards these limits` | What the agents below it spend counts too, at every level. Without it, only its own spending does. |
 
 ## What sets the team to work
 
@@ -81,8 +86,9 @@ agent Coder {
 start a failed booking {
   when a web call arrives at "/hooks/failed-booking"
   signed with the secret "BOOKINGS_SECRET"
+
+  brings route
   brings in text from strangers
-  brings { route text }
 
   goes to Coordinator
   works in mode Cautious
@@ -98,7 +104,7 @@ start a failed booking {
 | `when a person writes in "channel"` | Each message of a person begins a request, and is its task. The team's own messages do not. |
 | `when it is "07:00" on weekdays in "Pacific/Auckland"` | Also `on weekends`, `every day`. |
 | `when a web call arrives at "/path"` | Needs `signed with the secret`, the name of a stored secret, not its value. A call with a wrong signature is refused. |
-| `brings` | The fields that come with it. They are added to the task. |
+| `brings route` | A field that comes with it. It is added to the task. |
 | `brings in text from strangers` | Guards that watch text from strangers check it. |
 | `goes to` | The agent that takes the work. |
 | `works in mode` | How careful this work is, for every agent that takes part in it. |
@@ -115,10 +121,8 @@ tool send a message {
   needs review by Gatekeeper, unless channel is "ferry-site"
   stops after 1 minute
 
-  takes {
-    channel text
-    message text
-  }
+  takes channel
+  takes message
 
   if interrupted, repeat
 }
@@ -131,7 +135,7 @@ tool send a message {
 | `needs approval by` | A person has to say yes. |
 | `needs review by` | An automatic reviewer has to say yes. |
 | `, unless X is V` | This one line does not apply then. Also `is at most 5` and `starts with "..."`. |
-| `needs no approval of its own` | Said out loud, because a tool that changes the outside world must say something. A mode can still ask for more. |
+| `needs no approval unless the mode asks` | Said out loud, because a tool that changes the outside world must say something. |
 | `takes`, `gives` | What goes in and comes out. A call that does not fit is returned to the model. |
 | `brings in text from strangers` | As for `start`. |
 | `stops after` | The call fails after this long. |
@@ -143,16 +147,16 @@ a no the call is not made and the agent is told.
 
 ## People
 
-`person`: `role`, `reached in` a channel, `may approve changes to files and the
-outside world` (or only `to files`), and what silence means: `if silent for 4
-hours, ask Omar` or `if silent for 8 hours, the answer is no`. The next person's
-time begins when they are asked.
+`person`: `role`, `reached in` a channel, and `may approve any change`, or only
+`changes to files`. Silence means what the person's line says: `if silent for 4
+hours, Omar decides`, or `if silent for 8 hours, refuse`. Omar then decides in Mia's
+place, wherever Mia is asked, and Omar's time begins when Omar is asked.
 
 `automatic reviewer`: a model that says yes, no or unsure, with one or more
-`policy` lines. `if unsure, ask Mia` hands the decision to a person.
+`policy` lines. It `may review any change`, or only `changes to files`. `if unsure, ask Mia` hands the decision to a person.
 
 `question`: `goes to` a person, `takes` what they need to see, and `if silent for
-2 hours, "..."` is the answer the agent then gets. That line replaces the person's own.
+2 hours, "..."` is the answer the agent then gets. Nobody else is asked.
 
 ## How far trust goes
 
@@ -179,7 +183,7 @@ What is included is given only if that around it is, too. A text is given once.
 
 `says` is advice to a model. `needs`, `may` and `limits` are enforced.
 
-`memory`: `keeps` a shape; `lasts for one request` (all agents on it share it) or
+`memory`: pieces of text. It `lasts for one request` (all agents on it share it) or
 `lasts forever`; `always in view`, where saving replaces it, or `found by
 searching`, where saving adds to it.
 
@@ -214,22 +218,23 @@ The rule of a tool is one of these:
 if interrupted, repeat
 
 if interrupted {
-  use branch to find a pull request
+  find a pull request by branch
   if there is none, repeat
 }
 
 if interrupted {
   ask Mia whether it happened
   if it did not, repeat
-  if nobody knows, report that
+  if nobody answers, do not repeat
 }
 ```
 
-In the third, only a person's no leads to a repeat. Silence is not a no. What was
-approved stays approved.
+The second looks with a tool that changes nothing. In the third, only a person's no
+leads to a repeat; silence to the end does not, and the agent is told that nobody
+could say. What was approved stays approved: the repeat is not a new call.
 
-`when a model fails` and `when a tool that changes nothing fails` say how often to
-`try ... times in all` and how long to `wait`. A tool that changes something is not
+`when a model fails` and `when a tool that changes nothing fails` say `at most 5 tries`,
+the first included, and how far apart: `2 seconds apart, doubling up to 10 seconds`. A tool that changes something is not
 tried again: the agent is told.
 
 ## Scenarios
@@ -248,15 +253,16 @@ scenario nobody answers {
 
 `given` a start, with the message or the fields it brings. People say `yes to
 everything`, `no to everything` or `stay silent`; someone who is not named stays
-silent. `the system restarts during X` means: X has done its work, and nobody has
+silent. `the system restarts right after X` means: X has done its work, and nobody has
 been told yet. `must` takes a tool, `direct` an agent or `ask` a question; add
 `never` or `, exactly once`. A model `checks that` something is true of the final
 report. Tools work on a test copy of the company's systems.
 
 ## AST
 
-Each block is an object of lists. Every key is always present: what is not written
-is `null` or `[]`, and defaults are written out.
+Each file is an object of lists, and the team is all of them together. Every key is
+always present: what is not written is `null` or `[]`, and defaults are written out.
+Times are in milliseconds.
 
 ```ts
 type Team = {
@@ -266,7 +272,7 @@ type Team = {
   instructions: Instructions[]; memories: Memory[]; longConversation: LongConversation | null
   models: Model[]
   saveProgressAfter: "step" | "turn" | null; restart: Restart | null
-  modelRetry: Retry | null; toolRetry: Retry | null
+  modelRetry: Retry<"modelRetry"> | null; toolRetry: Retry<"toolRetry"> | null
   scenarios: Scenario[]
 }
 
@@ -277,11 +283,9 @@ type Agent = {
   continuesAfter: "any" | "all"; levels: number | null
   tools: string[]; questions: string[]; instructions: string[]; memories: string[]
   reports: Field[]
-  limits: {
-    kind: "limits"; helpersIncluded: boolean
-    stops: { kind: "stop"; after: Amount }[]
-    approvals: { kind: "spendApproval"; by: string; every: Amount }[]
-  }
+  stopsAfter: { kind: "stop"; unit: "dollars" | "ms"; amount: number }[]
+  pauses: { kind: "pause"; everyDollars: number; until: string } | null
+  helpersCount: boolean
 }
 
 type Start = {
@@ -298,10 +302,10 @@ type Tool = {
   kind: "tool"; name: string; about: string; changes: "nothing" | "files" | "outside"
   fromStrangers: boolean; needsNoApproval: boolean
   needs: { kind: "approval" | "review"; by: string; unless: Unless | null }[]
-  stopsAfter: Time | null; takes: Field[]; gives: Field[]
+  stopsAfterMs: number | null; takes: Field[]; gives: Field[]
   ifInterrupted: { kind: "repeat" }
                | { kind: "find"; tool: string; using: string[]; ifNone: "repeat" }
-               | { kind: "askWhether"; person: string; ifNot: "repeat"; ifNobodyKnows: "report" }
+               | { kind: "askWhether"; person: string; ifNot: "repeat"; ifNobodyAnswers: "do not repeat" }
                | null
 }
 type Unless = { input: string; test: "is" | "at most" | "starts with"; value: Literal }
@@ -309,7 +313,7 @@ type Unless = { input: string; test: "is" | "at most" | "starts with"; value: Li
 type Person = {
   kind: "person"; name: string; role: string | null; reachedIn: string
   mayApprove: "files" | "outside"
-  ifSilent: { after: Time; ask: string | null; answer: "no" | null }     // one of the two
+  ifSilent: { afterMs: number; ask: string | null; answer: "no" | null }   // one of the two
 }
 type Reviewer = {
   kind: "reviewer"; name: string; model: string; mayReview: "files" | "outside"
@@ -317,7 +321,7 @@ type Reviewer = {
 }
 type Question = {
   kind: "question"; name: string; person: string; takes: Field[]
-  ifSilent: { after: Time; answer: string }
+  ifSilent: { afterMs: number; answer: string }
 }
 
 type Mode = {
@@ -340,7 +344,7 @@ type Instructions = {
   says: string[]; includes: string[]                   // says first, then what is included
 }
 type Memory = {
-  kind: "memory"; name: string; keeps: Shape
+  kind: "memory"; name: string
   lasts: "one request" | "forever"; seen: "always" | "by searching"
 }
 type LongConversation = {
@@ -358,24 +362,25 @@ type Restart = {
   kind: "restart"
   calls: { kind: "restartRule"; changes: "nothing" | "files" | "outside"; then: "run again" | "own rule" | "report as lost" }[]
 }
-type Retry = { kind: "retry"; tries: number; waitFirst: Time; waitAtMost: Time | null }   // doubles
+type Retry<Kind> = {
+  kind: Kind; tries: number; apartMs: number
+  doublingUpToMs: number | null                        // null: always apartMs
+}
 
 type Scenario = {
   kind: "scenario"; name: string
   given: { kind: "givenText"; start: string; text: string; fields: {} }
        | { kind: "givenFields"; start: string; text: null; fields: Record<string, Literal> }
-  restartsDuring: string | null
+  restartsRightAfter: string | null
   people: { kind: "reply"; person: string; answer: "yes" | "no" | null }[]                // null: silence
   must: { kind: "must"; times: "never" | "once" | "at least once"; deed: Deed }[]
-  costAtMost: Amount | null
+  costAtMostDollars: number | null
   checks: { kind: "judged"; model: string; that: string }[]
 }
 type Deed = { kind: "use"; tool: string } | { kind: "direct"; agent: string } | { kind: "ask"; question: string }
 
 type Field = { kind: "input" | "output"; name: string; optional: boolean; shape: Shape }
-type Shape = { type: "text" | "number" | "yes or no" } | { type: "list"; of: Shape } | { type: "choice"; of: string[] }
-type Amount = Time | { amount: number; unit: "dollars" }
-type Time = { amount: number; unit: "seconds" | "minutes" | "hours" | "days" }
+type Shape = { type: "text" | "number" | "yes or no" | "list of text" } | { type: "one of"; choices: string[] }
 type Literal = string | number | boolean | null
 ```
 
@@ -386,8 +391,7 @@ type Literal = string | number | boolean | null
 | `syntax` | error | A line is not one of the language's sentences, or has the wrong kind of value. |
 | `unresolved` | error | An agent, tool, person or anything else that is named does not exist. |
 | `wrong-kind` | error | A name is something else: an approval by an automatic reviewer, a review by a person. |
-| `ambiguous` | error | Two blocks declare the name. |
-| `duplicate` | error | A name is declared twice in one block, or a line that is said once is said twice. |
+| `duplicate` | error | A name is declared twice in the team, or something that is said once is said twice. |
 | `duplicate-key` | error | A scenario gives a field twice. |
 | `incomplete` | error | A block lacks a line it needs; the message says which. |
 | `tool-too-strong` | error | An agent has a tool that changes more than the agent may. |
@@ -406,7 +410,7 @@ type Literal = string | number | boolean | null
 | `no-task` | error | Work begins without a person's words and has no `task`. |
 | `percent` | error | A percentage leaves no room to act on it. |
 | `wrong-given` | error | A scenario gives a text to a start that takes none, or none to one that needs it. |
-| `arguments` | error | A scenario does not give the fields the start brings, or `use ... to` does not give what the tool takes. |
+| `arguments` | error | A scenario does not give the fields the start brings, or `find ... by` does not give what the tool takes. |
 | `expects-nothing` | error | A scenario has nothing that could fail. |
 | `unused` | warning | Nothing uses an agent, tool, question, instructions, memory, mode, workplace, model, person or reviewer. |
 | `untested` | warning | No scenario begins with a start. |
@@ -420,5 +424,5 @@ not follow chains, so an implementor should report these when it loads the AST:
   other, people who pass a question round.
 - **A missing whole**: that a program says how to retry, what a restart does or when
   to summarise. Each is checked only once it is there.
-- **The same name in two blocks** that nothing refers to.
+- **`save progress` said in two files.**
 - **What words mean**: that a policy fits what is reviewed, or a time such as "25:00".

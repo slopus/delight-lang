@@ -77,7 +77,7 @@ async function carryOut(engine: Engine, work: Work, key: string, tool: Tool, inp
       const question = `The system restarted. Did this happen? ${tool.name} ${JSON.stringify(input)}`;
       const { yes, silent } = await askYesNo(engine, `${key}/happened`, recovery.askWhether, question);
       if (yes) return { happened: true, note: 'It is done, but its result was lost.' };
-      if (silent) return { failed: 'Nobody knows whether it happened. It was not repeated.' };
+      if (silent) return { failed: 'Nobody could say whether it happened. It was not repeated.' };
     }
     return await (tool.changes === 'nothing' ? retry(world, policies.toolRetry, once) : once());
   } catch (error) {
@@ -104,7 +104,7 @@ export function shelf(work: Work, { name, lasts }: Memory): string {
 }
 
 function useMemory({ journal }: Engine, work: Work, memory: Memory): Doable[] {
-  const { name, keeps, seen } = memory;
+  const { name, seen } = memory;
   const place = shelf(work, memory);
   const search: Doable = {
     name: `search ${name}`,
@@ -113,7 +113,7 @@ function useMemory({ journal }: Engine, work: Work, memory: Memory): Doable[] {
     async run(key, input) {
       const words = (input['words'] as string).toLowerCase().split(/\s+/);
       const found = await journal.step(key, () =>
-        journal.list(place).map(([, value]) => JSON.stringify(value)).filter((text) => words.some((w) => text.toLowerCase().includes(w))),
+        journal.list<string>(place).map(([, text]) => text).filter((text) => words.some((w) => text.toLowerCase().includes(w))),
       );
       return [say(found.join('\n') || 'Nothing was found.')];
     },
@@ -121,9 +121,9 @@ function useMemory({ journal }: Engine, work: Work, memory: Memory): Doable[] {
   const save: Doable = {
     name: `save ${name}`,
     about: seen === 'always' ? `Replaces ${name}.` : `Adds to ${name}.`,
-    takes: { value: keeps },
+    takes: { text: 'text' },
     async run(key, input) {
-      await journal.step(key, () => journal.set(`${place}${seen === 'always' ? 'now' : key}`, input['value']));
+      await journal.step(key, () => journal.set(`${place}${seen === 'always' ? 'now' : key}`, input['text']));
       return [say('Saved.')];
     },
   };

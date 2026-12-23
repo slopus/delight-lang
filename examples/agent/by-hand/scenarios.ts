@@ -9,7 +9,7 @@ export interface Scenario {
   given: { message: string } | { morning: true } | { failedBooking: { route: string; error: string } };
   /** What the person reached in a channel says to everything; null is silence. */
   people: Record<string, 'yes' | 'no' | null>;
-  restartsDuring?: keyof Tools;
+  restartsRightAfter?: keyof Tools;
   must: { deed: Deed; times: 'never' | 'once' | 'at least once' }[];
   costAtMost?: number;
   checks?: { model: Model; that: string }[];
@@ -51,7 +51,7 @@ export const scenarios: Scenario[] = [
     name: 'a restart in the middle of a release',
     given: { message: 'Make the ticket button easier to see.' },
     people: { mia: 'yes' },
-    restartsDuring: 'mergeAndRelease',
+    restartsRightAfter: 'mergeAndRelease',
     must: [{ deed: 'use merge and release', times: 'once' }],
   },
   {

@@ -101,7 +101,7 @@ function systemPrompt({ journal, world }: Engine, work: Work): string {
     list.flatMap(({ onlyWhen, says, includes = [] }) => (onlyWhen?.(now) === false ? [] : [...says, ...told(includes)]));
   const remembered = agent.memories
     .filter(({ seen }) => seen === 'always')
-    .map((memory) => `${memory.name}: ${JSON.stringify(journal.get(`${shelf(work, memory)}now`) ?? null)}`);
+    .map((memory) => `${memory.name}: ${journal.get(`${shelf(work, memory)}now`) ?? 'nothing yet'}`);
   return [...new Set([agent.goal, ...told(agent.instructions), ...remembered])].join('\n');
 }
 

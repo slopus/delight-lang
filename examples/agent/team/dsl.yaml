@@ -22,8 +22,8 @@ ast:
     models: { $filter: $0, kind: model }
     saveProgressAfter: { $single: $0, kind: progress, field: value }
     restart: { $single: $0, kind: restart }
-    modelRetry: { $single: $0, kind: modelRetry, field: value }
-    toolRetry: { $single: $0, kind: toolRetry, field: value }
+    modelRetry: { $single: $0, kind: modelRetry }
+    toolRetry: { $single: $0, kind: toolRetry }
     scenarios: { $filter: $0, kind: scenario }
 
   title: { $string: $text }
@@ -42,8 +42,10 @@ ast:
     questions: { $filter: $3, kind: canAsk, field: value }
     instructions: { $filter: $3, kind: follows, field: value }
     memories: { $filter: $3, kind: remembers, field: value }
-    reports: { $single: $3, kind: reports, field: value }
-    limits: { $single: $3, kind: limits }
+    reports: { $filter: $3, kind: reports, field: value }
+    stopsAfter: { $filter: $3, kind: stop }
+    pauses: { $single: $3, kind: pause }
+    helpersCount: { $has: { $single: $3, kind: helpersCount } }
   Goal: { kind: goal, value: $1 }
   ThinksWith: { kind: thinksWith, value: $2 }
   WorksInside: { kind: worksInside, value: $2 }
@@ -61,32 +63,26 @@ ast:
   Can: { kind: can, value: $1 }
   Follows: { kind: follows, value: $1 }
   Remembers: { kind: remembers, value: $1 }
-  Reports: { kind: reports, value: $2 }
-  Limits:
-    kind: limits
-    helpersIncluded: { $has: $1 }
-    stops: { $filter: $3, kind: stop }
-    approvals: { $filter: $3, kind: spendApproval }
-  HelpersIncluded: { $literal: true }
-  Limit_stop: { kind: stop, after: $2 }
-  Limit_approval: { kind: spendApproval, by: $3, every: $6 }
+  Reports: { kind: reports, value: $1 }
+  StopsAt_money: { kind: stop, unit: dollars, amount: $2 }
+  StopsAt_time: { kind: stop, unit: ms, amount: $2 }
+  Pauses: { kind: pause, everyDollars: $2, until: $4 }
+  HelpersCount: { kind: helpersCount }
 
-  Money: { amount: $0, unit: dollars }
-  Time: { amount: $0, unit: $1 }
-  SecondUnit: seconds
-  MinuteUnit: minutes
-  HourUnit: hours
-  DayUnit: days
+  Money: $0
+  decimal: { $number: $text }
+  wholeNumber: { $number: $text }
+  Time: { $duration: $text }
 
-  Input: { kind: input, name: $0, optional: { $get: $1, field: optional }, shape: { $get: $1, field: shape } }
-  Output: { kind: output, name: $0, optional: { $get: $1, field: optional }, shape: { $get: $1, field: shape } }
-  Shape: { optional: { $has: $1 }, shape: $0 }
-  Optional: { $literal: true }
-  OneShape_text: { type: text }
-  OneShape_number: { type: number }
-  OneShape_yesNo: { type: yes or no }
-  OneShape_list: { type: list, of: $2 }
-  OneShape_choice: { type: choice, of: $2 }
+  ToolName: $text
+  ChoiceName: $text
+  Input: { kind: input, name: $0, shape: { $or: [$1, { type: text }] }, optional: { $has: $2 } }
+  Output: { kind: output, name: $0, shape: { $or: [$1, { type: text }] }, optional: { $has: $2 } }
+  Shape_list: { type: list of text }
+  Shape_number: { type: number }
+  Shape_yesNo: { type: yes or no }
+  Shape_choice: { type: one of, choices: { $concat: [[$1], $2] } }
+  OrChoice: $1
 
   Start:
     kind: start
@@ -94,7 +90,7 @@ ast:
     when: { $single: $3, kind: when, field: value }
     secret: { $single: $3, kind: signed, field: value }
     fromStrangers: { $has: { $single: $3, kind: strangers } }
-    brings: { $single: $3, kind: brings, field: value, default: [] }
+    brings: { $filter: $3, kind: brings, field: value }
     agent: { $single: $3, kind: goesTo, field: value }
     mode: { $single: $3, kind: worksIn, field: value }
     reportsIn: { $single: $3, kind: reportsIn, field: value }
@@ -108,7 +104,7 @@ ast:
   Days_all: every day
   Signed: { kind: signed, value: $4 }
   Strangers: { kind: strangers }
-  Brings: { kind: brings, value: $2 }
+  Brings: { kind: brings, value: $1 }
   GoesTo: { kind: goesTo, value: $2 }
   WorksIn: { kind: worksIn, value: $3 }
   ReportsIn: { kind: reportsIn, value: $2 }
@@ -126,9 +122,9 @@ ast:
     fromStrangers: { $has: { $single: $3, kind: strangers } }
     needsNoApproval: { $has: { $single: $3, kind: needsNone } }
     needs: { $filter: $3, kind: needs, field: value }
-    stopsAfter: { $single: $3, kind: stopsAfter, field: value }
-    takes: { $single: $3, kind: takes, field: value, default: [] }
-    gives: { $single: $3, kind: gives, field: value, default: [] }
+    stopsAfterMs: { $single: $3, kind: stopsAfter, field: value }
+    takes: { $filter: $3, kind: takes, field: value }
+    gives: { $filter: $3, kind: gives, field: value }
     ifInterrupted: { $single: $3, kind: interrupted, field: value }
   About: { kind: about, value: $1 }
   Changes: { kind: changes, value: $1 }
@@ -146,17 +142,17 @@ ast:
   Test_atMost: { test: at most, value: $3 }
   Test_startsWith: { test: starts with, value: $2 }
   StopsAfter: { kind: stopsAfter, value: $2 }
-  Takes: { kind: takes, value: $2 }
-  Gives: { kind: gives, value: $2 }
+  Takes: { kind: takes, value: $1 }
+  Gives: { kind: gives, value: $1 }
   Interrupted_repeat: { kind: interrupted, value: { kind: repeat } }
   Interrupted_ask:
     kind: interrupted
-    value: { kind: askWhether, person: $3, ifNot: repeat, ifNobodyKnows: report }
+    value: { kind: askWhether, person: $3, ifNot: repeat, ifNobodyAnswers: do not repeat }
   Interrupted_find:
     kind: interrupted
     value: { kind: find, tool: { $get: $3, field: tool }, using: { $get: $3, field: using }, ifNone: repeat }
   AskWhether: $1
-  UseTo: { tool: $3, using: $1 }
+  LookBy: { tool: $0, using: $2 }
 
   Person:
     kind: person
@@ -168,13 +164,13 @@ ast:
   Role: { kind: role, value: $1 }
   ReachedIn: { kind: reachedIn, value: $2 }
   MayApprove: { kind: mayApprove, value: $2 }
-  Approvable_outside: outside
+  Approvable_any: outside
   Approvable_files: files
   IfSilent:
     kind: ifSilent
-    value: { after: $3, ask: { $get: $5, field: ask }, answer: { $get: $5, field: answer } }
-  Silence_ask: { ask: $1, answer: null }
-  Silence_no: { ask: null, answer: "no" }
+    value: { afterMs: $3, ask: { $get: $5, field: ask }, answer: { $get: $5, field: answer } }
+  Silence_ask: { ask: $0, answer: null }
+  Silence_refuse: { ask: null, answer: "no" }
 
   Reviewer:
     kind: reviewer
@@ -191,9 +187,9 @@ ast:
     kind: question
     name: $1
     person: { $single: $3, kind: goesTo, field: value }
-    takes: { $single: $3, kind: takes, field: value, default: [] }
+    takes: { $filter: $3, kind: takes, field: value }
     ifSilent: { $single: $3, kind: ifSilent, field: value }
-  IfSilentAnswer: { kind: ifSilent, value: { after: $3, answer: $5 } }
+  IfSilentAnswer: { kind: ifSilent, value: { afterMs: $3, answer: $5 } }
 
   Mode:
     kind: mode
@@ -247,10 +243,8 @@ ast:
   Memory:
     kind: memory
     name: $1
-    keeps: { $single: $3, kind: keeps, field: value }
     lasts: { $single: $3, kind: lasts, field: value }
     seen: { $single: $3, kind: seen, field: value }
-  Keeps: { kind: keeps, value: $1 }
   Lasts_request: { kind: lasts, value: one request }
   Lasts_forever: { kind: lasts, value: forever }
   Seen_always: { kind: seen, value: always }
@@ -281,8 +275,8 @@ ast:
   RunsOn: { kind: runsOn, value: $2 }
   Effort: { kind: effort, value: $1 }
   Fits: { kind: fits, value: $1 }
-  CostsRead: { kind: costsRead, value: { $get: $1, field: amount } }
-  CostsWritten: { kind: costsWritten, value: { $get: $1, field: amount } }
+  CostsRead: { kind: costsRead, value: $1 }
+  CostsWritten: { kind: costsWritten, value: $1 }
   Fallback: { kind: fallback, value: $5 }
 
   Progress: { kind: progress, value: $4 }
@@ -297,36 +291,32 @@ ast:
   RestartOutside_report: report as lost
   ModelRetry:
     kind: modelRetry
-    value:
-      kind: retry
-      tries: { $single: $5, kind: tries, field: value }
-      waitFirst: { $single: $5, kind: waitFirst, field: value }
-      waitAtMost: { $single: $5, kind: waitAtMost, field: value }
+    tries: { $single: $5, kind: tries, field: value }
+    apartMs: { $get: { $single: $5, kind: apart }, field: first }
+    doublingUpToMs: { $get: { $single: $5, kind: apart }, field: upTo }
   ToolRetry:
     kind: toolRetry
-    value:
-      kind: retry
-      tries: { $single: $8, kind: tries, field: value }
-      waitFirst: { $single: $8, kind: waitFirst, field: value }
-      waitAtMost: { $single: $8, kind: waitAtMost, field: value }
-  Tries: { kind: tries, value: $1 }
-  WaitFirst: { kind: waitFirst, value: $1 }
-  WaitAtMost: { kind: waitAtMost, value: $3 }
+    tries: { $single: $8, kind: tries, field: value }
+    apartMs: { $get: { $single: $8, kind: apart }, field: first }
+    doublingUpToMs: { $get: { $single: $8, kind: apart }, field: upTo }
+  Tries: { kind: tries, value: $2 }
+  Apart_doubling: { kind: apart, first: $0, upTo: $6 }
+  Apart_same: { kind: apart, first: $0, upTo: null }
 
   Scenario:
     kind: scenario
     name: $1
     given: { $single: $3, kind: given, field: value }
-    restartsDuring: { $single: $3, kind: restartsDuring, field: value }
+    restartsRightAfter: { $single: $3, kind: restartsAfter, field: value }
     people: { $filter: $3, kind: reply }
     must: { $filter: $3, kind: must }
-    costAtMost: { $single: $3, kind: mustCost, field: value }
+    costAtMostDollars: { $single: $3, kind: mustCost, field: value }
     checks: { $filter: $3, kind: judged }
   Given_text: { kind: given, value: { kind: givenText, start: $1, text: $2, fields: {} } }
   Given_fields: { kind: given, value: { kind: givenFields, start: $1, text: null, fields: { $object: $3 } } }
   Given_plain: { kind: given, value: { kind: givenFields, start: $1, text: null, fields: {} } }
   GivenField: { key: $0, value: $1 }
-  RestartsDuring: { kind: restartsDuring, value: $4 }
+  RestartsAfter: { kind: restartsAfter, value: $5 }
   Reply_yes: { kind: reply, person: $0, answer: "yes" }
   Reply_no: { kind: reply, person: $0, answer: "no" }
   Reply_silent: { kind: reply, person: $0, answer: null }
@@ -340,27 +330,47 @@ ast:
   Judged: { kind: judged, model: $0, that: $3 }
 
 checks:
-  # Names. Each kind has names of its own.
-  - { unique: name, on: agent, declare: agent }
-  - { unique: name, on: start, declare: start }
-  - { unique: name, on: tool, declare: tool }
-  - { unique: name, on: question, declare: question }
-  - { unique: name, on: mode, declare: mode }
-  - { unique: name, on: workplace, declare: workplace }
-  - { unique: name, on: guard, declare: guard }
-  - { unique: name, on: instructions, declare: instructions }
-  - { unique: name, on: memory, declare: memory }
-  - { unique: name, on: model, declare: model }
+  # Names. Each kind has names of its own, which all files of a team share.
+  - { unique: name, on: agent, declare: agent, export: shared }
+  - { unique: name, on: start, declare: start, export: shared }
+  - { unique: name, on: tool, declare: tool, export: shared }
+  - { unique: name, on: question, declare: question, export: shared }
+  - { unique: name, on: mode, declare: mode, export: shared }
+  - { unique: name, on: workplace, declare: workplace, export: shared }
+  - { unique: name, on: guard, declare: guard, export: shared }
+  - { unique: name, on: instructions, declare: instructions, export: shared }
+  - { unique: name, on: memory, declare: memory, export: shared }
+  - { unique: name, on: model, declare: model, export: shared }
   # A person and a reviewer both give a yes or a no.
-  - { unique: name, on: person, namespace: approvers, declare: person }
-  - { unique: name, on: reviewer, namespace: approvers, declare: reviewer }
+  - { unique: name, on: person, namespace: approvers, declare: person, export: shared }
+  - { unique: name, on: reviewer, namespace: approvers, declare: reviewer, export: shared }
   - { unique: name, on: scenario }
   - { unique: name, on: input, within: [tool, start, question], declare: input }
   - { unique: name, on: output, within: [tool, agent] }
   - { unique: agent, on: directs, within: agent }
-  - { unique: after.unit, on: stop, within: limits }
+  - { unique: unit, on: stop, within: agent }
   - { unique: changes, on: restartRule, within: restart }
   - { unique: person, on: reply, within: scenario }
+  - unique: kind
+    on: longConversation
+    declare: longConversation
+    export: shared
+    message: "a team says this once"
+  - unique: kind
+    on: restart
+    declare: restart
+    export: shared
+    message: "a team says this once"
+  - unique: kind
+    on: modelRetry
+    declare: modelRetry
+    export: shared
+    message: "a team says this once"
+  - unique: kind
+    on: toolRetry
+    declare: toolRetry
+    export: shared
+    message: "a team says this once"
 
   # Lines a block cannot do without.
   - assert: { field: goal, missing: false }
@@ -383,11 +393,11 @@ checks:
     at: name
     code: incomplete
     message: 'agent `{name}` needs a line `may change ...`'
-  - assert: { field: reports, missing: false }
+  - assert: { field: reports, exists: true }
     on: agent
     at: name
     code: incomplete
-    message: 'agent `{name}` needs a line `reports {{ ... }}`'
+    message: 'agent `{name}` needs a line `reports ...`'
   - assert: { field: when, missing: false }
     on: start
     at: name
@@ -468,11 +478,6 @@ checks:
     at: name
     code: incomplete
     message: 'guard `{name}` needs a line `hides what it finds` or `puts a warning in its place`'
-  - assert: { field: keeps, missing: false }
-    on: memory
-    at: name
-    code: incomplete
-    message: 'memory `{name}` needs a line `keeps ...`'
   - assert: { field: lasts, missing: false }
     on: memory
     at: name
@@ -532,10 +537,10 @@ checks:
     on: longConversation
     code: incomplete
     message: "needs a line `at ... percent full, ... writes a summary` and a line `keep the last ... messages`"
-  - assert: { all: [{ field: tries, missing: false }, { field: waitFirst, missing: false }] }
-    on: retry
+  - assert: { all: [{ field: tries, missing: false }, { field: apartMs, missing: false }] }
+    on: [modelRetry, toolRetry]
     code: incomplete
-    message: "needs a line `try ... times in all` and a line `wait ..., then twice as long each time`"
+    message: "needs a line `at most ... tries` and a line `... apart`"
   - assert:
       all:
         - { field: "calls[changes=nothing].then", exists: true }
@@ -544,7 +549,7 @@ checks:
     on: restart
     code: incomplete
     message: "say what happens to calls that change nothing, files and the outside world"
-  - assert: { any: [{ field: must, exists: true }, { field: costAtMost, missing: false }, { field: checks, exists: true }] }
+  - assert: { any: [{ field: must, exists: true }, { field: costAtMostDollars, missing: false }, { field: checks, exists: true }] }
     on: scenario
     at: name
     code: expects-nothing
@@ -555,7 +560,6 @@ checks:
     on: agent
     when: { field: mayChange, equals: nothing }
     to: tool
-    shared: true
     target:
       - when: { field: changes, in: [files, outside] }
         code: tool-too-strong
@@ -564,17 +568,15 @@ checks:
     on: agent
     when: { field: mayChange, equals: files }
     to: tool
-    shared: true
     target:
       - when: { field: changes, equals: outside }
         code: tool-too-strong
         message: "`{name}` may change only files, but `{value}` changes the outside world"
-  - { ref: "tools[*]", on: agent, when: { field: mayChange, equals: outside }, to: tool, shared: true }
+  - { ref: "tools[*]", on: agent, when: { field: mayChange, equals: outside }, to: tool }
   - ref: "directs[*].agent"
     on: agent
     when: { field: mayChange, equals: nothing }
     to: agent
-    shared: true
     target:
       - when: { field: mayChange, in: [files, outside] }
         code: helper-too-strong
@@ -583,12 +585,11 @@ checks:
     on: agent
     when: { field: mayChange, equals: files }
     to: agent
-    shared: true
     target:
       - when: { field: mayChange, equals: outside }
         code: helper-too-strong
         message: "`{name}` may change only files, but `{value}` may change the outside world"
-  - { ref: "directs[*].agent", on: agent, when: { field: mayChange, equals: outside }, to: agent, shared: true }
+  - { ref: "directs[*].agent", on: agent, when: { field: mayChange, equals: outside }, to: agent }
 
   # Approval. Whoever is asked must be allowed to say yes.
   - assert: { any: [{ field: needsNoApproval, equals: true }, { field: needs, exists: true }] }
@@ -596,7 +597,7 @@ checks:
     when: { field: changes, equals: outside }
     at: name
     code: no-approval-rule
-    message: "`{name}` changes the outside world; say who must agree, or `needs no approval of its own`"
+    message: "`{name}` changes the outside world; say who must agree, or `needs no approval unless the mode asks`"
   - assert: { not: { all: [{ field: needsNoApproval, equals: true }, { field: needs, exists: true }] } }
     on: tool
     at: "needs[*]"
@@ -611,73 +612,67 @@ checks:
     on: tool
     when: { field: changes, equals: outside }
     to: person
-    shared: true
     target:
       - when: { field: mayApprove, equals: files }
         code: cannot-approve
         message: "`{value}` may approve only changes to files"
-  - { ref: "needs[kind=approval].by", on: tool, unless: { field: changes, equals: outside }, to: person, shared: true }
+  - { ref: "needs[kind=approval].by", on: tool, unless: { field: changes, equals: outside }, to: person }
   - ref: "needs[kind=review].by"
     on: tool
     when: { field: changes, equals: outside }
     to: reviewer
-    shared: true
     target:
       - when: { field: mayReview, equals: files }
         code: cannot-approve
         message: "`{value}` may review only changes to files"
-  - { ref: "needs[kind=review].by", on: tool, unless: { field: changes, equals: outside }, to: reviewer, shared: true }
+  - { ref: "needs[kind=review].by", on: tool, unless: { field: changes, equals: outside }, to: reviewer }
   - ref: by
     on: approval
     within: mode
     when: { field: changing, equals: outside }
     to: person
-    shared: true
     target:
       - when: { field: mayApprove, equals: files }
         code: cannot-approve
         message: "`{value}` may approve only changes to files"
-  - { ref: by, on: approval, within: mode, unless: { field: changing, equals: outside }, to: person, shared: true }
+  - { ref: by, on: approval, within: mode, unless: { field: changing, equals: outside }, to: person }
   - ref: by
     on: review
     within: mode
     when: { field: changing, equals: outside }
     to: reviewer
-    shared: true
     target:
       - when: { field: mayReview, equals: files }
         code: cannot-approve
         message: "`{value}` may review only changes to files"
-  - { ref: by, on: review, within: mode, unless: { field: changing, equals: outside }, to: reviewer, shared: true }
+  - { ref: by, on: review, within: mode, unless: { field: changing, equals: outside }, to: reviewer }
   - ref: ifSilent.ask
     on: person
     when: { field: mayApprove, equals: outside }
     to: person
-    shared: true
     target:
       - when: { field: mayApprove, equals: files }
         code: cannot-approve
         message: "`{value}` may approve only changes to files"
-  - { ref: ifSilent.ask, on: person, unless: { field: mayApprove, equals: outside }, to: person, shared: true }
+  - { ref: ifSilent.ask, on: person, unless: { field: mayApprove, equals: outside }, to: person }
   - ref: ifUnsure
     on: reviewer
     when: { field: mayReview, equals: outside }
     to: person
-    shared: true
     target:
       - when: { field: mayApprove, equals: files }
         code: cannot-approve
         message: "`{value}` may approve only changes to files"
-  - { ref: ifUnsure, on: reviewer, unless: { field: mayReview, equals: outside }, to: person, shared: true }
-  - { ref: by, on: spendApproval, to: person, shared: true }
+  - { ref: ifUnsure, on: reviewer, unless: { field: mayReview, equals: outside }, to: person }
+  - { ref: until, on: pause, to: person }
   - { ref: unless.input, on: [approval, review], within: tool, to: input }
 
   # Safety and recovery.
-  - assert: { field: limits.stops, exists: true }
+  - assert: { field: stopsAfter, exists: true }
     on: agent
     at: name
     code: no-limit
-    message: "`{name}` never stops; add `limits {{ stops after ... }}`"
+    message: "`{name}` never stops; add `stops after ...`"
   - assert: { field: ifInterrupted, missing: false }
     on: tool
     when: { field: changes, equals: outside }
@@ -693,11 +688,9 @@ checks:
   - ref: person
     on: askWhether
     to: person
-    shared: true
   - ref: tool
     on: find
     to: tool
-    shared: true
     arguments: { ref: "using[*]", decl: "takes[optional=false].name", optional: "takes[optional=true].name" }
     target:
       - when: { not: { field: changes, equals: nothing } }
@@ -736,31 +729,29 @@ checks:
     message: "say this between 1 and 99 percent of a limit"
 
   # The other names.
-  - { ref: model, on: [agent, reviewer, longConversation, judged], to: model, shared: true }
-  - { ref: finds.model, on: guard, to: model, shared: true }
-  - { ref: ifItFails, on: model, to: model, shared: true }
+  - { ref: model, on: [agent, reviewer, longConversation, judged], to: model }
+  - { ref: finds.model, on: guard, to: model }
+  - { ref: ifItFails, on: model, to: model }
   - ref: workplace
     on: agent
     when: { field: mayChange, equals: files }
     to: workplace
-    shared: true
     target:
       - when: { field: write, exists: false }
         code: nowhere-to-write
         message: "`{name}` may change files, but `{value}` has no line `may write ...`"
-  - { ref: workplace, on: agent, unless: { field: mayChange, equals: files }, to: workplace, shared: true }
-  - { ref: "questions[*]", on: agent, to: question, shared: true }
-  - { ref: "instructions[*]", on: agent, to: instructions, shared: true }
-  - { ref: "memories[*]", on: agent, to: memory, shared: true }
-  - { ref: "includes[*]", on: instructions, to: instructions, shared: true }
-  - { ref: onlyWhen.start, on: instructions, to: start, shared: true }
-  - { ref: person, on: question, to: person, shared: true }
-  - { ref: mode, on: start, to: mode, shared: true }
+  - { ref: workplace, on: agent, unless: { field: mayChange, equals: files }, to: workplace }
+  - { ref: "questions[*]", on: agent, to: question }
+  - { ref: "instructions[*]", on: agent, to: instructions }
+  - { ref: "memories[*]", on: agent, to: memory }
+  - { ref: "includes[*]", on: instructions, to: instructions }
+  - { ref: onlyWhen.start, on: instructions, to: start }
+  - { ref: person, on: question, to: person }
+  - { ref: mode, on: start, to: mode }
   - { ref: per, on: line, to: input }
   - ref: agent
     on: start
     to: agent
-    shared: true
     target:
       - when: { all: [{ field: directs, exists: true }, { field: levels, missing: true }] }
         code: no-depth
@@ -768,7 +759,6 @@ checks:
   - ref: start
     on: givenText
     to: start
-    shared: true
     target:
       - when: { field: when.type, in: [schedule, web] }
         code: wrong-given
@@ -776,17 +766,16 @@ checks:
   - ref: start
     on: givenFields
     to: start
-    shared: true
     arguments: { ref: fields.@keys, decl: "brings[optional=false].name", optional: "brings[optional=true].name" }
     target:
       - when: { field: when.type, equals: message }
         code: wrong-given
         message: "`{value}` begins with a message; give its text"
-  - { ref: restartsDuring, on: scenario, to: tool, shared: true }
-  - { ref: person, on: reply, to: person, shared: true }
-  - { ref: agent, on: direct, to: agent, shared: true }
-  - { ref: question, on: ask, to: question, shared: true }
-  - { ref: tool, on: use, to: tool, shared: true }
+  - { ref: restartsRightAfter, on: scenario, to: tool }
+  - { ref: person, on: reply, to: person }
+  - { ref: agent, on: direct, to: agent }
+  - { ref: question, on: ask, to: question }
+  - { ref: tool, on: use, to: tool }
 
   # Nothing written in vain.
   - unused: name
@@ -831,7 +820,7 @@ checks:
     message: "nothing thinks with `{name}`"
   - unused: name
     on: person
-    by: { on: [tool, approval, review, person, reviewer, question, spendApproval, askWhether] }
+    by: { on: [tool, approval, review, person, reviewer, question, pause, askWhether] }
     severity: warning
     message: "nobody ever asks `{name}`"
   - unused: name
@@ -848,17 +837,25 @@ checks:
 
 highlight:
   who: { $0: type }
+  # How much something can change is what the eye should find first.
+  Reach_nothing: { $0: constant }
+  Reach_files: { $0: constant }
+  Reach_outside: { $0: constant, $1: constant, $2: constant, $3: constant, $4: constant }
+  ChangeKind_nothing: { $0: constant }
+  ChangeKind_files: { $0: constant }
+  Changing_files: { $0: constant }
+  OutsideWorld: { $0: constant, $1: constant, $2: constant }
+  Must_never: { $1: constant }
   what: function
   title: string.special
+  ToolName: function
+  ChoiceName: constant
 
   Input: { $0: property }
   Output: { $0: property }
+  wholeNumber: number
+  decimal: number
   GivenField: { $0: property }
   Unless: { $2: property }
-  UseTo: { $1: property }
+  LookBy: { $2: property }
   ForEach: { $2: property }
-
-  OneShape_text: type.builtin
-  OneShape_number: type.builtin
-  OneShape_yesNo: type.builtin
-  Choice: { $0: constant }

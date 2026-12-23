@@ -39,9 +39,9 @@ export const writingCode: Instructions = {
   says: ['Write a test that fails before you fix anything.', 'Run the tests before you report.'],
 };
 
-export const thePlan: Memory = { name: 'the plan', keeps: { list: 'text' }, lasts: 'one request', seen: 'always' };
+export const thePlan: Memory = { name: 'the plan', lasts: 'one request', seen: 'always' };
 
-export const pastDecisions: Memory = { name: 'past decisions', keeps: 'text', lasts: 'forever', seen: 'by searching' };
+export const pastDecisions: Memory = { name: 'past decisions', lasts: 'forever', seen: 'by searching' };
 
 export const longConversation: Policies['conversation'] = {
   atPercent: 70,

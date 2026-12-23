@@ -14,15 +14,11 @@ agent Reviewer {
   follows "House rules"
   remembers past decisions
 
-  reports {
-    verdict one of approved, needs changes
-    problems list of text
-  }
+  reports verdict, approved or needs changes
+  reports problems, as a list
 
-  limits {
-    stops after 5 dollars
-    stops after 1 hour
-  }
+  stops after 5 dollars
+  stops after 1 hour
 }
 ```
 
@@ -62,13 +58,13 @@ tool merge and release {
   changes the outside world
   needs approval by Mia
 
-  takes { branch text }
-  gives { version text }
+  takes branch
+  gives version
 
   if interrupted {
     ask Mia whether it happened
     if it did not, repeat
-    if nobody knows, report that
+    if nobody answers, do not repeat
   }
 }
 ```
@@ -96,7 +92,7 @@ for the interruption, from [abilities.ts](by-hand/engine/abilities.ts):
   const question = `The system restarted. Did this happen? ${tool.name} ${JSON.stringify(input)}`;
   const { yes, silent } = await askYesNo(engine, `${key}/happened`, recovery.askWhether, question);
   if (yes) return { happened: true, note: 'It is done, but its result was lost.' };
-  if (silent) return { failed: 'Nobody knows whether it happened. It was not repeated.' };
+  if (silent) return { failed: 'Nobody could say whether it happened. It was not repeated.' };
 }
 return await (tool.changes === 'nothing' ? retry(world, policies.toolRetry, once) : once());
 ```
@@ -109,10 +105,10 @@ from Mia to Omar after 4 hours, and a clock that a restart does not set back.
 <!-- measure -->
 | | Lines | Tokens |
 |---|---:|---:|
-| In Delight | 438 | 1450 |
-| By hand, in TypeScript | 1143 | 11212 |
-| **By hand / Delight** | **2.6x** | **7.7x** |
-| The DSL's definition, written once | 1031 | 9635 |
+| In Delight | 398 | 1331 |
+| By hand, in TypeScript | 1142 | 11196 |
+| **By hand / Delight** | **2.9x** | **8.4x** |
+| The DSL's definition, written once | 1031 | 9592 |
 <!-- /measure -->
 
 Tokens are the fairer number: the program is written one fact per line, with room
@@ -122,22 +118,24 @@ Where the hand-written tokens are:
 
 | By hand | Lines | Tokens | Against Delight, in tokens |
 |---|---:|---:|---:|
-| The engine and the scenario player: [engine/](by-hand/engine/), [evaluate.ts](by-hand/evaluate.ts) | 703 | 7686 | |
-| The ferry team itself | 440 | 3526 | 2.4x |
+| The engine and the scenario player: [engine/](by-hand/engine/), [evaluate.ts](by-hand/evaluate.ts) | 702 | 7675 | |
+| The ferry team itself | 440 | 3521 | 2.6x |
 
 So about two thirds of the code is machinery that any team of agents needs, and a
-good library could provide most of it. **Against such a library the language is 2.4
-times smaller, not 10, and no shorter in lines.** Some of the rest is also work the
-language does not do: the `run` line of each of the 11 tools.
+good library could provide most of it. **Against such a library the language is
+2.6 times smaller, not 10, and hardly shorter in lines.** Some of the rest is also
+work the language does not do: the `run` line of each of the 11 tools.
 
 The hand-written code runs. The Delight program does not run by itself: it needs an
 implementor, much like that engine, which is written once and then serves every team
 described in the language.
 
-To see that the JSON is enough, we wrote a throwaway implementor of 116 lines. It
-reads the JSON, supplies the `run` of each tool, and drives the engine above. In all
-five scenarios, a restart in the middle of a release among them, the models were
-sent exactly the same prompts in the same order as by the hand-written team.
+To see that the JSON is enough, we wrote a throwaway implementor of 118 lines. It
+reads the JSON, supplies the `run` of each tool, and hands everything to the engine
+above. In all five scenarios the models were sent exactly the same prompts in the
+same order as by the hand-written team. So were they in 400 runs with random models,
+people and restarts, with the same releases, messages, files and time. This shows
+that the program loses nothing on its way to JSON. It does not test a second engine.
 
 ## Why it is simpler
 
@@ -145,9 +143,10 @@ sent exactly the same prompts in the same order as by the hand-written team.
   failure is tried again, what a restart does, which agents may hold the tool and
   what Cautious work asks for. In code these are four places that must agree.
 - **Nothing is said about how.** No journal keys, promises, races or timers.
-- **Everyone can check it.** We gave it to three readers who had never seen the
-  language and had no manual. The third answered all ten questions about it
-  correctly, such as who has to agree when nobody answers.
+- **Everyone can check it.** Mia can read the file that says when Mia is asked. Five
+  readers who had never seen the language, AI models without its manual, helped to
+  get there. The fifth answered ten questions about the program correctly, such as
+  what happens when nobody answers.
 
 ## What the checks catch
 
@@ -183,15 +182,15 @@ All of them, with the place they are reported at, are in
 ## Best practices
 
 **1. Write the program first, then the grammar.** We began with a grammar. It covered
-everything, in lines such as `lost: check findPull(branch)` that nobody would enjoy
-reading. We threw it away, wrote these files as we wished they looked, and then made
-a grammar that fits them.
+everything on paper, in lines such as `lost: check findPull(branch)` that nobody
+would enjoy reading. We threw it away, wrote these files as we wished they looked,
+and then made a grammar that fits them.
 
 **2. Let readers who know nothing test it.** They find what an author cannot see. Our
 first `asks Mia after 40 dollars`, `asks Mia` and `asks Quick "..."` used one verb
 for an approval, a question and a model. The most useful find was in recovery:
-`if silent for 8 hours, the answer is no` meant that silence could release the site
-twice. Now the page says it: `if nobody knows, report that`.
+`if silent for 8 hours, the answer is no` read as if silence could release the site
+twice. Now the page says it: `if nobody answers, do not repeat`.
 
 **3. Find the one word that much depends on.** Here it is what a call can change:
 `nothing`, `files`, `the outside world`. Agents, tools, modes and approvals all use
@@ -199,13 +198,14 @@ that scale, so the checks can compare them. Without it, "a child may not do more
 its parent" cannot even be written down.
 
 **4. Make people say the dangerous thing aloud.** Leaving out an approval is an error.
-Leaving it out on purpose is a line: `needs no approval of its own`. Someone will
-read that line in a review. Use defaults for what is harmless, such as `effort`.
+Leaving it out on purpose is a line: `needs no approval unless the mode asks`.
+Someone will read that line in a review. Use defaults for what is harmless, such as
+`effort`.
 
 **5. Say how rules add up, once.** A tool asks for a review and the mode asks for an
 approval: which one wins? Here all of them must be met, and no line cancels another.
-Our first readers could not tell. Two words fixed it: a mode `also needs`, and a tool
-`needs no approval of its own`.
+Our first readers could not tell. The words now say it: a mode `also needs`, and a
+tool `needs no approval unless the mode asks`.
 
 **6. Keep advice and rules apart.** `says "Release only what the reviewer approved."`
 asks a model nicely. `needs approval by Mia` is enforced. They must not look alike,

@@ -20,12 +20,12 @@ team t {
   }
   person Mia {
     reached in "mia"
-    may approve changes to files and the outside world
-    if silent for 4 hours, the answer is no
+    may approve any change
+    if silent for 4 hours, refuse
   }
   automatic reviewer Gatekeeper {
     thinks with Atlas
-    may review changes to files and the outside world
+    may review any change
     policy "Be careful."
     if unsure, ask Mia
   }
@@ -42,23 +42,22 @@ team t {
   }
   instructions "Rules" { says "Be kind." }
   memory the plan {
-    keeps text
     lasts forever
     always in view
   }
   tool look {
     about "Look."
     changes nothing
-    takes { branch text }
+    takes branch
   }
   tool release {
     about "Release it."
     changes the outside world
     needs approval by Mia
     needs review by Gatekeeper, unless branch is "test"
-    takes { branch text }
+    takes branch
     if interrupted {
-      use branch to look
+      look by branch
       if there is none, repeat
     }
   }
@@ -73,8 +72,8 @@ team t {
     can ask "Which one?"
     follows "Rules"
     remembers the plan
-    reports { summary text }
-    limits { stops after 1 hour }
+    reports summary
+    stops after 1 hour
   }
   agent Helper {
     goal "Help."
@@ -82,8 +81,8 @@ team t {
     works inside Library
     may change files
     can look
-    reports { summary text }
-    limits { stops after 5 dollars }
+    reports summary
+    stops after 5 dollars
   }
   start a request {
     when a person writes in "team"
@@ -154,15 +153,15 @@ test('names that do not exist', () => {
   check(['says "Be kind."', 'says "Be kind." includes «unresolved|"Law"»']);
   check(['says "Be kind."', 'only when the work began with «unresolved|a storm»\n says "Run."']);
   check(['unless branch', 'unless «unresolved|channel»']);
-  check(['use branch to look', 'use branch to «unresolved|peek»']);
-  check(['use branch to look\n      if there is none, repeat', 'ask «unresolved|Omar» whether it happened\n if it did not, repeat\n if nobody knows, report that']);
-  check(['limits { stops after 1 hour }', 'limits { stops after 1 hour needs approval by «unresolved|Omar» after every 9 dollars }']);
+  check(['look by branch', '«unresolved|peek» by branch']);
+  check(['look by branch\n      if there is none, repeat', 'ask «unresolved|Omar» whether it happened\n if it did not, repeat\n if nobody answers, do not repeat']);
+  check(['stops after 1 hour', 'pauses every 9 dollars until «unresolved|Omar» agrees\n    stops after 1 hour']);
   check(['reports in "team"', 'reports in "team"\n    one at a time for each «unresolved|route», others wait']);
   check(['must release', 'must «unresolved|relaese»']);
   check(['must release', 'must direct «unresolved|Coder»']);
   check(['must release', 'must ask «unresolved|"Why?"»']);
   check(['must release', 'must release\n    «unresolved|Omar» stays silent']);
-  check(['must release', 'must release\n    the system restarts during «unresolved|lunch»']);
+  check(['must release', 'must release\n    the system restarts right after «unresolved|lunch»']);
   check(['must release', 'must release\n    «unresolved|Opus» checks that "it is good"']);
   check(['given a request "Release it."', 'given «unresolved|a storm»'], ['start a request', 'start «!untested|a request»']);
   check(add('  when a conversation gets long {\n    at 70 percent full, «unresolved|Opus» writes a summary\n    keep the last 9 messages\n  }'));
@@ -176,11 +175,30 @@ test('a reviewer is not a person, and a person is not a reviewer', () => {
 test('names that are taken, and lines that are given twice', () => {
   check(add('  model «duplicate|«!unused|Atlas»» {\n    runs on "x"\n    fits 9 thousand tokens\n    costs 1 dollar per million tokens read\n    costs 1 dollar per million tokens written\n  }'));
   check(['reviewer Gatekeeper {', 'reviewer «duplicate|«!unused|Mia»» {'], ['review by Gatekeeper', 'review by «wrong-kind|Mia»']);
-  check(['takes { branch text }\n    if', 'takes { branch text «duplicate|branch» text }\n    if']);
+  check(['takes branch\n    if', 'takes branch\n    takes «duplicate|branch»\n    if']);
   check(['directs Helper', 'directs Helper\n    directs «duplicate|Helper»']);
   check(['goal "Help."', 'goal "Help."\n    goal «duplicate|"Help more."»']);
   check(['must release', 'must release\n    Mia says no to everything\n    «duplicate|Mia» stays silent']);
-  check(['stops after 5 dollars', 'stops after 5 dollars stops after «duplicate|6 dollars»']);
+  check(['stops after 5 dollars', 'stops after 5 dollars\n    «duplicate|stops after 6 dollars»']);
+});
+
+test('the blocks of a program are one team', () => {
+  const read = (path: string) => {
+    const [name, other] = path.endsWith('a.delight') ? ['a', 'b'] : ['b', 'a'];
+    return `use "./team"
+import "${other}.delight"
+team ${name}
+tool look { about "Look." changes nothing }
+when a model fails { at most 3 tries 1 second apart }
+question "Who?" { goes to Mia if silent for 1 hour, "Nobody." }
+${name === 'a' ? 'person Mia { reached in "mia" may approve any change if silent for 1 hour, refuse }' : ''}
+`;
+  };
+  const { diagnostics } = compile(read('a.delight'), { file: join(import.meta.dirname, 'a.delight'), read });
+  assert.deepEqual(
+    diagnostics.filter((d) => d.severity === 'error').map((d) => `${d.file}:${d.range.start.line} ${d.code}`),
+    ['a.delight:4 duplicate', 'a.delight:5 duplicate', 'a.delight:6 duplicate'],
+  );
 });
 
 test('a block without a line it needs', () => {
@@ -190,9 +208,9 @@ test('a block without a line it needs', () => {
     ['costs 5 dollars per million tokens read', 'Atlas'],
     ['costs 25 dollars per million tokens written', 'Atlas'],
     ['reached in "mia"', 'Mia'],
-    ['may approve changes to files and the outside world', 'Mia'],
-    ['if silent for 4 hours, the answer is no', 'Mia'],
-    ['may review changes to files and the outside world', 'Gatekeeper'],
+    ['may approve any change', 'Mia'],
+    ['if silent for 4 hours, refuse', 'Mia'],
+    ['may review any change', 'Gatekeeper'],
     ['policy "Be careful."', 'Gatekeeper'],
     ['if unsure, ask Mia', 'Gatekeeper'],
     ['goes to Mia', '"Which one?"'],
@@ -200,7 +218,6 @@ test('a block without a line it needs', () => {
     ['watches everything', 'secrets'],
     ['looks for text that starts with "key"', 'secrets'],
     ['hides what it finds', 'secrets'],
-    ['keeps text', 'the plan'],
     ['lasts forever', 'the plan'],
     ['always in view', 'the plan'],
     ['about "Look."', 'look'],
@@ -217,13 +234,13 @@ test('a block without a line it needs', () => {
     const also: Change[] = [];
     if (line.startsWith('works in mode')) also.push(['mode Everyday {', 'mode «!unused|Everyday» {']);
     if (line.startsWith('given')) also.push(['start a request', 'start «!untested|a request»']);
-    if (line === 'changes nothing') also.push(['branch to look', 'branch to «find-changes|look»']);
+    if (line === 'changes nothing') also.push(['look by branch', '«find-changes|look» by branch']);
     check(drop(line), ...also, [declared, marked]);
   }
   check(['needs only what each tool needs', ''], ['mode Everyday {', 'mode «incomplete|Everyday» {']);
   check(['says "Be kind."', ''], ['"Rules" {', '«incomplete|"Rules"» {']);
   check(add('  «incomplete|when a conversation gets long { keep the last 9 messages }»'));
-  check(add('  when a model fails «incomplete|{ try 3 times in all }»'.replace('when a model fails «incomplete|', '«incomplete|when a model fails ')));
+  check(add('  when a model fails «incomplete|{ at most 3 tries }»'.replace('when a model fails «incomplete|', '«incomplete|when a model fails ')));
   check(add('  «incomplete|when the system restarts { calls that change nothing run again }»'));
   check(['must release', ''], ['scenario a release', 'scenario «expects-nothing|a release»']);
 });
@@ -238,20 +255,20 @@ test('more power than the agent has', () => {
 
 test('approvals', () => {
   check(drop('needs approval by Mia'), drop('needs review by Gatekeeper, unless branch is "test"'), ['tool release', 'tool «no-approval-rule|release»'], ['reviewer Gatekeeper', 'reviewer «!unused|Gatekeeper»']);
-  check(['needs approval by Mia', 'needs no approval of its own\n    needs approval by Mia'], ['needs approval by Mia', '«approval-conflict|needs approval by Mia»']);
+  check(['needs approval by Mia', 'needs no approval unless the mode asks\n    needs approval by Mia'], ['needs approval by Mia', '«approval-conflict|needs approval by Mia»']);
   check(['needs only what each tool needs', 'needs only what each tool needs\n    changing files also needs approval by Mia'], ['changing files', '«approval-conflict|changing files']);
-  check(['may approve changes to files and the outside world', 'may approve changes to files'], ['approval by Mia', 'approval by «cannot-approve|Mia»'], ['ask Mia', 'ask «cannot-approve|Mia»']);
-  check(['may review changes to files and the outside world', 'may review changes to files'], ['review by Gatekeeper', 'review by «cannot-approve|Gatekeeper»']);
-  check(['needs only what each tool needs', 'changing the outside world also needs approval by «cannot-approve|Omar»'], add('  person Omar {\n    reached in "omar"\n    may approve changes to files\n    if silent for 1 hour, the answer is no\n  }'));
-  check(['the answer is no', 'ask «cannot-approve|Omar»'], add('  person Omar {\n    reached in "omar"\n    may approve changes to files\n    if silent for 1 hour, the answer is no\n  }'));
+  check(['may approve any change', 'may approve changes to files'], ['approval by Mia', 'approval by «cannot-approve|Mia»'], ['ask Mia', 'ask «cannot-approve|Mia»']);
+  check(['may review any change', 'may review changes to files'], ['review by Gatekeeper', 'review by «cannot-approve|Gatekeeper»']);
+  check(['needs only what each tool needs', 'changing the outside world also needs approval by «cannot-approve|Omar»'], add('  person Omar {\n    reached in "omar"\n    may approve changes to files\n    if silent for 1 hour, refuse\n  }'));
+  check(['refuse', '«cannot-approve|Omar» decides'], add('  person Omar {\n    reached in "omar"\n    may approve changes to files\n    if silent for 1 hour, refuse\n  }'));
 });
 
 test('safety and recovery', () => {
-  check(['limits { stops after 5 dollars }', ''], ['agent Helper', 'agent «no-limit|Helper»']);
-  check(['    if interrupted {\n      use branch to look\n      if there is none, repeat\n    }\n', ''], ['tool release', 'tool «no-recovery|release»']);
+  check(['    stops after 5 dollars\n', ''], ['agent Helper', 'agent «no-limit|Helper»']);
+  check(['    if interrupted {\n      look by branch\n      if there is none, repeat\n    }\n', ''], ['tool release', 'tool «no-recovery|release»']);
   check(['changes nothing', 'changes nothing\n    «needless-recovery|if interrupted, repeat»']);
-  check(['use branch to look', 'use branch to «find-changes|edit»'], add('  tool edit { about "Edit." changes files takes { branch text } }'));
-  check(['if interrupted {\n      use branch to look\n      if there is none, repeat\n    }', '«arguments|if interrupted {\n      use branch to find\n      if there is none, repeat\n    }»'], add('  tool find { about "Find." changes nothing takes { title text } }'));
+  check(['look by branch', '«find-changes|edit» by branch'], add('  tool edit { about "Edit." changes files takes branch }'));
+  check(['if interrupted {\n      look by branch\n      if there is none, repeat\n    }', '«arguments|if interrupted {\n      find by branch\n      if there is none, repeat\n    }»'], add('  tool find { about "Find." changes nothing takes title }'));
   check(['looks for text that starts with "key"', 'Atlas checks whether "it is secret"'], ['hides what it finds', '«cannot-hide|hides what it finds»']);
   check(drop('passes work down at most 1 level'), ['goes to Lead', 'goes to «no-depth|Lead»']);
   check(['when a person writes in "team"', 'when a web call arrives at "/x"\n    task "Release it."'], ['start a request', 'start «unsigned|a request»'], ['a request "Release it."', 'a request']);
@@ -274,6 +291,6 @@ test('nothing written in vain', () => {
   check(drop('remembers the plan'), ['memory the plan', 'memory «!unused|the plan»']);
   check(add('  workplace «!unused|Garden» { may read "/garden" }'));
   check(add('  mode «!unused|Sunday» { needs only what each tool needs }'));
-  check(add('  person «!unused|Omar» {\n    reached in "omar"\n    may approve changes to files\n    if silent for 1 hour, the answer is no\n  }'));
+  check(add('  person «!unused|Omar» {\n    reached in "omar"\n    may approve changes to files\n    if silent for 1 hour, refuse\n  }'));
   check(add('  model «!unused|Pilot» {\n    runs on "x"\n    fits 9 thousand tokens\n    costs 1 dollar per million tokens read\n    costs 1 dollar per million tokens written\n  }'));
 });

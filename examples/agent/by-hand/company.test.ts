@@ -75,7 +75,7 @@ export function sensible(prompt: Prompt): Reply {
         if (said.includes('"errors":[]')) return reply(call('report', { summary: 'No errors last night.' }));
       }
       const task = said.split('\n')[0]!;
-      if (!used('save the plan')) return reply(call('save the plan', { value: ['fix', 'review', 'release'] }), call('direct Coder', { task }));
+      if (!used('save the plan')) return reply(call('save the plan', { text: 'fix, review, release' }), call('direct Coder', { task }));
       if (!used('direct Reviewer')) return reply(call('direct Reviewer', { task: 'Review branch fix' }));
       if (!used('open a pull request')) return reply(call('open a pull request', { branch: 'fix', title: task }));
       if (!used('merge and release')) return reply(call('merge and release', { branch: 'fix' }));

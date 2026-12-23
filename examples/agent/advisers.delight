@@ -1,53 +1,45 @@
 use "./team"
 
-import "./agents.delight"
+import "agents.delight"
 
 /// The agents who only look, and say what they found.
-team advisers {
-  agent Reviewer {
-    goal "Find what would go wrong for a passenger."
+team advisers
 
-    thinks with Atlas
-    works inside Library
-    may change nothing
+agent Reviewer {
+  goal "Find what would go wrong for a passenger."
 
-    can read code
-    can compare a branch
+  thinks with Atlas
+  works inside Library
+  may change nothing
 
-    follows "House rules"
-    remembers past decisions
+  can read code
+  can compare a branch
 
-    reports {
-      verdict one of approved, needs changes
-      problems list of text
-    }
+  follows "House rules"
+  remembers past decisions
 
-    limits {
-      stops after 5 dollars
-      stops after 1 hour
-    }
-  }
+  reports verdict, approved or needs changes
+  reports problems, as a list
 
-  agent Researcher {
-    goal "Answer the question, and show where the answer is from."
+  stops after 5 dollars
+  stops after 1 hour
+}
 
-    thinks with Scout
-    works inside Library
-    may change nothing
+agent Researcher {
+  goal "Answer the question, and show where the answer is from."
 
-    can read code
-    can search the web
+  thinks with Scout
+  works inside Library
+  may change nothing
 
-    follows "House rules"
+  can read code
+  can search the web
 
-    reports {
-      answer text
-      sources list of text
-    }
+  follows "House rules"
 
-    limits {
-      stops after 2 dollars
-      stops after 30 minutes
-    }
-  }
+  reports answer
+  reports sources, as a list
+
+  stops after 2 dollars
+  stops after 30 minutes
 }

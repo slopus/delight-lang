@@ -14,7 +14,7 @@ export const policies: Policies = {
   guards,
   conversation: longConversation,
   modelRetry: { tries: 5, waitFirst: seconds(2), waitAtMost: seconds(10) },
-  toolRetry: { tries: 3, waitFirst: seconds(1) },
+  toolRetry: { tries: 3, waitFirst: seconds(1), waitAtMost: seconds(4) },
 };
 
 const FAILED_BOOKING: Fields = { route: 'text', error: 'text' };

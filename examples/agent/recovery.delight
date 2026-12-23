@@ -1,25 +1,24 @@
 use "./team"
 
-import "./agents.delight"
+import "agents.delight"
 
 /// What happens when something breaks.
-team recovery {
-  save progress after every step
+team recovery
 
-  when the system restarts {
-    calls that change nothing run again
-    calls that change files run again
-    calls that change the outside world follow the rule of each tool
-  }
+save progress after every step
 
-  when a model fails {
-    try 5 times in all
-    wait 2 seconds, then twice as long each time
-    wait at most 10 seconds
-  }
+when the system restarts {
+  calls that change nothing run again
+  calls that change files run again
+  calls that change the outside world follow the rule of each tool
+}
 
-  when a tool that changes nothing fails {
-    try 3 times in all
-    wait 1 second, then twice as long each time
-  }
+when a model fails {
+  at most 5 tries
+  2 seconds apart, doubling up to 10 seconds
+}
+
+when a tool that changes nothing fails {
+  at most 3 tries
+  1 second apart, doubling up to 4 seconds
 }

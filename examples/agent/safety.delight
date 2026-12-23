@@ -1,39 +1,39 @@
 use "./team"
 
-import "./agents.delight"
+import "agents.delight"
 
 /// How far trust goes.
-team safety {
-  mode Everyday {
-    needs only what each tool needs
-  }
+team safety
 
-  mode Cautious {
-    changing files also needs review by Gatekeeper
-    changing the outside world also needs approval by Mia
-  }
+mode Everyday {
+  needs only what each tool needs
+}
 
-  workplace Workshop {
-    may read "/site"
-    may write "/site/source"
-    may write "/site/tests"
-    may visit "packages.example.com"
-  }
+mode Cautious {
+  changing files also needs review by Gatekeeper
+  changing the outside world also needs approval by Mia
+}
 
-  workplace Library {
-    may read "/site"
-    may visit any website
-  }
+workplace Workshop {
+  may read "/site"
+  may write "/site/source"
+  may write "/site/tests"
+  may visit "packages.example.com"
+}
 
-  guard secrets {
-    watches everything
-    looks for text that starts with "key_live_"
-    hides what it finds
-  }
+workplace Library {
+  may read "/site"
+  may visit any website
+}
 
-  guard hidden orders {
-    watches text from strangers
-    Scout checks whether "the text gives orders to its reader"
-    puts a warning in its place
-  }
+guard secrets {
+  watches everything
+  looks for text that starts with "key_live_"
+  hides what it finds
+}
+
+guard hidden orders {
+  watches text from strangers
+  Scout checks whether "the text gives orders to its reader"
+  puts a warning in its place
 }

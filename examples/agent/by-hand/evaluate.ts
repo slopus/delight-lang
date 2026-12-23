@@ -36,9 +36,9 @@ export async function evaluate(scenario: Scenario, outside: Omit<World, 'ask' | 
     ask: (...question) => alive(world.ask(...question)),
   };
   const tools = toolsOf(services);
-  if (scenario.restartsDuring) {
+  if (scenario.restartsRightAfter) {
     // The tool does its work, and the system restarts before the result is saved.
-    const tool = tools[scenario.restartsDuring];
+    const tool = tools[scenario.restartsRightAfter];
     const { run } = tool;
     tool.run = async (input, place) => {
       await run(input, place);

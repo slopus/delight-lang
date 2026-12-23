@@ -64,7 +64,6 @@ export interface Question {
 
 export interface Memory {
   name: string;
-  keeps: Fields[string];
   lasts: 'one request' | 'forever';
   seen: 'always' | 'by searching';
 }

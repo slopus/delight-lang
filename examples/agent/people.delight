@@ -1,41 +1,41 @@
 use "./team"
 
-import "./agents.delight"
+import "agents.delight"
 
 /// Who decides.
-team people {
-  person Mia {
-    role "Engineering lead"
-    reached in "mia"
-    may approve changes to files and the outside world
+team people
 
-    if silent for 4 hours, ask Omar
-  }
+person Mia {
+  role "Engineering lead"
+  reached in "mia"
+  may approve any change
 
-  person Omar {
-    role "On call"
-    reached in "on-call"
-    may approve changes to files and the outside world
+  if silent for 4 hours, Omar decides
+}
 
-    if silent for 8 hours, the answer is no
-  }
+person Omar {
+  role "On call"
+  reached in "on-call"
+  may approve any change
 
-  automatic reviewer Gatekeeper {
-    thinks with Scout
-    may review changes to files and the outside world
+  if silent for 8 hours, refuse
+}
 
-    policy "Allow changes to code that serve the task."
-    policy "Allow news about finished work."
-    policy "Refuse promises, prices and names of passengers."
+automatic reviewer Gatekeeper {
+  thinks with Scout
+  may review any change
 
-    if unsure, ask Mia
-  }
+  policy "Allow changes to code that serve the task."
+  policy "Allow news about finished work."
+  policy "Refuse promises, prices and names of passengers."
 
-  question "Which design should we take?" {
-    goes to Mia
+  if unsure, ask Mia
+}
 
-    takes { designs list of text }
+question "Which design should we take?" {
+  goes to Mia
 
-    if silent for 2 hours, "Take the one that is easier to undo."
-  }
+  takes designs, as a list
+
+  if silent for 2 hours, "Take the one that is easier to undo."
 }

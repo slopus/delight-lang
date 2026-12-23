@@ -154,7 +154,7 @@ test('an agent works only inside its workplace and with its own tools', async ()
         call('edit code', { path: '/site/source/../../etc/passwd', content: '' }),
         call('read code', { path: 7 }),
         call('merge and release', { branch: 'x' }),
-        call('save past decisions', { value: 'Piers have numbers' }),
+        call('save past decisions', { text: 'Piers have numbers' }),
         call('search past decisions', { words: 'piers' }),
       );
     },
@@ -166,7 +166,7 @@ test('an agent works only inside its workplace and with its own tools', async ()
   assert.match(text, /edit code: .*outside \/site\/source/);
   assert.match(text, /read code: `path` must be/);
   assert.match(text, /There is no `merge and release`/);
-  assert.match(text, /"Piers have numbers"/);
+  assert.match(text, /^Piers have numbers$/m);
   const reviewer = prompts.find((p) => p.abilities.some((a) => a.name === 'search past decisions') && !p.abilities.some((a) => a.name === 'edit code'));
   assert.ok(reviewer);
 });
@@ -232,7 +232,7 @@ test('a failing model is tried 5 times, then its fallback', async () => {
 
 test('a long conversation is shortened, and approvals survive', async () => {
   const send = reply(call('send a message', { channel: 'press', message: 'Hi' }));
-  const plan = reply(call('save the plan', { value: ['wait'] }));
+  const plan = reply(call('save the plan', { text: 'wait' }));
   const last = { ...plan, tokens: { read: 95_000, written: 0 } };
   const { office, reports, prompts } = setUp({ model: coordinator(send, ...Array(7).fill(plan), last) });
   void office.message('ferry-site', 'The first words');
@@ -241,7 +241,7 @@ test('a long conversation is shortened, and approvals survive', async () => {
   assert.equal(first, 'Summary so far: a summary');
   assert.equal(rest.length, 11);
   assert.equal(rest[0], 'send a message: Gatekeeper said yes.');
-  assert.ok(prompts.at(-1)!.system.includes('the plan: ["wait"]'));
+  assert.ok(prompts.at(-1)!.system.includes('the plan: wait'));
 });
 
 test('after a restart every finished step is kept, and each tool recovers by its own rule', async () => {
@@ -272,6 +272,34 @@ test('after a restart every finished step is kept, and each tool recovers by its
     );
     assert.equal(events.filter((e) => e === 'direct Reviewer').length, 1);
     assert.equal(events.filter((e) => e === 'use edit code').length, 1);
+  }
+});
+
+test('a release that was cut off is repeated only when a person says it did not happen', async () => {
+  for (const [answer, attempts, waited] of [
+    ['yes', 1, 0],
+    ['no', 2, 0],
+    [null, 1, hours(12)],
+  ] as const) {
+    const { company, db, journal, world, events, reports, clock, prompts } = setUp();
+    let restarted = false;
+    const alive = <T>(work: Promise<T>) => work.then((value) => (restarted ? never() : value));
+    const people = { ...world, ask: async (_: string, id: string) => (id.includes('/happened') ? (answer ?? never()) : 'yes') };
+    const tools = toolsOf(company);
+    const run = async () => {
+      restarted = true;
+      void new Office(new Journal(db), people, company, 'secret').resume();
+      return never();
+    };
+    const first = { ...people, sleep: (ms: number) => alive(world.sleep(ms)), complete: (p: Prompt) => alive(world.complete(p)) };
+    const began = clock.now();
+    const office = new Office(journal, first, company, 'secret', { ...tools, mergeAndRelease: { ...tools.mergeAndRelease, run } });
+    void office.message('ferry-site', 'Fix');
+    await reports();
+    assert.equal(events.filter((e) => e === 'use merge and release').length, attempts, `${answer}`);
+    assert.equal(company.releases.length, attempts - 1);
+    assert.equal(clock.now() - began, waited);
+    if (answer === null) assert.match(seen(prompts, 'Coordinator'), /It was not repeated/);
   }
 });
 

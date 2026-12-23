@@ -1,59 +1,55 @@
 use "./team"
 
-import "./agents.delight"
+import "agents.delight"
 
 /// What the agents can do to the outside world, and who must agree.
-team releases {
-  tool open a pull request {
-    about "Offer a branch for review."
-    changes the outside world
-    needs no approval of its own
+team releases
 
-    takes {
-      branch text
-      title text
-    }
-    gives { link text }
+tool open a pull request {
+  about "Offer a branch for review."
+  changes the outside world
+  needs no approval unless the mode asks
 
-    if interrupted {
-      use branch to find a pull request
-      if there is none, repeat
-    }
+  takes branch
+  takes title
+  gives link
+
+  if interrupted {
+    find a pull request by branch
+    if there is none, repeat
   }
+}
 
-  tool find a pull request {
-    about "Look for the pull request of a branch."
-    changes nothing
+tool find a pull request {
+  about "Look for the pull request of a branch."
+  changes nothing
 
-    takes { branch text }
-    gives { link text, optional }
+  takes branch
+  gives link, optional
+}
+
+tool merge and release {
+  about "Put a branch in front of passengers."
+  changes the outside world
+  needs approval by Mia
+
+  takes branch
+  gives version
+
+  if interrupted {
+    ask Mia whether it happened
+    if it did not, repeat
+    if nobody answers, do not repeat
   }
+}
 
-  tool merge and release {
-    about "Put a branch in front of passengers."
-    changes the outside world
-    needs approval by Mia
+tool send a message {
+  about "Write in a channel."
+  changes the outside world
+  needs review by Gatekeeper, unless channel is "ferry-site"
 
-    takes { branch text }
-    gives { version text }
+  takes channel
+  takes message
 
-    if interrupted {
-      ask Mia whether it happened
-      if it did not, repeat
-      if nobody knows, report that
-    }
-  }
-
-  tool send a message {
-    about "Write in a channel."
-    changes the outside world
-    needs review by Gatekeeper, unless channel is "ferry-site"
-
-    takes {
-      channel text
-      message text
-    }
-
-    if interrupted, repeat
-  }
+  if interrupted, repeat
 }
