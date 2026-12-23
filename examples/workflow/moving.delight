@@ -1,0 +1,29 @@
+use "./process"
+import "move.delight"
+
+/// The day itself.
+process moving
+
+stage move the home, with no way back
+
+  step load the truck {
+    done by crew leader
+
+    after 10 hours, remind crew leader
+    after 2 more hours, the work goes to planner
+  }
+
+  ask customer "Do you have the keys to {new address}?" {
+    on yes, go on
+    on no, first store the goods, then go on
+
+    after 1 hour, remind customer
+    after 2 more hours, first store the goods, then go on
+  }
+
+  step carry everything in {
+    done by crew leader
+
+    after 10 hours, remind crew leader
+    after 2 more hours, the work goes to planner
+  }

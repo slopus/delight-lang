@@ -1,0 +1,42 @@
+use "./process"
+import "move.delight"
+
+/// There are no keys yet, so everything waits in our store.
+process storage
+
+job store the goods, with no way back
+
+  step put the goods in the store {
+    done by crew leader
+
+    after 10 hours, remind crew leader
+    after 2 more hours, the work goes to planner
+  }
+
+  tell customer "Your things are safe with us, for £40 a week. Tell us when you have the keys."
+
+  every 7 days, until keys received {
+    step charge a week of storage {
+      done by bank
+      if it fails, the work goes to planner
+    }
+
+    at most 26 times, then the work goes to manager
+  }
+
+  step agree on a delivery day {
+    done by planner
+    gives delivery day, a date
+
+    after 1 day, remind planner
+    after 2 more days, the work goes to manager
+  }
+
+  step book the delivery {
+    done by planning board
+    if it fails, the work goes to planner
+  }
+
+  tell customer "We bring your things on {delivery day}, at 8 in the morning."
+
+  wait until "08:00" on delivery day

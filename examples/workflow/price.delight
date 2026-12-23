@@ -1,0 +1,47 @@
+use "./process"
+import "move.delight"
+
+/// The customer gets a price, and says yes or no.
+process price
+
+stage agree on a price
+  if not done 14 days before moving day, end as out of time
+
+  step visit the old home {
+    done by surveyor
+    gives volume, in cubic metres
+    gives permit needed, yes or no
+    nothing to undo
+
+    after 3 days, remind surveyor
+    after 2 more days, the work goes to planner
+  }
+
+  step set the price {
+    done by planner
+    gives price, in pounds
+    gives deposit, in pounds
+    nothing to undo
+
+    after 1 day, remind planner
+    after 1 more day, the work goes to manager
+  }
+
+  only if price is above 5000 pounds {
+    ask for approval of price {
+      from manager
+      if refused, back to set the price
+
+      after 1 day, turn to owner
+      after 2 more days, end as no offer
+    }
+  }
+
+  ask customer "We can move you for {price}, with a deposit of {deposit}. Shall we?" {
+    on yes, go on
+    on no, end as declined
+
+    after 3 days, remind customer
+    after 4 more days, remind customer
+    after 7 more days, end as declined
+  }

@@ -1,0 +1,1458 @@
+delight: 2
+files:
+  - file: price.delight
+    uses:
+      - keyword: process
+        module: example/process
+    imports:
+      - move.delight
+  - file: booking.delight
+    uses:
+      - keyword: process
+        module: example/process
+    imports:
+      - move.delight
+  - file: moving.delight
+    uses:
+      - keyword: process
+        module: example/process
+    imports:
+      - move.delight
+  - file: storage.delight
+    uses:
+      - keyword: process
+        module: example/process
+    imports:
+      - move.delight
+  - file: settling.delight
+    uses:
+      - keyword: process
+        module: example/process
+    imports:
+      - move.delight
+  - file: claims.delight
+    uses:
+      - keyword: process
+        module: example/process
+    imports:
+      - move.delight
+  - file: customer.delight
+    uses:
+      - keyword: process
+        module: example/process
+    imports:
+      - move.delight
+  - file: people.delight
+    uses:
+      - keyword: process
+        module: example/process
+    imports:
+      - move.delight
+  - file: record.delight
+    uses:
+      - keyword: process
+        module: example/process
+    imports:
+      - move.delight
+  - file: move.delight
+    uses:
+      - keyword: process
+        module: example/process
+    imports:
+      - price.delight
+      - booking.delight
+      - moving.delight
+      - storage.delight
+      - settling.delight
+      - claims.delight
+      - customer.delight
+      - people.delight
+      - record.delight
+blocks:
+  - keyword: process
+    module: example/process
+    name: price
+    file: price.delight
+    doc: The customer gets a price, and says yes or no.
+    ast:
+      begins: null
+      goesThrough: null
+      noWayBack: null
+      endsEarly: null
+      notOver: null
+      timeZone: null
+      stages:
+        - kind: stage
+          name: agree on a price
+          doc: null
+          deadline:
+            kind: deadline
+            before:
+              count: 14
+              unit: day
+            date: moving day
+            then:
+              kind: end
+              as: out of time
+          does:
+            - kind: step
+              name: visit the old home
+              doc: null
+              by: surveyor
+              gives:
+                - kind: gives
+                  name: volume
+                  shape:
+                    kind: number
+                    unit: cubic metres
+                - kind: gives
+                  name: permit needed
+                  shape:
+                    kind: yesNo
+              undo:
+                kind: undo
+                do: null
+                unless: null
+              ifItFails: null
+              patience:
+                kind: patience
+                nudges:
+                  - kind: firstNudge
+                    after:
+                      count: 3
+                      unit: day
+                    do: remind
+                    person: surveyor
+                last:
+                  kind: last
+                  more: true
+                  after:
+                    count: 2
+                    unit: day
+                  then:
+                    kind: hand
+                    to: planner
+            - kind: step
+              name: set the price
+              doc: null
+              by: planner
+              gives:
+                - kind: gives
+                  name: price
+                  shape:
+                    kind: number
+                    unit: pounds
+                - kind: gives
+                  name: deposit
+                  shape:
+                    kind: number
+                    unit: pounds
+              undo:
+                kind: undo
+                do: null
+                unless: null
+              ifItFails: null
+              patience:
+                kind: patience
+                nudges:
+                  - kind: firstNudge
+                    after:
+                      count: 1
+                      unit: day
+                    do: remind
+                    person: planner
+                last:
+                  kind: last
+                  more: true
+                  after:
+                    count: 1
+                    unit: day
+                  then:
+                    kind: hand
+                    to: manager
+            - kind: onlyIf
+              if:
+                kind: compare
+                fact: price
+                is: above
+                amount: 5000
+                unit: pounds
+              then:
+                kind: branch
+                does:
+                  - kind: approval
+                    of: price
+                    from: manager
+                    refused:
+                      kind: back
+                      to: set the price
+                    patience:
+                      kind: patience
+                      nudges:
+                        - kind: firstNudge
+                          after:
+                            count: 1
+                            unit: day
+                          do: turnTo
+                          person: owner
+                      last:
+                        kind: last
+                        more: true
+                        after:
+                          count: 2
+                          unit: day
+                        then:
+                          kind: end
+                          as: no offer
+              otherwise: null
+            - kind: question
+              asks: customer
+              text:
+                - "We can move you for "
+                - kind: insert
+                  fact: price
+                - ", with a deposit of "
+                - kind: insert
+                  fact: deposit
+                - . Shall we?
+              gives: []
+              yes:
+                kind: goOn
+              no:
+                kind: end
+                as: declined
+              patience:
+                kind: patience
+                nudges:
+                  - kind: firstNudge
+                    after:
+                      count: 3
+                      unit: day
+                    do: remind
+                    person: customer
+                  - kind: nextNudge
+                    after:
+                      count: 4
+                      unit: day
+                    do: remind
+                    person: customer
+                last:
+                  kind: last
+                  more: true
+                  after:
+                    count: 7
+                    unit: day
+                  then:
+                    kind: end
+                    as: declined
+      jobs: []
+      sees: null
+      asks: []
+      changes: []
+      cancels: null
+      people: []
+      services: []
+      keep: null
+      forget: null
+      history: []
+  - keyword: process
+    module: example/process
+    name: booking
+    file: booking.delight
+    doc: We hold the day, and the customer pays to keep it.
+    ast:
+      begins: null
+      goesThrough: null
+      noWayBack: null
+      endsEarly: null
+      notOver: null
+      timeZone: null
+      stages:
+        - kind: stage
+          name: book everything
+          doc: null
+          deadline:
+            kind: deadline
+            before:
+              count: 10
+              unit: day
+            date: moving day
+            then:
+              kind: end
+              as: out of time
+          does:
+            - kind: together
+              does:
+                - kind: step
+                  name: book the crew
+                  doc: null
+                  by: planning board
+                  gives:
+                    - kind: gives
+                      name: crew
+                      shape:
+                        kind: text
+                  undo:
+                    kind: undo
+                    do: release the crew
+                    unless: null
+                  ifItFails: planner
+                  patience:
+                    kind: patience
+                    nudges: []
+                    last: null
+                - kind: step
+                  name: book the truck
+                  doc: null
+                  by: planning board
+                  gives:
+                    - kind: gives
+                      name: truck
+                      shape:
+                        kind: text
+                  undo:
+                    kind: undo
+                    do: release the truck
+                    unless: null
+                  ifItFails: planner
+                  patience:
+                    kind: patience
+                    nudges: []
+                    last: null
+                - kind: onlyIf
+                  if:
+                    kind: isYes
+                    fact: permit needed
+                  then:
+                    kind: branch
+                    does:
+                      - kind: step
+                        name: get a parking permit
+                        doc: null
+                        by: council
+                        gives:
+                          - kind: gives
+                            name: permit number
+                            shape:
+                              kind: text
+                        undo:
+                          kind: undo
+                          do: return the permit
+                          unless: null
+                        ifItFails: planner
+                        patience:
+                          kind: patience
+                          nudges: []
+                          last: null
+                  otherwise: null
+            - kind: tell
+              person: customer
+              text:
+                - "We hold "
+                - kind: insert
+                  fact: moving day
+                - " for you. Please pay the deposit of "
+                - kind: insert
+                  fact: deposit
+                - .
+            - kind: tell
+              person: customer
+              text:
+                - If you cancel in the last 7 days, we keep the deposit.
+            - kind: waitFor
+              event: deposit paid
+              undo:
+                kind: undo
+                do: pay the deposit back
+                unless:
+                  kind: lastDays
+                  last:
+                    count: 7
+                    unit: day
+                  date: moving day
+              patience:
+                kind: patience
+                nudges:
+                  - kind: firstNudge
+                    after:
+                      count: 3
+                      unit: day
+                    do: remind
+                    person: customer
+                last:
+                  kind: last
+                  more: true
+                  after:
+                    count: 4
+                    unit: day
+                  then:
+                    kind: end
+                    as: not paid
+            - kind: tell
+              person: customer
+              text:
+                - "Your move is booked. "
+                - kind: insert
+                  fact: crew
+                - " will come on "
+                - kind: insert
+                  fact: moving day
+                - .
+        - kind: stage
+          name: get ready
+          doc: null
+          deadline: null
+          does:
+            - kind: waitUntil
+              at: 09:00
+              before:
+                count: 10
+                unit: day
+              date: moving day
+            - kind: step
+              name: bring the boxes
+              doc: null
+              by: crew leader
+              gives: []
+              undo:
+                kind: undo
+                do: collect the boxes
+                unless: null
+              ifItFails: null
+              patience:
+                kind: patience
+                nudges:
+                  - kind: firstNudge
+                    after:
+                      count: 2
+                      unit: day
+                    do: remind
+                    person: crew leader
+                last:
+                  kind: last
+                  more: true
+                  after:
+                    count: 1
+                    unit: day
+                  then:
+                    kind: hand
+                    to: planner
+            - kind: waitUntil
+              at: 09:00
+              before:
+                count: 2
+                unit: day
+              date: moving day
+            - kind: tell
+              person: customer
+              text:
+                - "We come on "
+                - kind: insert
+                  fact: moving day
+                - " at 8 in the morning. Please empty the fridge."
+            - kind: waitUntil
+              at: 08:00
+              before:
+                count: 0
+                unit: day
+              date: moving day
+      jobs: []
+      sees: null
+      asks: []
+      changes: []
+      cancels: null
+      people: []
+      services: []
+      keep: null
+      forget: null
+      history: []
+  - keyword: process
+    module: example/process
+    name: moving
+    file: moving.delight
+    doc: The day itself.
+    ast:
+      begins: null
+      goesThrough: null
+      noWayBack: null
+      endsEarly: null
+      notOver: null
+      timeZone: null
+      stages:
+        - kind: finalStage
+          name: move the home
+          doc: null
+          deadline: null
+          does:
+            - kind: step
+              name: load the truck
+              doc: null
+              by: crew leader
+              gives: []
+              undo: null
+              ifItFails: null
+              patience:
+                kind: patience
+                nudges:
+                  - kind: firstNudge
+                    after:
+                      count: 10
+                      unit: hour
+                    do: remind
+                    person: crew leader
+                last:
+                  kind: last
+                  more: true
+                  after:
+                    count: 2
+                    unit: hour
+                  then:
+                    kind: hand
+                    to: planner
+            - kind: question
+              asks: customer
+              text:
+                - "Do you have the keys to "
+                - kind: insert
+                  fact: new address
+                - "?"
+              gives: []
+              yes:
+                kind: goOn
+              no:
+                kind: first
+                do: store the goods
+              patience:
+                kind: patience
+                nudges:
+                  - kind: firstNudge
+                    after:
+                      count: 1
+                      unit: hour
+                    do: remind
+                    person: customer
+                last:
+                  kind: last
+                  more: true
+                  after:
+                    count: 2
+                    unit: hour
+                  then:
+                    kind: first
+                    do: store the goods
+            - kind: step
+              name: carry everything in
+              doc: null
+              by: crew leader
+              gives: []
+              undo: null
+              ifItFails: null
+              patience:
+                kind: patience
+                nudges:
+                  - kind: firstNudge
+                    after:
+                      count: 10
+                      unit: hour
+                    do: remind
+                    person: crew leader
+                last:
+                  kind: last
+                  more: true
+                  after:
+                    count: 2
+                    unit: hour
+                  then:
+                    kind: hand
+                    to: planner
+      jobs: []
+      sees: null
+      asks: []
+      changes: []
+      cancels: null
+      people: []
+      services: []
+      keep: null
+      forget: null
+      history: []
+  - keyword: process
+    module: example/process
+    name: storage
+    file: storage.delight
+    doc: There are no keys yet, so everything waits in our store.
+    ast:
+      begins: null
+      goesThrough: null
+      noWayBack: null
+      endsEarly: null
+      notOver: null
+      timeZone: null
+      stages: []
+      jobs:
+        - kind: finalJob
+          name: store the goods
+          doc: null
+          one: null
+          does:
+            - kind: step
+              name: put the goods in the store
+              doc: null
+              by: crew leader
+              gives: []
+              undo: null
+              ifItFails: null
+              patience:
+                kind: patience
+                nudges:
+                  - kind: firstNudge
+                    after:
+                      count: 10
+                      unit: hour
+                    do: remind
+                    person: crew leader
+                last:
+                  kind: last
+                  more: true
+                  after:
+                    count: 2
+                    unit: hour
+                  then:
+                    kind: hand
+                    to: planner
+            - kind: tell
+              person: customer
+              text:
+                - Your things are safe with us, for £40 a week. Tell us when you have the keys.
+            - kind: every
+              time:
+                count: 7
+                unit: day
+              until: keys received
+              does:
+                - kind: step
+                  name: charge a week of storage
+                  doc: null
+                  by: bank
+                  gives: []
+                  undo: null
+                  ifItFails: planner
+                  patience:
+                    kind: patience
+                    nudges: []
+                    last: null
+              most:
+                kind: most
+                times: 26
+                goesTo: manager
+            - kind: step
+              name: agree on a delivery day
+              doc: null
+              by: planner
+              gives:
+                - kind: gives
+                  name: delivery day
+                  shape:
+                    kind: date
+              undo: null
+              ifItFails: null
+              patience:
+                kind: patience
+                nudges:
+                  - kind: firstNudge
+                    after:
+                      count: 1
+                      unit: day
+                    do: remind
+                    person: planner
+                last:
+                  kind: last
+                  more: true
+                  after:
+                    count: 2
+                    unit: day
+                  then:
+                    kind: hand
+                    to: manager
+            - kind: step
+              name: book the delivery
+              doc: null
+              by: planning board
+              gives: []
+              undo: null
+              ifItFails: planner
+              patience:
+                kind: patience
+                nudges: []
+                last: null
+            - kind: tell
+              person: customer
+              text:
+                - "We bring your things on "
+                - kind: insert
+                  fact: delivery day
+                - ", at 8 in the morning."
+            - kind: waitUntil
+              at: 08:00
+              before:
+                count: 0
+                unit: day
+              date: delivery day
+      sees: null
+      asks: []
+      changes: []
+      cancels: null
+      people: []
+      services: []
+      keep: null
+      forget: null
+      history: []
+  - keyword: process
+    module: example/process
+    name: settling
+    file: settling.delight
+    doc: We make good what broke, and the customer pays the last bill.
+    ast:
+      begins: null
+      goesThrough: null
+      noWayBack: null
+      endsEarly: null
+      notOver: null
+      timeZone: null
+      stages:
+        - kind: finalStage
+          name: settle up
+          doc: null
+          deadline: null
+          does:
+            - kind: question
+              asks: customer
+              text:
+                - Is anything damaged or missing?
+              gives:
+                - kind: gives
+                  name: damaged items
+                  shape:
+                    kind: list
+              yes: null
+              no: null
+              patience:
+                kind: patience
+                nudges:
+                  - kind: firstNudge
+                    after:
+                      count: 3
+                      unit: day
+                    do: remind
+                    person: customer
+                last:
+                  kind: last
+                  more: true
+                  after:
+                    count: 4
+                    unit: day
+                  then:
+                    kind: goOnUnanswered
+            - kind: forEach
+              one: item
+              in: damaged items
+              do: settle a claim
+              atTheSameTime: true
+            - kind: step
+              name: write the last bill
+              doc: null
+              by: planner
+              gives:
+                - kind: gives
+                  name: amount due
+                  shape:
+                    kind: number
+                    unit: pounds
+              undo: null
+              ifItFails: null
+              patience:
+                kind: patience
+                nudges:
+                  - kind: firstNudge
+                    after:
+                      count: 2
+                      unit: day
+                    do: remind
+                    person: planner
+                last:
+                  kind: last
+                  more: true
+                  after:
+                    count: 3
+                    unit: day
+                  then:
+                    kind: hand
+                    to: manager
+            - kind: tell
+              person: customer
+              text:
+                - "Your last bill is "
+                - kind: insert
+                  fact: amount due
+                - . The deposit is already taken off.
+            - kind: waitFor
+              event: bill paid
+              undo: null
+              patience:
+                kind: patience
+                nudges:
+                  - kind: firstNudge
+                    after:
+                      count: 14
+                      unit: day
+                    do: remind
+                    person: customer
+                  - kind: nextNudge
+                    after:
+                      count: 14
+                      unit: day
+                    do: remind
+                    person: customer
+                last:
+                  kind: last
+                  more: true
+                  after:
+                    count: 7
+                    unit: day
+                  then:
+                    kind: hand
+                    to: manager
+            - kind: tell
+              person: customer
+              text:
+                - "Thank you, "
+                - kind: insert
+                  fact: name
+                - . Enjoy your new home.
+      jobs: []
+      sees: null
+      asks: []
+      changes: []
+      cancels: null
+      people: []
+      services: []
+      keep: null
+      forget: null
+      history: []
+  - keyword: process
+    module: example/process
+    name: claims
+    file: claims.delight
+    doc: One thing is damaged or missing. Each has a claim of its own.
+    ast:
+      begins: null
+      goesThrough: null
+      noWayBack: null
+      endsEarly: null
+      notOver: null
+      timeZone: null
+      stages: []
+      jobs:
+        - kind: finalJob
+          name: settle a claim
+          doc: null
+          one:
+            kind: one
+            name: item
+          does:
+            - kind: question
+              asks: customer
+              text:
+                - "What was this worth: "
+                - kind: insert
+                  fact: item
+                - "? Please add a photo."
+              gives:
+                - kind: gives
+                  name: worth
+                  shape:
+                    kind: number
+                    unit: pounds
+                - kind: gives
+                  name: photo
+                  shape:
+                    kind: text
+              yes: null
+              no: null
+              patience:
+                kind: patience
+                nudges:
+                  - kind: firstNudge
+                    after:
+                      count: 5
+                      unit: day
+                    do: remind
+                    person: customer
+                last:
+                  kind: last
+                  more: true
+                  after:
+                    count: 9
+                    unit: day
+                  then:
+                    kind: endJob
+            - kind: step
+              name: judge the damage
+              doc: null
+              by: planner
+              gives:
+                - kind: gives
+                  name: compensation
+                  shape:
+                    kind: number
+                    unit: pounds
+              undo: null
+              ifItFails: null
+              patience:
+                kind: patience
+                nudges:
+                  - kind: firstNudge
+                    after:
+                      count: 3
+                      unit: day
+                    do: remind
+                    person: planner
+                last:
+                  kind: last
+                  more: true
+                  after:
+                    count: 4
+                    unit: day
+                  then:
+                    kind: hand
+                    to: manager
+            - kind: onlyIf
+              if:
+                kind: compare
+                fact: compensation
+                is: above
+                amount: 500
+                unit: pounds
+              then:
+                kind: branch
+                does:
+                  - kind: approval
+                    of: compensation
+                    from: manager
+                    refused:
+                      kind: back
+                      to: judge the damage
+                    patience:
+                      kind: patience
+                      nudges:
+                        - kind: firstNudge
+                          after:
+                            count: 2
+                            unit: day
+                          do: turnTo
+                          person: owner
+                      last:
+                        kind: last
+                        more: true
+                        after:
+                          count: 5
+                          unit: day
+                        then:
+                          kind: countAsRefused
+              otherwise: null
+            - kind: onlyIf
+              if:
+                kind: compare
+                fact: compensation
+                is: above
+                amount: 0
+                unit: pounds
+              then:
+                kind: branch
+                does:
+                  - kind: step
+                    name: pay the compensation
+                    doc: null
+                    by: bank
+                    gives: []
+                    undo: null
+                    ifItFails: manager
+                    patience:
+                      kind: patience
+                      nudges: []
+                      last: null
+                  - kind: tell
+                    person: customer
+                    text:
+                      - "We have paid you "
+                      - kind: insert
+                        fact: compensation
+                      - " for this: "
+                      - kind: insert
+                        fact: item
+                      - .
+              otherwise:
+                kind: branch
+                does:
+                  - kind: tell
+                    person: customer
+                    text:
+                      - "We are sorry. We do not pay for this: "
+                      - kind: insert
+                        fact: item
+                      - .
+      sees: null
+      asks: []
+      changes: []
+      cancels: null
+      people: []
+      services: []
+      keep: null
+      forget: null
+      history: []
+  - keyword: process
+    module: example/process
+    name: customer
+    file: customer.delight
+    doc: What customers can see, ask and change at any time.
+    ast:
+      begins: null
+      goesThrough: null
+      noWayBack: null
+      endsEarly: null
+      notOver: null
+      timeZone: null
+      stages: []
+      jobs: []
+      sees:
+        kind: sees
+        person: customer
+        during:
+          - kind: during
+            stage: agree on a price
+            text:
+              - We are working out your price.
+          - kind: during
+            stage: book everything
+            text:
+              - We are making your booking.
+          - kind: during
+            stage: get ready
+            text:
+              - "Everything is booked for "
+              - kind: insert
+                fact: moving day
+              - .
+          - kind: during
+            stage: move the home
+            text:
+              - Your home is on its way.
+          - kind: during
+            stage: store the goods
+            text:
+              - Your things are in our store.
+          - kind: during
+            stage: settle up
+            text:
+              - You have moved. We are settling the rest.
+      asks:
+        - kind: asks
+          person: customer
+          question: Which day is my move?
+          answer:
+            - kind: insert
+              fact: moving day
+            - .
+          unknown: null
+        - kind: asks
+          person: customer
+          question: Who comes to my home?
+          answer:
+            - kind: insert
+              fact: crew
+            - ", with this truck: "
+            - kind: insert
+              fact: truck
+            - .
+          unknown:
+            - We are still booking your crew and truck.
+      changes:
+        - kind: changes
+          person: customer
+          fact: moving day
+          until:
+            kind: limit
+            before:
+              count: 14
+              unit: day
+            date: moving day
+          atLeastFromNow:
+            count: 21
+            unit: day
+          again:
+            - book the crew
+            - book the truck
+            - get a parking permit
+          fails:
+            kind: fails
+            tells:
+              - kind: tell
+                person: customer
+                text:
+                  - "That day is not possible. Your move stays on "
+                  - kind: insert
+                    fact: moving day
+                  - .
+          tells:
+            - kind: tell
+              person: customer
+              text:
+                - "Your move is now on "
+                - kind: insert
+                  fact: moving day
+                - .
+        - kind: changes
+          person: customer
+          fact: new address
+          until:
+            kind: limit
+            before:
+              count: 2
+              unit: day
+            date: moving day
+          atLeastFromNow: null
+          again: []
+          fails: null
+          tells:
+            - kind: tell
+              person: planner
+              text:
+                - kind: insert
+                  fact: name
+                - " now moves to "
+                - kind: insert
+                  fact: new address
+                - . Please check the plan.
+      cancels:
+        kind: cancels
+        person: customer
+        until:
+          kind: limit
+          before:
+            count: 1
+            unit: day
+          date: moving day
+        then:
+          kind: end
+          as: cancelled
+      people: []
+      services: []
+      keep: null
+      forget: null
+      history: []
+  - keyword: process
+    module: example/process
+    name: people
+    file: people.delight
+    doc: Who takes part, and how we reach them.
+    ast:
+      begins: null
+      goesThrough: null
+      noWayBack: null
+      endsEarly: null
+      notOver: null
+      timeZone: null
+      stages: []
+      jobs: []
+      sees: null
+      asks: []
+      changes: []
+      cancels: null
+      people:
+        - kind: person
+          name: customer
+          reachedAt:
+            kind: reachedAt
+            address: null
+            fact: email
+          answersOn: web
+          mayApprove: []
+          canReport:
+            - kind: canReport
+              event: keys received
+        - kind: person
+          name: surveyor
+          reachedAt:
+            kind: reachedAt
+            address: surveys@larchmoves.example
+            fact: null
+          answersOn: officeApp
+          mayApprove: []
+          canReport: []
+        - kind: person
+          name: planner
+          reachedAt:
+            kind: reachedAt
+            address: planning@larchmoves.example
+            fact: null
+          answersOn: officeApp
+          mayApprove: []
+          canReport: []
+        - kind: person
+          name: crew leader
+          reachedAt:
+            kind: reachedAt
+            address: crews@larchmoves.example
+            fact: null
+          answersOn: officeApp
+          mayApprove: []
+          canReport: []
+        - kind: person
+          name: manager
+          reachedAt:
+            kind: reachedAt
+            address: manager@larchmoves.example
+            fact: null
+          answersOn: officeApp
+          mayApprove:
+            - kind: mayApprove
+              fact: price
+            - kind: mayApprove
+              fact: compensation
+          canReport: []
+        - kind: person
+          name: owner
+          reachedAt:
+            kind: reachedAt
+            address: owner@larchmoves.example
+            fact: null
+          answersOn: officeApp
+          mayApprove:
+            - kind: mayApprove
+              fact: price
+            - kind: mayApprove
+              fact: compensation
+          canReport: []
+      services:
+        - kind: service
+          name: planning board
+          tries: 5
+          apart:
+            count: 1
+            unit: minute
+          safeToAskTwice: true
+          ifUnsure: null
+          canReport: []
+        - kind: service
+          name: bank
+          tries: 8
+          apart:
+            count: 10
+            unit: minute
+          safeToAskTwice: true
+          ifUnsure: null
+          canReport:
+            - kind: canReport
+              event: deposit paid
+            - kind: canReport
+              event: bill paid
+        - kind: service
+          name: council
+          tries: 5
+          apart:
+            count: 1
+            unit: hour
+          safeToAskTwice: false
+          ifUnsure: planner
+          canReport: []
+      keep: null
+      forget: null
+      history: []
+  - keyword: process
+    module: example/process
+    name: record
+    file: record.delight
+    doc: What we keep, and how this process has changed over time.
+    ast:
+      begins: null
+      goesThrough: null
+      noWayBack: null
+      endsEarly: null
+      notOver: null
+      timeZone: null
+      stages: []
+      jobs: []
+      sees: null
+      asks: []
+      changes: []
+      cancels: null
+      people: []
+      services: []
+      keep:
+        kind: keep
+        for:
+          count: 7
+          unit: year
+        what:
+          - done
+          - asked
+          - messages
+      forget:
+        kind: forget
+        after:
+          count: 1
+          unit: year
+        facts:
+          - name
+          - email
+          - old address
+          - new address
+          - photo
+      history:
+        - kind: change
+          date:
+            day: 1
+            month: March
+            year: 2026
+          because: Customers forgot to ask the council for a permit.
+          added:
+            - get a parking permit
+          dropped: []
+          renamed: null
+          nowCalled: null
+          underWay: doUnlessPast
+        - kind: change
+          date:
+            day: 1
+            month: June
+            year: 2026
+          because: The crew sees for itself whether the sofa fits.
+          added: []
+          dropped:
+            - measure the doors
+          renamed: null
+          nowCalled: null
+          underWay: skip
+        - kind: change
+          date:
+            day: 1
+            month: September
+            year: 2026
+          because: We now go in person. It used to be a video call.
+          added: []
+          dropped: []
+          renamed: look at the old home
+          nowCalled: visit the old home
+          underWay: null
+  - keyword: process
+    module: example/process
+    name: move
+    file: move.delight
+    doc: Moving a household, from the first request to the last bill.
+    ast:
+      begins:
+        kind: begins
+        by: customer
+        facts:
+          - kind: given
+            name: name
+            shape:
+              kind: text
+          - kind: given
+            name: email
+            shape:
+              kind: text
+          - kind: given
+            name: old address
+            shape:
+              kind: text
+          - kind: given
+            name: new address
+            shape:
+              kind: text
+          - kind: given
+            name: moving day
+            shape:
+              kind: date
+      goesThrough:
+        kind: goesThrough
+        stages:
+          - agree on a price
+          - book everything
+          - get ready
+      noWayBack:
+        kind: noWayBack
+        stages:
+          - move the home
+          - settle up
+      endsEarly:
+        kind: endsEarly
+        reasons:
+          - kind: reason
+            name: declined
+            tell:
+              kind: tell
+              person: customer
+              text:
+                - Thank you for asking us. We have closed your quote.
+          - kind: reason
+            name: no offer
+            tell:
+              kind: tell
+              person: customer
+              text:
+                - We are sorry. We could not make you an offer in time.
+          - kind: reason
+            name: not paid
+            tell:
+              kind: tell
+              person: customer
+              text:
+                - We had no deposit from you, so we gave your day away.
+          - kind: reason
+            name: out of time
+            tell:
+              kind: tell
+              person: customer
+              text:
+                - We are sorry. It is too late to plan your move.
+          - kind: reason
+            name: cancelled
+            tell:
+              kind: tell
+              person: customer
+              text:
+                - Your move is cancelled.
+        undo: latestFirst
+        stuck:
+          kind: stuck
+          after:
+            count: 3
+            unit: day
+          goesTo: planner
+      notOver:
+        kind: notOver
+        after:
+          count: 1
+          unit: year
+        date: moving day
+        tell:
+          kind: tell
+          person: manager
+          text:
+            - "The move of "
+            - kind: insert
+              fact: name
+            - " is still open."
+      timeZone: Europe/London
+      stages: []
+      jobs: []
+      sees: null
+      asks: []
+      changes: []
+      cancels: null
+      people: []
+      services: []
+      keep: null
+      forget: null
+      history: []
+diagnostics: []

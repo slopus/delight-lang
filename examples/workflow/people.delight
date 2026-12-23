@@ -1,0 +1,61 @@
+use "./process"
+import "move.delight"
+
+/// Who takes part, and how we reach them.
+process people
+
+person customer {
+  reached at email
+  answers on the web
+  can report keys received
+}
+
+person surveyor {
+  reached at "surveys@larchmoves.example"
+  answers in the office app
+}
+
+person planner {
+  reached at "planning@larchmoves.example"
+  answers in the office app
+}
+
+person crew leader {
+  reached at "crews@larchmoves.example"
+  answers in the office app
+}
+
+person manager {
+  reached at "manager@larchmoves.example"
+  answers in the office app
+  may approve price
+  may approve compensation
+}
+
+person owner {
+  reached at "owner@larchmoves.example"
+  answers in the office app
+  may approve price
+  may approve compensation
+}
+
+service planning board {
+  at most 5 tries
+  1 minute apart
+  safe to ask twice
+}
+
+service bank {
+  at most 8 tries
+  10 minutes apart
+  safe to ask twice
+  can report deposit paid
+  can report bill paid
+}
+
+service council {
+  at most 5 tries
+  1 hour apart
+  not safe to ask twice
+  if unsure whether it worked, ask planner
+}

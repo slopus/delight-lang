@@ -1,0 +1,606 @@
+module: example/process
+description: A process that takes days, passes through many hands and survives restarts.
+grammar: process.ohm
+start: Process
+
+# The AST is described in README.md. Words may be left out on the page, never here.
+ast:
+  Process:
+    begins: { $single: $0, kind: begins }
+    goesThrough: { $single: $0, kind: goesThrough }
+    noWayBack: { $single: $0, kind: noWayBack }
+    endsEarly: { $single: $0, kind: endsEarly }
+    notOver: { $single: $0, kind: notOver }
+    timeZone: { $single: $0, kind: timeZone, field: name }
+    stages: { $concat: [{ $filter: $0, kind: stage }, { $filter: $0, kind: finalStage }] }
+    jobs: { $concat: [{ $filter: $0, kind: job }, { $filter: $0, kind: finalJob }] }
+    sees: { $single: $0, kind: sees }
+    asks: { $filter: $0, kind: asks }
+    changes: { $filter: $0, kind: changes }
+    cancels: { $single: $0, kind: cancels }
+    people: { $filter: $0, kind: person }
+    services: { $filter: $0, kind: service }
+    keep: { $single: $0, kind: keep }
+    forget: { $single: $0, kind: forget }
+    history: { $filter: $0, kind: change }
+
+  # The whole.
+  Begins: { kind: begins, by: $1, facts: $3 }
+  Given: { kind: given, name: $1, shape: { $or: [$2, { kind: text }] } }
+  GoesThrough: { kind: goesThrough, stages: $2 }
+  ThenFinal: { kind: noWayBack, stages: $4 }
+  EndsEarly:
+    kind: endsEarly
+    reasons: { $filter: $2, kind: reason }
+    undo: { $single: $2, kind: undoOrder, field: value }
+    stuck: { $single: $2, kind: stuck }
+  EndsLine_reason: { kind: reason, name: $1, tell: $3 }
+  EndsLine_undo: { kind: undoOrder, value: latestFirst }
+  EndsLine_stuck: { kind: stuck, after: $1, goesTo: $4 }
+  NotOver: { kind: notOver, after: $1, date: $3, tell: $5 }
+  TimeZone: { kind: timeZone, name: $1 }
+
+  # The work.
+  Stage_usual: { kind: stage, name: $1, doc: $doc, deadline: $2, does: $3 }
+  Stage_final: { kind: finalStage, name: $1, doc: $doc, deadline: $4, does: $5 }
+  NotDone: { kind: deadline, before: $1, date: $3, then: $5 }
+  Job_usual: { kind: job, name: $1, doc: $doc, one: $2, does: $3 }
+  Job_final: { kind: finalJob, name: $1, doc: $doc, one: $4, does: $5 }
+  ForOne: { kind: one, name: $1 }
+
+  Step:
+    kind: step
+    name: $1
+    doc: $doc
+    by: { $single: $3, kind: by, field: value }
+    gives: { $filter: $3, kind: gives }
+    undo: { $single: $3, kind: undo }
+    ifItFails: { $single: $3, kind: ifItFails, field: goesTo }
+    patience:
+      kind: patience
+      nudges: { $concat: [{ $filter: $3, kind: firstNudge }, { $filter: $3, kind: nextNudge }] }
+      last: { $single: $3, kind: last }
+  DoneBy: { kind: by, value: $1 }
+  Gives: { kind: gives, name: $1, shape: { $or: [$2, { kind: text }] } }
+  Shape_number: { kind: number, unit: $2 }
+  Shape_date: { kind: date }
+  Shape_yesNo: { kind: yesNo }
+  Shape_list: { kind: list }
+  UndoLine_by: { kind: undo, do: $2, unless: $3 }
+  UndoLine_nothing: { kind: undo, do: null, unless: null }
+  UndoUnless: { kind: lastDays, last: $1, date: $3 }
+  IfItFails: { kind: ifItFails, goesTo: $3 }
+
+  Question:
+    kind: question
+    asks: $1
+    text: $2
+    gives: { $filter: $4, kind: gives }
+    yes: { $single: $4, kind: yes, field: then }
+    no: { $single: $4, kind: no, field: then }
+    patience:
+      kind: patience
+      nudges: { $concat: [{ $filter: $4, kind: firstNudge }, { $filter: $4, kind: nextNudge }] }
+      last: { $single: $4, kind: last }
+  OnAnswer_yes: { kind: yes, then: $3 }
+  OnAnswer_no: { kind: no, then: $3 }
+
+  Approval:
+    kind: approval
+    of: $1
+    from: { $single: $3, kind: from, field: value }
+    refused: { $single: $3, kind: refused, field: then }
+    patience:
+      kind: patience
+      nudges: { $concat: [{ $filter: $3, kind: firstNudge }, { $filter: $3, kind: nextNudge }] }
+      last: { $single: $3, kind: last }
+  ApprovalLine_from: { kind: from, value: $1 }
+  ApprovalLine_refused: { kind: refused, then: $2 }
+  ApprovalLine_patience: $0
+
+  WaitFor:
+    kind: waitFor
+    event: $1
+    undo: { $single: $3, kind: undo }
+    patience:
+      kind: patience
+      nudges: { $concat: [{ $filter: $3, kind: firstNudge }, { $filter: $3, kind: nextNudge }] }
+      last: { $single: $3, kind: last }
+
+  Patience_first: { kind: firstNudge, after: $1, do: { $get: $3, field: do }, person: { $get: $3, field: person } }
+  Patience_next: { kind: nextNudge, after: $1, do: { $get: $3, field: do }, person: { $get: $3, field: person } }
+  Patience_last: { kind: last, more: false, after: $1, then: $3 }
+  Patience_finally: { kind: last, more: true, after: $1, then: $3 }
+  MoreTime: { count: $0, unit: $2 }
+  Nudge_remind: { do: remind, person: $1 }
+  Nudge_turn: { do: turnTo, person: $1 }
+
+  Outcome_unanswered: { kind: goOnUnanswered }
+  Outcome_on: { kind: goOn }
+  Outcome_end: $0
+  Outcome_job: { kind: endJob }
+  Outcome_back: { kind: back, to: $1 }
+  Outcome_first: { kind: first, do: $1 }
+  Outcome_hand: { kind: hand, to: $1 }
+  Outcome_approved: { kind: countAsApproved }
+  Outcome_refused: { kind: countAsRefused }
+  Ending: { kind: end, as: $1 }
+
+  Tell: { kind: tell, person: $1, text: $2 }
+  WaitUntil_before: { kind: waitUntil, at: $1, before: $3, date: $5 }
+  WaitUntil_on: { kind: waitUntil, at: $1, before: { count: { $literal: 0 }, unit: day }, date: $3 }
+  Together: { kind: together, does: $2 }
+  OnlyIf: { kind: onlyIf, if: $1, then: $2, otherwise: $3 }
+  Branch: { kind: branch, does: $1 }
+  Otherwise: $1
+  Condition_compare: { kind: compare, fact: $0, is: $2, amount: $3, unit: $4 }
+  Condition_yes: { kind: isYes, fact: $0 }
+  Side_above: above
+  Side_below: below
+  ForEach:
+    kind: forEach
+    one: $1
+    in: $3
+    do: { $single: $5, kind: do, field: value }
+    atTheSameTime: { $single: $5, kind: pace, field: value }
+  ForEachLine_do: { kind: do, value: $1 }
+  ForEachLine_together: { kind: pace, value: true }
+  ForEachLine_inTurn: { kind: pace, value: false }
+  Every:
+    kind: every
+    time: $1
+    until: $4
+    does: { $filter: $6, kind: act, field: value }
+    most: { $single: $6, kind: most }
+  EveryLine_most: { kind: most, times: $1, goesTo: $6 }
+  EveryLine_act: { kind: act, value: $0 }
+
+  # What the person it is for can do.
+  Sees: { kind: sees, person: $1, during: $4 }
+  During: { kind: during, stage: $1, text: $2 }
+  Asks:
+    kind: asks
+    person: $1
+    question: $3
+    answer: { $single: $5, kind: answer, field: text }
+    unknown: { $single: $5, kind: unknown, field: text }
+  AsksLine_answer: { kind: answer, text: $1 }
+  AsksLine_unknown: { kind: unknown, text: $3 }
+  Changes:
+    kind: changes
+    person: $1
+    fact: $3
+    until: { $single: $5, kind: limit }
+    atLeastFromNow: { $single: $5, kind: fromNow, field: value }
+    again: { $single: $5, kind: again, field: steps, default: [] }
+    fails: { $single: $5, kind: fails }
+    tells: { $filter: $5, kind: tell }
+  ChangesLine_day: { kind: fromNow, value: $1 }
+  ChangesLine_again: { kind: again, steps: $4 }
+  ChangesLine_fails: { kind: fails, tells: $3 }
+  Cancels:
+    kind: cancels
+    person: $1
+    until: { $single: $4, kind: limit }
+    then: { $single: $4, kind: end }
+  Limit: { kind: limit, before: $1, date: $3 }
+
+  # Who takes part.
+  Person:
+    kind: person
+    name: $1
+    reachedAt: { $single: $3, kind: reachedAt }
+    answersOn: { $single: $3, kind: answersOn, field: value }
+    mayApprove: { $filter: $3, kind: mayApprove }
+    canReport: { $filter: $3, kind: canReport }
+  PersonLine_address: { kind: reachedAt, address: $1, fact: null }
+  PersonLine_fact: { kind: reachedAt, address: null, fact: $1 }
+  PersonLine_web: { kind: answersOn, value: web }
+  PersonLine_office: { kind: answersOn, value: officeApp }
+  PersonLine_approve: { kind: mayApprove, fact: $1 }
+  PersonLine_report: $0
+  CanReport: { kind: canReport, event: $1 }
+  Service:
+    kind: service
+    name: $1
+    tries: { $single: $3, kind: tries, field: value }
+    apart: { $single: $3, kind: apart, field: value }
+    safeToAskTwice: { $single: $3, kind: safe, field: value }
+    ifUnsure: { $single: $3, kind: unsure, field: ask }
+    canReport: { $filter: $3, kind: canReport }
+  ServiceLine_tries: { kind: tries, value: $1 }
+  ServiceLine_apart: { kind: apart, value: $0 }
+  ServiceLine_safe: { kind: safe, value: true }
+  ServiceLine_unsafe: { kind: safe, value: false }
+  ServiceLine_unsure: { kind: unsure, ask: $3 }
+  ServiceLine_report: $0
+
+  # What is kept, and how the process has changed.
+  Keep: { kind: keep, for: $1, what: $4 }
+  Kept_done: done
+  Kept_asked: asked
+  Kept_messages: messages
+  Forget: { kind: forget, after: $1, facts: $6 }
+  History:
+    kind: change
+    date: $1
+    because: { $single: $3, kind: because, field: value }
+    added: { $filter: $3, kind: added, field: value }
+    dropped: { $filter: $3, kind: dropped, field: value }
+    renamed: { $single: $3, kind: renamed, field: value }
+    nowCalled: { $single: $3, kind: called, field: value }
+    underWay: { $single: $3, kind: underWay, field: value }
+  HistoryLine_because: { kind: because, value: $1 }
+  HistoryLine_added: { kind: added, value: $1 }
+  HistoryLine_dropped: { kind: dropped, value: $1 }
+  HistoryLine_renamed: { kind: renamed, value: $1 }
+  HistoryLine_called: { kind: called, value: $1 }
+  HistoryLine_underWayDo: { kind: underWay, value: doUnlessPast }
+  HistoryLine_underWaySkip: { kind: underWay, value: skip }
+  Date: { day: $0, month: $1, year: $2 }
+
+  Time: { count: $0, unit: $1 }
+  Unit_minute: minute
+  Unit_hour: hour
+  Unit_day: day
+  Unit_year: year
+  wholeNumber: { $number: $text }
+  Known: $text
+  Someone: $text
+  Text: $0
+  sentence: $1
+  sentencePart: $0
+  hole: { kind: insert, fact: $1 }
+
+checks:
+  # Names. A fact, a stage, a person: each is declared once in the whole program.
+  - { unique: name, on: [given, gives], namespace: facts, declare: fact, export: shared, message: "two things give `{value}`" }
+  - { unique: name, on: one, within: [job, finalJob], declare: fact }
+  - { unique: unit, on: number, within: [given, gives], declare: unit }
+  - { unique: name, on: stage, namespace: work, declare: stage, export: shared }
+  - { unique: name, on: finalStage, namespace: work, declare: finalStage, export: shared }
+  - { unique: name, on: job, namespace: work, declare: job, export: shared }
+  - { unique: name, on: finalJob, namespace: work, declare: finalJob, export: shared }
+  - { unique: name, on: step, namespace: steps, declare: step, export: shared }
+  - { unique: name, on: person, namespace: actors, declare: person, export: shared }
+  - { unique: name, on: service, namespace: actors, declare: service, export: shared }
+  - { unique: fact, on: mayApprove, within: person, declare: approves }
+  - { unique: event, on: canReport, namespace: events, declare: event, export: shared }
+  - { unique: name, on: reason, namespace: reasons, declare: reason, export: shared }
+  - { unique: stage, on: during, within: sees }
+  - { unique: fact, on: changes, namespace: changes }
+
+  # Every block says what it must.
+  - { assert: { field: by, missing: false }, on: step, at: name, code: incomplete, message: "step `{name}` needs a line `done by ...`" }
+  - { assert: { field: from, missing: false }, on: approval, at: of, code: incomplete, message: "say who approves `{of}`: `from ...`" }
+  - { assert: { field: do, missing: false }, on: forEach, at: one, code: incomplete, message: "say what to do for each `{one}`: `do ...`" }
+  - { assert: { field: atTheSameTime, missing: false }, on: forEach, at: one, code: incomplete, message: "say `all at the same time` or `one after another`" }
+  - { assert: { field: reachedAt, missing: false }, on: person, at: name, code: incomplete, message: "say how to reach `{name}`: `reached at ...`" }
+  - { assert: { field: answer, missing: false }, on: asks, at: question, code: incomplete, message: "this question needs an `answer`" }
+  - { assert: { field: then, missing: false }, on: cancels, at: person, code: incomplete, message: "say how it ends: `end as ...`" }
+  - { assert: { field: because, missing: false }, on: change, at: date, code: incomplete, message: "say why the process changed: `because \"...\"`" }
+  - { assert: { all: [{ field: tries, missing: false }, { field: apart, missing: false }] }, on: service, at: name, code: incomplete, message: "`{name}` needs a line `at most ... tries` and a line `... apart`" }
+  - { assert: { all: [{ field: undo, missing: false }, { field: stuck, missing: false }] }, on: endsEarly, code: incomplete, message: "say `then undo what was done, latest first`, and who gets the work if an undo fails" }
+  - { assert: { field: tries, min: 1 }, on: service, when: { field: tries, missing: false }, at: tries, code: incomplete, message: "`{name}` needs at least 1 try" }
+
+  # Nobody waits forever. A person may be silent, a service may fail.
+  - ref: by
+    on: step
+    when: { all: [&silent { all: [{ field: patience.nudges, exists: false }, { field: patience.last, missing: true }] }, { field: ifItFails, missing: true }] }
+    to: [person, service]
+    target:
+      - &forever { when: { field: kind, equals: person }, code: waits-forever, message: "say what happens when `{value}` does not get to it: `after ..., ...`" }
+      - { when: { field: kind, equals: service }, code: no-failure, message: "say what happens when `{value}` cannot do it: `if it fails, ...`" }
+  - ref: by
+    on: step
+    when: { all: [{ not: *silent }, { field: ifItFails, missing: true }] }
+    to: [person, service]
+    target:
+      - { when: { field: kind, equals: service }, code: no-failure, message: "`after` is for people; say what happens when `{value}` cannot do it: `if it fails, ...`" }
+  - ref: by
+    on: step
+    when: { all: [*silent, { field: ifItFails, missing: false }] }
+    to: [person, service]
+    target: [*forever]
+  - { ref: by, on: step, when: { all: [{ not: *silent }, { field: ifItFails, missing: false }] }, to: [person, service] }
+  - assert: { any: [*silent, { field: ifItFails, missing: true }] }
+    on: step
+    at: ifItFails
+    code: person-or-service
+    message: "`after` is for people and `if it fails` for services; `{name}` has both"
+  - { assert: { not: *silent }, on: question, at: asks, code: waits-forever, message: "say what happens when `{asks}` does not answer: `after ..., ...`" }
+  - { assert: { not: *silent }, on: approval, at: of, code: waits-forever, message: "say what happens when nobody decides: `after ..., ...`" }
+  - { assert: { not: *silent }, on: waitFor, at: event, code: waits-forever, message: "say what happens when `{event}` never comes: `after ..., ...`" }
+  - { assert: { any: [{ field: nudges, exists: false }, { field: last, missing: false }] }, on: patience, at: "nudges[*]", code: waits-forever, message: "after the last of these it waits forever; say how it goes on" }
+  # The first time counts from the start, every other one from the line before.
+  - { unique: kind, on: firstNudge, within: patience, code: which-time, message: "this counts from the start too; write `after ... more ...` to count from the line before" }
+  - { assert: { any: [{ field: "nudges[kind=nextNudge]", exists: false }, { field: "nudges[kind=firstNudge]", exists: true }] }, on: patience, at: "nudges[*]", code: which-time, message: "`more` than what? The first line is `after ...` without `more`" }
+  - assert: { any: [{ field: last, missing: true }, { all: [{ field: nudges, exists: true }, { field: last.more, equals: true }] }, { all: [{ field: nudges, exists: false }, { field: last.more, equals: false }] }] }
+    on: patience
+    at: last
+    code: which-time
+    message: "the first line is `after ...`, and every other one `after ... more ...`"
+  - { assert: { field: most, missing: false }, on: every, at: until, code: waits-forever, message: "this repeats until `{until}`, perhaps forever; say `at most ... times, then ...`" }
+
+  # Whoever is asked can answer, and may.
+  - ref: asks
+    on: question
+    to: person
+    target:
+      - { when: { field: answersOn, missing: true }, code: cannot-answer, message: "`{value}` has no way to answer; say `answers ...` there" }
+  - ref: from
+    on: approval
+    to: person
+    target:
+      - { when: { field: answersOn, missing: true }, code: cannot-answer, message: "`{value}` has no way to answer; say `answers ...` there" }
+  - ref: of
+    on: approval
+    when: { field: from, missing: false }
+    to: approves
+    scope: { of: approval, name: from, to: person }
+    code: may-not-approve
+    message: "`{from}` may not approve `{value}`"
+  - ref: of
+    on: approval
+    when: { field: "patience.nudges[do=turnTo]", exists: true }
+    to: approves
+    scope: { of: approval, name: "patience.nudges[do=turnTo].person", to: person }
+    code: may-not-approve
+    message: "`{patience.nudges[do=turnTo].person}` may not approve `{value}`"
+  - { ref: person, on: [firstNudge, nextNudge], when: { field: do, equals: turnTo }, to: person, target: [{ when: { field: answersOn, missing: true }, code: cannot-answer, message: "`{value}` has no way to answer; say `answers ...` there" }] }
+  - { ref: person, on: [firstNudge, nextNudge], when: { field: do, equals: remind }, to: person }
+  - { ref: person, on: tell, to: person }
+  - { ref: person, on: [sees, asks, changes, cancels], to: person, target: [{ when: { field: answersOn, missing: true }, code: cannot-answer, message: "`{value}` has no way to do this; say `answers ...` there" }] }
+  - { ref: goesTo, on: [stuck, most], to: person, target: [{ when: { field: answersOn, missing: true }, code: cannot-answer, message: "`{value}` has no way to say that it is done; say `answers ...` there" }] }
+  - { ref: ifItFails, on: step, to: person, target: [{ when: { field: answersOn, missing: true }, code: cannot-answer, message: "`{value}` has no way to say that it is done; say `answers ...` there" }] }
+  - { ref: to, on: hand, to: person, target: [{ when: { field: answersOn, missing: true }, code: cannot-answer, message: "`{value}` has no way to say that it is done; say `answers ...` there" }] }
+  - { ref: by, on: begins, to: person }
+  - { ref: event, on: waitFor, to: event, code: nobody-reports, message: "nobody can report `{value}`; say `can report {value}` at a person or service" }
+  - { ref: until, on: every, to: event, code: nobody-reports, message: "nobody can report `{value}`; say `can report {value}` at a person or service" }
+
+  # Undoing. Before there is no way back, every step says how it is undone.
+  - { assert: { field: undo, missing: false }, on: step, within: [stage, job], at: name, code: no-undo, message: "a later step may still fail; say `to undo, ...` or `nothing to undo`" }
+  - { assert: { field: undo, missing: false }, on: waitFor, within: [stage, job], at: event, code: no-undo, message: "a later step may still fail; say `to undo, ...` or `nothing to undo`" }
+  - { assert: { field: undo, missing: true }, on: [step, waitFor], within: [finalStage, finalJob], at: undo, code: never-undone, message: "there is no way back from here, so this is never undone" }
+  - { assert: { field: kind, equals: never }, on: end, within: [finalStage, finalJob], at: as, code: no-way-back, message: "there is no way back from here, so it cannot end as `{as}`" }
+  - { ref: "stages[*]", on: goesThrough, to: stage }
+  - { ref: "stages[*]", on: noWayBack, to: finalStage }
+  - ref: do
+    on: [first, forEach]
+    within: [stage, job]
+    to: [job, finalJob]
+    arguments: { ref: one, decl: one.name, message: "`{value}` works {expected}, given {given}" }
+    target:
+      - { when: { field: kind, equals: finalJob }, code: no-way-back, message: "`{value}` has no way back, but this part still has" }
+  - ref: do
+    on: [first, forEach]
+    within: [finalStage, finalJob]
+    to: [job, finalJob]
+    arguments: { ref: one, decl: one.name, message: "`{value}` works {expected}, given {given}" }
+
+  # No branch leads nowhere.
+  - { assert: { any: [{ field: gives, exists: true }, { field: yes, missing: false }, { field: no, missing: false }] }, on: question, at: asks, code: leads-nowhere, message: "nothing depends on the answer; say what it `gives`, or go `on yes` and `on no`" }
+  - { assert: { any: [{ all: [{ field: yes, missing: true }, { field: no, missing: true }] }, { all: [{ field: yes, missing: false }, { field: no, missing: false }] }] }, on: question, at: asks, code: leads-nowhere, message: "say both what happens `on yes` and `on no`" }
+  - { assert: { field: refused, missing: false }, on: approval, at: of, code: leads-nowhere, message: "say what happens `if refused`" }
+  - { ref: as, on: end, to: reason, code: no-reason, message: "nobody is told about `{value}`; add `when {value}, tell ...` to `if it ends early`" }
+  - ref: to
+    on: back
+    to: step
+    after:
+      branches: [stage, finalStage, job, finalJob, branch]
+      early: "`{value}` comes later; go back to an earlier step"
+      skipped: "`{value}` is not a step that this part has surely done"
+  - { unused: name, on: stage, by: { on: goesThrough }, severity: warning, message: "`{name}` is never done; add it to `goes through`" }
+  - { unused: name, on: finalStage, by: { on: noWayBack }, severity: warning, message: "`{name}` is never done; add it to `then, with no way back`" }
+  - { unused: name, on: [job, finalJob], by: { on: [first, forEach] }, severity: warning, message: "nothing does `{name}`" }
+  - { unused: name, on: reason, by: { on: end }, severity: warning, message: "it never ends as `{name}`" }
+  - { unused: event, on: canReport, by: { on: [waitFor, every] }, severity: warning, message: "nothing waits for `{event}`" }
+  - { unused: name, on: [person, service], by: { on: [begins, step, question, approval, tell, firstNudge, nextNudge, hand, stuck, most, sees, asks, changes, cancels, service] }, severity: warning, message: "`{name}` has nothing to do" }
+
+  - { cycle: name, on: [job, finalJob], by: { on: [first, forEach] }, code: circle, message: "`{value}` never ends: {circle}" }
+
+  # An outcome that means something here.
+  - { assert: { field: kind, equals: never }, on: endJob, within: [stage, finalStage], code: wrong-outcome, message: "a stage is not a job; say how the process goes on" }
+  - { assert: { not: { any: [{ field: patience.last.then.kind, in: [countAsApproved, countAsRefused] }, { field: "patience.nudges[do=turnTo]", exists: true }] } }, on: [step, question, waitFor], at: "patience.nudges[*]", code: wrong-outcome, message: "only an approval can be counted, or turn to someone else" }
+  - { assert: { not: { field: patience.last.then.kind, in: [goOn, goOnUnanswered, hand] } }, on: approval, at: patience.last.then, code: wrong-outcome, message: "nobody decided; `turn to` someone, count it, or end" }
+  - { assert: { not: { field: patience.last.then.kind, in: [goOn, goOnUnanswered] } }, on: step, at: patience.last.then, code: wrong-outcome, message: "the step is not done; say who does it, or how it ends" }
+  - { assert: { not: { field: patience.last.then.kind, equals: goOn } }, on: [question, waitFor], at: patience.last.then, code: wrong-outcome, message: "say that there is no answer: `go on without an answer`" }
+  - { assert: { not: { any: [{ field: yes.kind, in: [goOnUnanswered, countAsApproved, countAsRefused] }, { field: no.kind, in: [goOnUnanswered, countAsApproved, countAsRefused] }] } }, on: question, at: asks, code: wrong-outcome, message: "there is an answer; say how it goes on" }
+  - { assert: { not: { field: refused.kind, in: [goOnUnanswered, countAsApproved, countAsRefused] } }, on: approval, at: refused, code: wrong-outcome, message: "there is an answer; say how it goes on" }
+  - { assert: { not: { field: refused.kind, equals: goOn } }, on: approval, at: refused, code: wrong-outcome, message: "going on would ignore the refusal" }
+
+  # Facts are known before they are used.
+  - ref: fact
+    on: insert
+    within: [stage, finalStage, job, finalJob]
+    to: fact
+    after: &known
+      branches: [branch, job, finalJob]
+      early: "`{value}` is not known yet"
+      skipped: "`{value}` is known only when an earlier part was done; it may have been skipped"
+  - { ref: of, on: approval, to: fact, after: *known, target: [{ when: { not: { field: shape.kind, equals: number } }, code: not-a-number, message: "only an amount can be approved, and `{value}` is none" }] }
+  - { ref: date, on: [deadline, waitUntil, lastDays], to: fact, after: *known, target: [&date { when: { not: { field: shape.kind, equals: date } }, code: not-a-date, message: "`{value}` is not a date" }] }
+  - { ref: date, on: [notOver, limit], to: fact, target: [*date] }
+  - { ref: fact, on: isYes, to: fact, after: *known, target: [{ when: { not: { field: shape.kind, equals: yesNo } }, code: not-yes-or-no, message: "`{value}` is not yes or no; compare it" }] }
+  - { ref: fact, on: compare, to: fact, after: *known, target: [{ when: { not: { field: shape.kind, equals: number } }, code: not-a-number, message: "`{value}` is not a number" }] }
+  - { ref: unit, on: compare, to: unit, scope: { of: compare, name: fact, to: fact }, code: unit, message: "`{fact}` is not in {value}" }
+  - { ref: in, on: forEach, to: fact, after: *known, target: [{ when: { not: { field: shape.kind, equals: list } }, code: not-a-list, message: "`{value}` is not a list" }] }
+  - assert: { field: "gives[*].shape.kind", equals: list }
+    on: question
+    when: { all: [{ field: patience.last.then.kind, equals: goOnUnanswered }, { field: gives, exists: true }] }
+    at: patience.last.then
+    code: answer-missing
+    message: "without an answer `{gives[*].name}` stays unknown, and the rest needs it"
+  # At any time, only what the request gives is sure to be known.
+  - ref: fact
+    on: insert
+    within: [during, reason, notOver, changes]
+    to: fact
+    target: [&unknown { when: { field: kind, equals: gives }, code: maybe-unknown, message: "`{value}` may not be known at this time" }]
+  - { ref: "answer[*].fact", on: asks, when: { field: unknown, missing: false }, to: fact }
+  - ref: "answer[*].fact"
+    on: asks
+    when: { field: unknown, missing: true }
+    to: fact
+    target: [{ when: { field: kind, equals: gives }, code: maybe-unknown, message: "`{value}` may not be known yet; add `if we do not know yet, answer \"...\"`" }]
+  - { ref: "unknown[*].fact", on: asks, to: fact, target: [*unknown] }
+  - { ref: fact, on: reachedAt, to: fact, target: [*unknown] }
+  - { ref: fact, on: mayApprove, to: fact }
+  - { ref: "facts[*]", on: forget, to: fact }
+  - { ref: stage, on: during, to: [stage, finalStage, job, finalJob] }
+
+  # Changes halfway.
+  - { assert: { field: until, missing: false }, on: [changes, cancels], at: person, code: no-limit, message: "say until when: `until ... before ...`" }
+  - { ref: fact, on: changes, unless: { field: atLeastFromNow, missing: false }, to: fact, target: [&given { when: { field: kind, equals: gives }, code: not-theirs, message: "`{value}` does not come from the request, so nobody can change it" }] }
+  - { ref: fact, on: changes, when: { field: atLeastFromNow, missing: false }, to: fact, target: [*given, *date] }
+  - { ref: "again[*]", on: changes, to: step, target: [{ when: { field: undo.do, missing: true }, code: cannot-redo, message: "`{value}` cannot be undone, so it cannot be done again" }] }
+  - { assert: { field: fails, missing: false }, on: changes, when: { field: again, exists: true }, at: "again[*]", code: no-failure, message: "say what happens `if a service cannot do one of them`" }
+  - { assert: { field: again, exists: true }, on: changes, when: { field: fails, missing: false }, at: fails, code: leads-nowhere, message: "nothing is done again, so nothing can fail" }
+
+  # Restarts.
+  - { assert: { field: safeToAskTwice, missing: false }, on: service, at: name, code: asks-twice, message: "a restart may ask `{name}` twice; say `safe to ask twice` or `not safe to ask twice`" }
+  - { assert: { field: ifUnsure, missing: false }, on: service, when: { field: safeToAskTwice, equals: false }, at: name, code: asks-twice, message: "say who knows: `if unsure whether it worked, ask ...`" }
+  - { assert: { field: ifUnsure, missing: true }, on: service, when: { field: safeToAskTwice, equals: true }, at: ifUnsure, code: asks-twice, message: "`{name}` is safe to ask twice, so nobody needs to be asked" }
+  - { ref: ifUnsure, on: service, to: person, target: [{ when: { field: answersOn, missing: true }, code: cannot-answer, message: "`{value}` has no way to answer; say `answers ...` there" }] }
+
+  # The process itself has changed.
+  - { ref: "added[*]", on: change, to: step }
+  - { ref: nowCalled, on: change, to: step }
+  - { assert: { field: underWay, missing: false }, on: change, when: { any: [{ field: added, exists: true }, { field: dropped, exists: true }] }, at: date, code: under-way, message: "say what those already under way do" }
+  - { assert: { field: underWay, equals: skip }, on: change, when: { all: [{ field: dropped, exists: true }, { field: underWay, missing: false }] }, at: underWay, code: under-way, message: "a dropped step is no longer described, so those under way must skip it" }
+  - { assert: { any: [{ all: [{ field: renamed, missing: true }, { field: nowCalled, missing: true }] }, { all: [{ field: renamed, missing: false }, { field: nowCalled, missing: false }] }] }, on: change, at: date, code: incomplete, message: "say both the old name, `renamed`, and the new one, `now called`" }
+
+  # Times that exist.
+  - { assert: { field: at, matches: "^([01]\\d|2[0-3]):[0-5]\\d$" }, on: waitUntil, at: at, code: not-a-time, message: "`{at}` is not a time of day, such as \"09:00\"" }
+
+# What to do and where stands out: steps, stages and jobs are functions, people
+# and services types, facts variables, ways to end constants. Words that carry
+# time and what follows are quiet.
+highlight:
+  Begins: { $1: type }
+  Given: { $0: property, $1: variable.member }
+  GoesThrough: { $0: keyword, $2: function }
+  ThenFinal: { $4: function }
+  EndsLine_reason: { $1: constant }
+  EndsLine_undo: { $2: keyword }
+  EndsLine_stuck: { $4: type }
+  NotOver: { $2: keyword, $3: variable.member }
+
+  Stage_usual: { $1: function }
+  Stage_final: { $1: function }
+  NotDone: { $0: property, $2: property, $3: variable.member }
+  Job_usual: { $1: function }
+  Job_final: { $1: function }
+  ForOne: { $0: property, $1: variable.member }
+  Step: { $1: function }
+  DoneBy: { $0: property, $1: type }
+  Gives: { $0: property, $1: variable.member }
+  Shape_number: { $1: property, $2: type.builtin }
+  Shape_date: { $1: type.builtin }
+  Shape_yesNo: { $1: type.builtin }
+  Shape_list: { $1: type.builtin }
+  UndoLine_by: { $0: property, $2: function }
+  UndoLine_nothing: { $0: property }
+  UndoUnless: { $0: property, $2: property, $3: variable.member }
+  IfItFails: { $0: property, $3: type }
+  Question: { $1: type }
+  OnAnswer_yes: { $0: property, $1: property }
+  OnAnswer_no: { $0: property, $1: property }
+  Approval: { $1: variable.member }
+  ApprovalLine_from: { $0: property, $1: type }
+  ApprovalLine_refused: { $0: property }
+  WaitFor: { $0: keyword, $1: label }
+  Patience_first: { $0: property }
+  Patience_next: { $0: property }
+  Patience_last: { $0: property }
+  Patience_finally: { $0: property }
+  MoreTime: { $1: property }
+  Nudge_remind: { $0: property, $1: type }
+  Nudge_turn: { $0: property, $1: type }
+  goOnUnanswered: property
+  Outcome_on: { $0: property }
+  endThisJob: constant
+  Outcome_back: { $0: property, $1: function }
+  Outcome_first: { $0: property, $1: function, $3: property }
+  Outcome_hand: { $1: type }
+  countApproved: constant
+  countRefused: constant
+  Ending: { $0: property, $1: constant }
+  Tell: { $1: type }
+  WaitUntil_before: { $0: keyword, $4: property, $5: variable.member }
+  WaitUntil_on: { $0: keyword, $2: property, $3: variable.member }
+  Known: variable.member
+  Someone: type
+  Condition_compare: { $1: property, $4: type.builtin }
+  ForEach: { $0: keyword, $1: variable.member, $3: variable.member }
+  ForEachLine_do: { $0: property, $1: function }
+  allAtOnce: property
+  oneAfterAnother: property
+  Every: { $4: label }
+  EveryLine_most: { $0: property, $2: property, $4: property, $6: type }
+
+  During: { $0: property, $1: function }
+  AsksLine_answer: { $0: property }
+  AsksLine_unknown: { $2: property }
+  ifUnknown: property
+  Changes: { $3: variable.member }
+  toADay: property
+  ChangesLine_day: { $2: property }
+  ChangesLine_again: { $4: function }
+  doAgain: property
+  undoTheOld: property
+  ifServiceCannot: property
+  undoTheNew: property
+  Limit: { $0: property, $2: property, $3: variable.member }
+
+  Person: { $1: type }
+  PersonLine_address: { $0: property }
+  PersonLine_fact: { $0: property, $1: variable.member }
+  PersonLine_web: { $0: property }
+  PersonLine_office: { $0: property }
+  PersonLine_approve: { $0: property, $1: variable.member }
+  CanReport: { $0: property, $1: label }
+  Service: { $1: type }
+  ServiceLine_tries: { $0: property, $2: property }
+  ServiceLine_apart: { $1: property }
+  ServiceLine_safe: { $0: property }
+  ServiceLine_unsafe: { $0: property }
+  ServiceLine_unsure: { $2: property, $3: type }
+  ifUnsure: property
+
+  Kept: { $0: property }
+  whatWasDone: property
+  whatWasAsked: property
+  everyMessage: property
+  OnlyIf: { $0: keyword }
+  TimeZone: { $0: keyword }
+  Keep: { $0: keyword, $2: keyword }
+  History: { $0: keyword }
+  Side_above: { $0: property }
+  Side_below: { $0: property }
+  Forget: { $2: keyword, $6: variable.member }
+  HistoryLine_because: { $0: property }
+  HistoryLine_added: { $0: property, $1: function }
+  HistoryLine_dropped: { $0: property, $1: function }
+  HistoryLine_renamed: { $0: property, $1: function }
+  HistoryLine_called: { $0: property, $1: function }
+  underWayDoIt: property
+  underWaySkipIt: property
+  month: number
+  minutes: number
+  hours: number
+  days: number
+  years: number
+  wholeNumber: number
+  workGoesTo: property
+  sentence: string
+  hole: { $1: variable.member }
+  beginsWithRequest: keyword
+  withNoWayBack: keyword
+  ifItEndsEarly: keyword
+  thenUndo: keyword
+  ifAnUndoFails: keyword
+  ifItIsNotOver: keyword
+  askForApproval: keyword
+  atTheSameTime: keyword
+  insideToo: keyword
