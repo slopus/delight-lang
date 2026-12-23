@@ -51,3 +51,4 @@ are in the git history.
 19. Each example explains how much simpler the DSL is than code, by comparing it with the same thing written by hand. The goal is ten times simpler. The numbers are measured and shown as they are, and the text says what an implementor still has to write.
 20. A guide draws the best practices together, such as when to use reducers and when state machines.
 21. The examples look good and are a pleasure to read. This comes before how small they are: someone who knows the domain, but not the language, understands a program in one reading.
+22. A file that is about one thing has no braces around it: a block's name alone on its line, such as `ui supper`, has the rest of the file.

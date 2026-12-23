@@ -320,3 +320,16 @@ test('a check that says nothing the toolkit knows is reported, not ignored', () 
     rmSync(dir, { recursive: true });
   }
 });
+
+test('a block may be the rest of its file', () => {
+  const output = compile('use "delight/store"\n\n/// Doc.\nstore app // note\n\nstate a: Int = 1\nstate b: { c: Int }?\n');
+  assert.deepEqual(output.diagnostics, []);
+  const braces = compile('use "delight/store"\n/// Doc.\nstore app {\nstate a: Int = 1\nstate b: { c: Int }?\n}\n');
+  assert.deepEqual(output.blocks, braces.blocks);
+
+  check('use "delight/store"\nstore app\nstate a: Nope = 1 #> unresolved\nstate a: Int = 1 #> duplicate\n');
+  check('use "delight/store"\nstore app\nstate a: = 1 #> syntax\n');
+  check('use "delight/store"\nnope app #> unknown-keyword\nstate a: Int = 1\n');
+  // A brace that is never closed is still that mistake.
+  check('use "delight/store"\nstore app {\n  state a: Int = 1\n#> syntax');
+});

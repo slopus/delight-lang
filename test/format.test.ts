@@ -132,3 +132,11 @@ test('a definition of its own: usual spacing, and what `format` changes', () => 
   const wrong = define('format: { Item: { $1: joined } }');
   assert.throws(() => format(src(wrong, 'item a->b')), /would change what it means/);
 });
+
+test('a block that is the rest of its file is not indented', () => {
+  check(
+    'use "delight/store"\n///  Doc.\nstore   app   // note\n\n\n\n  state a:Int=1\nstate b:Int=2{persist:true}',
+    'use "delight/store"\n///  Doc.\nstore app // note\n\nstate a: Int = 1\nstate b: Int = 2 { persist: true }\n',
+  );
+  check('use "delight/store"\nstore app', 'use "delight/store"\nstore app\n');
+});

@@ -21,6 +21,8 @@ const field = (name: string, of: Node): Node => ({ t: 'field', name, of });
 
 const text = repeat1(choice(symbol('string'), symbol('_braces'), symbol('_text')));
 
+const rest: Node = { t: 'alias', of: symbol('_rest'), name: 'body' };
+
 export const HOST_SYNTAX: Omit<Syntax, 'highlights'> = {
   extras: ['comment'],
   word: 'name',
@@ -32,9 +34,11 @@ export const HOST_SYNTAX: Omit<Syntax, 'highlights'> = {
       seq(string('use'), field('module', symbol('string')), optional(seq(string('as'), field('alias', symbol('name'))))),
     ],
     ['import', seq(string('import'), field('path', symbol('string')))],
-    ['block', seq(field('keyword', symbol('name')), optional(field('name', symbol('name'))), symbol('body'))],
+    ['block', seq(field('keyword', symbol('name')), optional(field('name', symbol('name'))), choice(symbol('body'), rest))],
 
     ['body', right(seq(string('{'), optional(symbol('content')), optional(string('}'))))],
+    // `ui supper` alone on its line has the rest of the file.
+    ['_rest', right(seq(token('\\n'), optional(symbol('content'))))],
     ['content', right(text)],
     ['_braces', right(seq(string('{'), optional(symbol('_inner')), optional(string('}'))))],
     ['_inner', right(text)],

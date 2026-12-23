@@ -1,47 +1,46 @@
 use "./ui"
+import "app.delight"
 
-ui fields {
-  thing recipe {
-    name is text {
-      at most 80 characters
-    }
+ui fields
 
-    photo is a picture, optional
+thing recipe {
+  name is text {
+    at most 80 characters
+  }
 
-    minutes is a number {
-      label "Time"
-      unit "min"
-      from 1 to 600
-      starts with 30
-    }
+  photo is a picture, optional
 
-    serves is a number {
-      from 1 to 20
-      starts with 4
-    }
+  minutes is a number {
+    label "Time"
+    unit "min"
+    from 1 to 600
+    starts with 30
+  }
 
-    tags are any of {
-      quick
-      vegetarian
-      comfort "Comfort food"
-      baking
-    }
+  serves is a number {
+    from 1 to 20
+    starts with 4
+  }
 
-    ingredients are lines {
-      at most 60 lines
-    }
+  tags are any of {
+    quick
+    vegetarian
+    comfort "Comfort food"
+    baking
+  }
 
-    steps are lines {
-      label "Method"
-      at most 40 lines
-    }
+  ingredients are lines {
+    at most 60 lines
+  }
 
-    favourite is yes or no {
-      starts with no
-      icon heart
-      failed "Your favourites did not change"
-    }
+  steps are lines {
+    label "Method"
+    at most 40 lines
+  }
+
+  favourite is yes or no {
+    starts with no
+    icon heart
+    failed "Your favourites did not change"
   }
 }
-
-import "app.delight"

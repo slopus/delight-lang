@@ -137,15 +137,16 @@ function read(src: string, dir: string, load: (id: string, dir: string) => Defin
       return;
     }
     const definition = modules.get(item['keyword']!) ?? fail(span.start, `\`${item['keyword']}\` is not a module this file uses`);
-    const end = span.end - 1;
     const open = span.end - item['body']!.length;
-    const inner = src.slice(open + 1, end);
-    const body = parse(definition.grammar, inner, definition.start, open + 1);
-    meaning.push(lower(definition.grammar, body, definition.ast, open + 1, src).ast);
+    const braces = src[open] === '{';
+    const from = braces ? open + 1 : open;
+    const end = braces ? span.end - 1 : span.end;
+    const body = parse(definition.grammar, src.slice(from, end), definition.start, from);
+    meaning.push(lower(definition.grammar, body, definition.ast, from, src).ast);
     tokens.push(...between(src, { start: span.start, end: open }, comments));
-    tokens.push({ start: open, end: open + 1, text: '{', kind: 'symbol', opens: true });
-    tokens.push(...tokensOf(body, definition, open + 1));
-    tokens.push({ start: end, end: end + 1, text: '}', kind: 'symbol', closes: true });
+    if (braces) tokens.push({ start: open, end: from, text: '{', kind: 'symbol', opens: true });
+    tokens.push(...tokensOf(body, definition, from));
+    if (braces) tokens.push({ start: end, end: end + 1, text: '}', kind: 'symbol', closes: true });
   });
   // Comments of a block may be another kind than the file's, but Delight's own rule holds in both.
   const definitions = [...modules.values()].map((d) => commentPattern(d.syntax));
@@ -154,14 +155,14 @@ function read(src: string, dir: string, load: (id: string, dir: string) => Defin
 
 /** A block's text has its spaces in it, so it is compared as AST only. */
 function withoutBodies(ast: Record<string, Template>): Record<string, Template> {
-  return { ...ast, body: { $literal: null } };
+  return { ...ast, body: { $literal: null }, rest: { $literal: null } };
 }
 
 /** Where each thing in a file is. */
 function childSpans(match: MatchResult): Span[] {
   const spans: Span[] = [];
   walk(match, (node) => {
-    if (!['Use', 'Import', 'Block'].includes(node.ctorName)) return true;
+    if (!['Use', 'Import', 'Block', 'wholeBlock'].includes(node.ctorName)) return true;
     spans.push({ start: node.source.startIdx, end: node.source.endIdx });
     return false;
   });

@@ -1,74 +1,73 @@
 use "./ui"
+import "app.delight"
 
-ui shopping {
-  screen Shopping {
-    icon basket
+ui shopping
 
-    main button "Add an item" adds an item
+screen Shopping {
+  icon basket
 
-    button "Clear bought items" deletes every bought item {
-      icon check
-      confirm "Clear bought items?" {
-        hint "They leave the list for everyone at home."
-      }
-      failed "The list did not change"
+  main button "Add an item" adds an item
+
+  button "Clear bought items" deletes every bought item {
+    icon check
+    confirm "Clear bought items?" {
+      hint "They leave the list for everyone at home."
     }
-
-    list shopping {
-      title "Shopping list"
-      holds every item
-      group by aisle
-
-      loading "Loading your list"
-      failed "Your list did not load"
-      empty "Nothing to buy" {
-        hint "What you add shows up here."
-        button "Add an item" adds an item
-      }
-    }
+    failed "The list did not change"
   }
 
-  each item {
-    title name
-    detail amount
-    switch bought
-  }
+  list shopping {
+    title "Shopping list"
+    holds every item
+    group by aisle
 
-  form for an item {
-    title "Add an item"
-
-    ask name
-    ask amount
-    ask aisle
-
-    save "Add to the list"
-    failed "The item was not added"
-  }
-
-  thing item {
-    name is text {
-      label "Item"
-      at most 60 characters
-    }
-
-    amount is text, optional {
-      at most 20 characters
-    }
-
-    aisle is one of {
-      produce "Fruit and vegetables"
-      dairy
-      pantry
-      other "Everything else"
-
-      starts with other
-    }
-
-    bought is yes or no {
-      starts with no
-      failed "The item did not change"
+    loading "Loading your list"
+    failed "Your list did not load"
+    empty "Nothing to buy" {
+      hint "What you add shows up here."
+      button "Add an item" adds an item
     }
   }
 }
 
-import "app.delight"
+each item {
+  title name
+  detail amount
+  switch bought
+}
+
+form for an item {
+  title "Add an item"
+
+  ask name
+  ask amount
+  ask aisle
+
+  save "Add to the list"
+  failed "The item was not added"
+}
+
+thing item {
+  name is text {
+    label "Item"
+    at most 60 characters
+  }
+
+  amount is text, optional {
+    at most 20 characters
+  }
+
+  aisle is one of {
+    produce "Fruit and vegetables"
+    dairy
+    pantry
+    other "Everything else"
+
+    starts with other
+  }
+
+  bought is yes or no {
+    starts with no
+    failed "The item did not change"
+  }
+}

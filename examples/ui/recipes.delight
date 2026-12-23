@@ -1,50 +1,49 @@
 use "./ui"
+import "app.delight"
 
-ui recipes {
-  screen Recipes {
-    icon book
+ui recipes
 
-    main button "New recipe" adds a recipe
+screen Recipes {
+  icon book
 
-    list recipes {
-      title "All recipes"
-      holds every recipe
-      show as cards
+  main button "New recipe" adds a recipe
 
-      search in name, ingredients
-      filter by tags
-
-      loading "Loading your recipes"
-      failed "Your recipes did not load"
-      empty "No recipes yet" {
-        hint "Start with one you know by heart."
-        button "New recipe" adds a recipe
-      }
-      no match "No recipe matches" {
-        hint "Try fewer words or another tag."
-      }
-    }
-  }
-
-  list favourites {
-    title "Favourites"
-    holds every favourite recipe
+  list recipes {
+    title "All recipes"
+    holds every recipe
     show as cards
 
-    loading "Loading your favourites"
-    failed "Your favourites did not load"
-    empty "No favourites yet" {
-      hint "Tap the heart on a recipe you love."
-    }
-  }
+    search in name, ingredients
+    filter by tags
 
-  each recipe {
-    picture photo
-    title name
-    detail "{minutes} · serves {serves}"
-    switch favourite
-    opens the recipe
+    loading "Loading your recipes"
+    failed "Your recipes did not load"
+    empty "No recipes yet" {
+      hint "Start with one you know by heart."
+      button "New recipe" adds a recipe
+    }
+    no match "No recipe matches" {
+      hint "Try fewer words or another tag."
+    }
   }
 }
 
-import "app.delight"
+list favourites {
+  title "Favourites"
+  holds every favourite recipe
+  show as cards
+
+  loading "Loading your favourites"
+  failed "Your favourites did not load"
+  empty "No favourites yet" {
+    hint "Tap the heart on a recipe you love."
+  }
+}
+
+each recipe {
+  picture photo
+  title name
+  detail "{minutes} · serves {serves}"
+  switch favourite
+  opens the recipe
+}

@@ -110,9 +110,9 @@ serves is a number {
 <!-- measure -->
 | | Lines | Tokens |
 |---|---:|---:|
-| In Delight | 295 | 737 |
+| In Delight | 289 | 725 |
 | By hand, in TypeScript | 718 | 6336 |
-| **By hand / Delight** | **2.4x** | **8.6x** |
+| **By hand / Delight** | **2.5x** | **8.7x** |
 | The DSL's definition, written once | 916 | 8390 |
 <!-- /measure -->
 

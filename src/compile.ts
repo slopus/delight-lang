@@ -187,7 +187,8 @@ class Program {
     unit.names.push({ prefix, span: meta });
 
     const body = fields['body']!;
-    const offset = body.start + 1;
+    const braces = src[body.start] === '{';
+    const offset = braces ? body.start + 1 : body.start;
     const block: Block = {
       keyword,
       module: definition.module,
@@ -198,7 +199,7 @@ class Program {
     };
     unit.blocks.push(block);
 
-    const match = definition.grammar.match(src.slice(offset, body.end - 1), definition.start);
+    const match = definition.grammar.match(src.slice(offset, braces ? body.end - 1 : body.end), definition.start);
     if (match.failed()) {
       const at = offset + match.getRightmostFailurePosition();
       report({ start: at, end: at }, 'syntax', `expected ${match.getExpectedText()}`, definition.module);
