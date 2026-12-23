@@ -97,6 +97,7 @@ and get the right number of arguments, and attributes are known ones.
 | `{ $number: t }`, `{ $bool: t }` | `t` as a number, a boolean |
 | `{ $concat: [t1, t2] }` | the lists `t1` and `t2` as one list |
 | `{ $has: t }` | whether `t` is not `null`, such as whether an optional `"?"` was written |
+| `{ $words: t }` | the name `t` as people read it: `dueDate` is `Due date` |
 | `{ $duration: t }` | `t` (`30s`) in milliseconds |
 | `{ $object: t }` | `t`, a list of `{key, value}` objects, as one object; a repeated key is reported as `duplicate-key` |
 | `{ $get: t, field: f }` | field `f` of the object `t`, or `null` |
@@ -143,14 +144,17 @@ whose `k` is `v`), or `obj.@keys` (an object's keys).
   namespace: entries     # checks with the same namespace share names
   within: lazy           # names are unique per enclosing lazy, not per block
   declare: data          # declare a symbol of this kind for `ref`
-  export: true           # top-level symbols are visible to other blocks (default)
+  export: true           # top-level symbols are visible to other blocks (default), see below
 ```
 
 A name is a string or a number, such as a status that may be declared once.
 
 Default code `duplicate`. The later one in the source is reported. A top-level
 symbol `n` of block `b` with keyword `k` is visible elsewhere as `k.b.n`
-(`k.n` for a block without a name).
+(`k.n` for a block without a name). With `export: shared`, every block of the
+same module that a file reaches also sees it as `n`, and `n` is declared once
+among them. A program can then be split over files without naming the blocks.
+With `export: false` no other block sees it.
 
 ### `ref`: names that must resolve
 
@@ -160,6 +164,7 @@ symbol `n` of block `b` with keyword `k` is visible elsewhere as `k.b.n`
   to: [type, typeParam]    # kinds of symbol it may resolve to
   builtins: { String: 0, Map: 2 }   # names that always resolve, with their argument count
   arguments: { ref: "args[*]", decl: "params[*]", compare: count }   # see below
+  scope: { of: view, name: about, to: thing }   # see below
   target:                  # extra diagnostics depending on what it resolved to
     - when: { field: kind, equals: eager }
       severity: warning
@@ -169,9 +174,24 @@ symbol `n` of block `b` with keyword `k` is visible elsewhere as `k.b.n`
 
 An undotted name resolves through the scopes of enclosing nodes (from
 `unique ... within`), then the block; a declaration of an expected kind wins
-over one of another kind. A dotted name resolves against the exports of every
+over one of another kind. Names that other blocks share (`export: shared`) come
+last. A dotted name resolves against the exports of every
 block of the file and of the files it imports, directly or through another.
 Codes: `unresolved`, `wrong-kind`, `arguments`.
+
+`scope` looks an undotted name up inside another declaration instead. `of` is one
+kind or a list; the nearest such node counts, the one with the name included. Here a
+name inside a `view` node is one declared `within` the `thing` that the view's
+`about` names, in this block or shared by another:
+
+```yaml
+- { unique: name, on: thing, declare: thing, export: shared }
+- { unique: name, on: field, within: thing, declare: field }
+- { ref: about, on: view, to: thing }
+- { ref: name, on: fieldRef, to: field, scope: { of: view, name: about, to: thing } }
+```
+
+When the `thing` itself does not resolve, only that is reported.
 
 `arguments` compares what the reference gives with what it resolved to:
 

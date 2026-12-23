@@ -130,6 +130,7 @@ const TRANSFORMS = [
   '$get',
   '$has',
   '$concat',
+  '$words',
 ];
 
 function evaluate(t: Template, s: Scope): Lowered {
@@ -184,6 +185,8 @@ function applyTransform(name: string, t: Record<string, Template>, s: Scope): Lo
       return keep(unescape(String(arg.v)));
     case '$number':
       return keep(Number(arg.v));
+    case '$words':
+      return keep(words(String(arg.v)));
     case '$bool':
       return keep(arg.v === true || arg.v === 'true');
     case '$concat': {
@@ -281,6 +284,12 @@ function doc(src: string, offset: number): string | null {
 function unescape(quoted: string): string {
   const inner = quoted.startsWith('"') && quoted.endsWith('"') ? quoted.slice(1, -1) : quoted;
   return inner.replace(/\\(.)/g, (_, c: string) => (c === 'n' ? '\n' : c === 't' ? '\t' : c));
+}
+
+/** A name as people read it: `addItem` is "Add item". */
+function words(name: string): string {
+  const text = name.replace(/_+/g, ' ').replace(/([a-z0-9])([A-Z])/g, (_, a: string, b: string) => `${a} ${b.toLowerCase()}`).trim();
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 function durationMs(text: string): number {
