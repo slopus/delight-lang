@@ -27,8 +27,8 @@ each item {
 }
 ```
 
-This is one tab of **Supper**, an app for a household's recipes, dinners and
-shopping list. It is written in a small language (a DSL) for app UI.
+This is most of one tab of **Supper**, an app for a household's recipes, dinners
+and shopping list. It is written in a small language (a DSL) for app UI.
 [Delight](../../README.md) checks it and turns it into JSON. An *implementor*, a
 program for iOS, Android or the web, reads that JSON and shows the app.
 
