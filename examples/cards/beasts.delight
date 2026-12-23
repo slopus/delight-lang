@@ -1,0 +1,84 @@
+use "./deckbuilder"
+import "beekeeper.delight"
+
+/// Larger enemies. The last two are met only in hard fights.
+deckbuilder beasts
+
+enemy Shrike {
+  has 24 to 28 health
+
+  first turn, Scatter Thorns
+
+  move Scatter Thorns {
+    deal 4 damage
+    add 1 Burr to your discard pile
+    next turn, Dive
+  }
+
+  move Dive {
+    deal 11 damage
+    next turn, Scatter Thorns 50 percent of the time, otherwise Dive
+  }
+}
+
+enemy Hedge Toad {
+  has 32 to 38 health
+
+  first turn, Puff Up
+
+  move Puff Up {
+    gain 9 guard
+    gain 2 Bristles
+    next turn, Tongue
+  }
+
+  move Tongue {
+    deal 8 damage
+    apply 2 Haze
+    next turn, Tongue 30 percent of the time, otherwise Puff Up
+  }
+}
+
+enemy Bear Cub {
+  has 58 to 64 health
+
+  first turn, Sniff
+  the first time below 50 percent health, plan Bawl instead
+
+  move Sniff {
+    does nothing
+    next turn, Swipe
+  }
+
+  move Swipe {
+    deal 12 damage
+    next turn, Swipe 50 percent of the time, otherwise Maul
+  }
+
+  move Maul {
+    deal 5 damage 3 times
+    next turn, Sniff
+  }
+
+  move Bawl {
+    gain 3 Fury
+    next turn, Swipe
+  }
+}
+
+enemy Frost Moth {
+  has 46 to 52 health
+
+  first turn, Snow Dust
+
+  move Snow Dust {
+    apply 2 Haze
+    shuffle 2 Wet Wings into your draw pile
+    next turn, Cold Beat
+  }
+
+  move Cold Beat {
+    deal 9 damage
+    next turn, Cold Beat 40 percent of the time, otherwise Snow Dust
+  }
+}

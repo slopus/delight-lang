@@ -1,0 +1,86 @@
+use "./deckbuilder"
+import "beekeeper.delight"
+
+/// Cards that protect, prepare and trick.
+deckbuilder skills
+
+starting skill Wax Wall {
+  costs 1 energy
+  gain 5 guard, 8 when upgraded
+}
+
+starting skill Poke the Nest {
+  costs 1 energy
+  apply 4 Sting, 6 when upgraded
+}
+
+common skill Net Veil {
+  costs 1 energy
+  gain 7 guard, 10 when upgraded
+  draw 1 card
+}
+
+common skill Thick Smoke {
+  costs 1 energy
+  gain 4 guard, 6 when upgraded
+  apply 1 Haze to all enemies, 2 when upgraded
+}
+
+common skill Gather Pollen {
+  costs 1 energy
+  gain 5 guard
+  gain 2 Pollen, 3 when upgraded
+}
+
+common skill Duck Down {
+  costs 0 energy
+  if any enemy plans to attack, gain 5 guard, 8 when upgraded
+}
+
+uncommon skill Angry Hum {
+  costs 1 energy
+  apply 3 Sting to all enemies, 5 when upgraded
+}
+
+uncommon skill Seal the Cracks {
+  costs 1 energy
+  gain 4 guard for each Pollen you have, 5 when upgraded
+  lose all Pollen
+}
+
+uncommon skill Open the Hive {
+  costs 1 energy
+  add 2 Stray Bee to your hand, 3 when upgraded
+}
+
+uncommon skill Waggle Dance {
+  costs 0 energy
+  gain 1 energy
+  draw 1 card, 2 when upgraded
+  Once
+}
+
+uncommon skill Cold Water {
+  costs 1 energy
+  lose every bad status
+  gain 6 guard, 10 when upgraded
+}
+
+uncommon skill Spoon of Honey {
+  costs 1 energy
+  heal 5 health, 8 when upgraded
+  Once
+}
+
+rare skill Stir It Up {
+  costs 1 energy
+  apply 1 Sting for each Sting on it
+  Once, unless upgraded
+}
+
+rare skill Royal Jelly {
+  costs 2 energy
+  gain 3 Fury, 4 when upgraded
+  Once
+  when upgraded, also Ready
+}

@@ -1,0 +1,98 @@
+use "./defense"
+import "game.delight"
+
+/// Towers made of what lies around in a harbour. An upgrade keeps everything it
+/// does not mention.
+defense harbour
+
+tower Bell {
+  about "Shakes everything near the one it is rung for."
+  costs 90 money
+  reaches 2.5 squares
+  fires every 1.5 seconds
+  hits everything within 1 square of the target
+  deals 16 sound
+  aims at whoever is closest to the goal
+  cannot hit what flies
+
+  upgrade Great Bell {
+    costs 110 money
+    hits everything within 1.5 squares of the target
+    deals 30 sound
+  }
+
+  or upgrade Alarm Bell {
+    costs 100 money
+    leaves Daze, with a chance of 1 in 3
+  }
+}
+
+tower Ice House {
+  about "Leave the door open, and the street slows down."
+  costs 80 money
+  reaches 2 squares
+  fires every second
+  hits everything in reach
+  deals 3 cold
+  leaves Chill
+
+  upgrade Deep Cellar {
+    costs 90 money
+    reaches 2.5 squares
+    leaves Frost
+  }
+
+  or upgrade Hail {
+    costs 110 money
+    deals 14 cold
+  }
+}
+
+tower Harpoon {
+  about "Slow, heavy, and it does not care about shells."
+  costs 120 money
+  reaches 4 squares
+  fires every 2.5 seconds
+  hits one enemy
+  deals 60 iron
+  aims at whoever has the most health
+  ignores armour
+
+  upgrade Long Harpoon {
+    costs 100 money
+    reaches 6 squares
+
+    upgrade Whaler {
+      costs 220 money
+      deals 170 iron
+    }
+  }
+
+  or upgrade Hooks {
+    costs 130 money
+    hits 3 enemies, each within 1.5 squares of the last
+  }
+}
+
+tower Fire Pot {
+  about "Hot oil. Every splash makes it worse."
+  costs 110 money
+  reaches 2.5 squares
+  fires every 1.2 seconds
+  hits everything within 0.8 squares of the target
+  deals 5 fire
+  aims at random
+  leaves Burning
+  cannot hit what flies
+
+  upgrade Oil Cannon {
+    costs 130 money
+    reaches 4 squares
+  }
+
+  or upgrade Bonfire {
+    costs 150 money
+    hits everything within 1.4 squares of the target
+    deals 14 fire
+  }
+}

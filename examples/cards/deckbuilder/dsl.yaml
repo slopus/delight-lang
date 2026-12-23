@@ -1,0 +1,1080 @@
+module: example/deckbuilder
+description: Single-player card battles, played as a run of fights.
+grammar: deckbuilder.ohm
+start: Deckbuilder
+
+# The AST is described in README.md. Words may be left out on the page, never here.
+ast:
+  Deckbuilder:
+    kind: deckbuilder
+    heroes: { $filter: $0, kind: hero }
+    turn: { $single: $0, kind: turn }
+    limits: { $single: $0, kind: limits }
+    levels: { $filter: $0, kind: level }
+    cards: { $filter: $0, kind: card }
+    statuses: { $filter: $0, kind: status }
+    keywords: { $filter: $0, kind: keyword }
+    enemies: { $filter: $0, kind: enemy }
+    keepsakes: { $filter: $0, kind: keepsake }
+    road: { $single: $0, kind: road }
+    pools: { $filter: $0, kind: pool }
+    rewards: { $filter: $0, kind: reward }
+    odds: { $single: $0, kind: odds }
+    rest: { $single: $0, kind: rest }
+    shop: { $single: $0, kind: shop }
+    events: { $filter: $0, kind: event }
+
+  # Who plays, and by what rules.
+  Hero:
+    kind: hero
+    name: $1
+    doc: $doc
+    says: { $single: $3, kind: says, field: words }
+    health: { $single: $3, kind: health, field: value }
+    coins: { $single: $3, kind: coins, field: value, default: 0 }
+    carries: { $filter: $3, kind: carries }
+    deck: { $filter: $3, kind: starts }
+  HeroLine_health: { kind: health, value: $1 }
+  HeroLine_coins: { kind: coins, value: $1 }
+  HeroLine_carries: { kind: carries, keepsake: $1 }
+  HeroLine_card: { kind: starts, amount: $1, card: $2 }
+  Says: { kind: says, words: $1 }
+  Turn: { kind: turn, steps: $2 }
+  Step_energy: { kind: step, do: gain energy, amount: $1 }
+  Step_draw: { kind: step, do: draw, amount: $1 }
+  Step_named: { kind: step, do: $0, amount: null }
+  Limits:
+    kind: limits
+    hand: { $single: $2, kind: hand, field: value }
+    enemies: { $single: $2, kind: enemies, field: value }
+    round: { $single: $2, kind: round, field: value, default: down }
+  Limit_hand: { kind: hand, value: $1 }
+  Limit_enemies: { kind: enemies, value: $1 }
+  Limit_down: { kind: round, value: down }
+  Limit_up: { kind: round, value: up }
+  Level:
+    kind: level
+    name: $1
+    doc: $doc
+    addsTo: $2
+    changes: { $filter: $4, kind: change }
+    adds: { $filter: $4, kind: addToDeck }
+    changesNothing: { $single: $4, kind: nothing, field: value, default: false }
+  Builds: $2
+  LevelLine_nothing: { kind: nothing, value: true }
+
+  # Cards, and the words on them.
+  Card_normal:
+    kind: card
+    name: $2
+    doc: $doc
+    type: $1
+    rarity: $0
+    cost: { $single: $4, kind: cost }
+    keywords: { $filter: $4, kind: has }
+    rules: { $filter: $4, kind: rule }
+    changes: { $filter: $4, kind: change }
+    doesNothing: { $single: $4, kind: nothing, field: value, default: false }
+  Card_burden:
+    kind: card
+    name: $1
+    doc: $doc
+    type: burden
+    rarity: null
+    cost: { $single: $3, kind: cost }
+    keywords: { $filter: $3, kind: has }
+    rules: { $filter: $3, kind: rule }
+    changes: { $filter: $3, kind: change }
+    doesNothing: { $single: $3, kind: nothing, field: value, default: false }
+  doesNothing: { kind: nothing, value: true }
+  Cost_energy:
+    kind: cost
+    energy: $1
+    energyUpgraded: { $or: [{ $get: $3, field: amount }, $1] }
+    upgrades: { $has: $3 }
+    line: $text
+  Cost_never: { kind: cost, energy: null, energyUpgraded: null, upgrades: false, line: $text }
+  Has: { kind: has, keyword: $0, before: true, upgraded: { $or: [$1, true] }, upgrades: { $has: $1 } }
+  Unless: false
+  Upgrade_keyword: { kind: has, keyword: $1, before: false, upgraded: true, upgrades: true }
+  Upgrade_act:
+    kind: rule
+    when: { kind: moment, what: this is played, line: null }
+    if: null
+    do: [$1]
+    upgradedOnly: true
+  Do:
+    kind: rule
+    when: { kind: moment, what: this is played, line: null }
+    if: null
+    do: [$0]
+    upgradedOnly: false
+
+  Status_good:
+    kind: status
+    name: $2
+    doc: $doc
+    good: true
+    rules: { $filter: $4, kind: rule }
+    changes: { $filter: $4, kind: change }
+    waits: { $single: $4, kind: waits, field: value, default: false }
+  Status_bad:
+    kind: status
+    name: $2
+    doc: $doc
+    good: false
+    rules: { $filter: $4, kind: rule }
+    changes: { $filter: $4, kind: change }
+    waits: { $single: $4, kind: waits, field: value, default: false }
+  waits: { kind: waits, value: true }
+  Keyword:
+    kind: keyword
+    name: $1
+    doc: $doc
+    goneWhenPlayed: { $single: $3, kind: played, field: value, default: false }
+    goneWhenHeld: { $single: $3, kind: held, field: value, default: false }
+    startsOnTop: { $single: $3, kind: first, field: value, default: false }
+  KeywordLine_played: { kind: played, value: true }
+  KeywordLine_held: { kind: held, value: true }
+  KeywordLine_first: { kind: first, value: true }
+
+  # What happens by itself.
+  When: { kind: rule, when: $0, if: $1, do: $2, upgradedOnly: false }
+  Condition: $2
+  WhenIt: { kind: rule, when: $0, if: null, do: $1, upgradedOnly: false }
+  If:
+    kind: rule
+    when: { kind: moment, what: this is played, line: null }
+    if: $1
+    do: $2
+    upgradedOnly: false
+  Moment_turn: { kind: moment, what: turn, edge: $1, line: $text }
+  Moment_fight: { kind: moment, what: fight, edge: $1, line: $text }
+  Moment_play: { kind: moment, what: play, type: $1, every: { $literal: 1 }, line: $text }
+  Moment_card: { kind: moment, what: play, type: card, every: { $literal: 1 }, line: $text }
+  Moment_nth: { kind: moment, what: play, type: $2, every: $1, line: $text }
+  Moment_hit: { kind: moment, what: hit, line: $text }
+  Moment_defeated: { kind: moment, what: enemy defeated, line: $text }
+  Moment_held: { kind: moment, what: still held, line: $text }
+  ItsMoment_turn: { kind: moment, what: turn, edge: $1, line: $text }
+  ItsMoment_hit: { kind: moment, what: hit, line: $text }
+  Edge_start: start
+  Edge_end: end
+  Then_one: [$1]
+  Then_many: $1
+  Fact_defeats: { kind: fact, what: this defeats it, line: $text }
+  Fact_plans: { kind: fact, what: any enemy plans to attack, line: $text }
+  Fact_it:
+    kind: fact
+    what: has
+    whose: target
+    atLeast: { $or: [$1, { $literal: 1 }] }
+    of: { $get: $2, field: of }
+    status: { $get: $2, field: status }
+    line: $text
+  Fact_you:
+    kind: fact
+    what: has
+    whose: self
+    atLeast: { $or: [$1, { $literal: 1 }] }
+    of: { $get: $2, field: of }
+    status: { $get: $2, field: status }
+    line: $text
+  AtLeast: $2
+
+  # What a card, a move, a status or a keepsake does.
+  Act_deal:
+    kind: deal
+    amount: $1
+    amountUpgraded: { $or: [{ $get: $4, field: amount }, $1] }
+    times: { $or: [{ $single: $3, kind: times, field: value }, { $literal: 1 }] }
+    timesUpgraded:
+      $or: [{ $get: $4, field: times }, { $single: $3, kind: times, field: value }, { $literal: 1 }]
+    each: { $single: $3, kind: each }
+    to: { $single: $3, kind: to, field: value, default: opponent }
+    upgrades: { $has: $4 }
+    line: $text
+  Act_apply:
+    kind: apply
+    amount: $1
+    amountUpgraded: { $or: [{ $get: $4, field: amount }, $1] }
+    status: $2
+    times: { $or: [{ $single: $3, kind: times, field: value }, { $literal: 1 }] }
+    timesUpgraded:
+      $or: [{ $get: $4, field: times }, { $single: $3, kind: times, field: value }, { $literal: 1 }]
+    each: { $single: $3, kind: each }
+    to: { $single: $3, kind: to, field: value, default: opponent }
+    upgrades: { $has: $4 }
+    line: $text
+  Act_change:
+    kind: $1
+    who: { $or: [$0, self] }
+    amount: $2
+    amountUpgraded: { $or: [{ $get: $5, field: amount }, $2] }
+    of: { $get: $3, field: of }
+    status: { $get: $3, field: status }
+    each: $4
+    upgrades: { $has: $5 }
+    line: $text
+  Act_heal:
+    kind: heal
+    who: { $or: [$0, self] }
+    amount: $2
+    amountUpgraded: { $or: [{ $get: $5, field: amount }, $2] }
+    each: $4
+    upgrades: { $has: $5 }
+    line: $text
+  Act_all:
+    kind: lose all
+    who: { $or: [$0, self] }
+    of: { $get: $2, field: of }
+    status: { $get: $2, field: status }
+    upgrades: false
+    line: $text
+  Act_cleanse: { kind: lose bad statuses, upgrades: false, line: $text }
+  Act_wears: { kind: wears off, amount: $0, status: $1, upgrades: false, line: $text }
+  Act_draw:
+    kind: draw
+    amount: $1
+    amountUpgraded: { $or: [{ $get: $4, field: amount }, $1] }
+    each: $3
+    upgrades: { $has: $4 }
+    line: $text
+  Act_add:
+    kind: add
+    amount: $1
+    amountUpgraded: { $or: [{ $get: $4, field: amount }, $1] }
+    card: $2
+    into: $3
+    upgrades: { $has: $4 }
+    line: $text
+  Act_shuffle:
+    kind: add
+    amount: $1
+    amountUpgraded: { $or: [{ $get: $4, field: amount }, $1] }
+    card: $2
+    into: draw pile
+    upgrades: { $has: $4 }
+    line: $text
+  Act_call: { kind: call, amount: $1, enemy: $2, upgrades: false, line: $text }
+  Actor_it: it
+  Actor_attacker: attacker
+  Actor_side: side
+  Verb_gain: gain
+  Verb_lose: lose
+  Thing_health: { of: health, status: null }
+  Thing_guard: { of: guard, status: null }
+  Thing_energy: { of: energy, status: null }
+  Thing_coins: { of: coins, status: null }
+  Thing_status: { of: status, status: $0 }
+  Place_hand: hand
+  Place_discard: discard pile
+  Detail_all: { kind: to, value: all enemies }
+  Detail_random: { kind: to, value: random enemy }
+  Detail_attacker: { kind: to, value: attacker }
+  Detail_each: $0
+  Detail_times: { kind: times, value: $0 }
+  Each_it: { kind: each, of: { $get: $1, field: of }, status: { $get: $1, field: status }, whose: target }
+  Each_you: { kind: each, of: { $get: $1, field: of }, status: { $get: $1, field: status }, whose: self }
+  NewAmount_times: { amount: null, times: $1 }
+  NewAmount_amount: { amount: $1, times: null }
+
+  # Rules that are different while something is there.
+  Change_dealt:
+    kind: change
+    what: damage dealt
+    amount: { $get: $2, field: amount }
+    amountUpgraded: { $or: [{ $get: $5, field: amount }, { $get: $2, field: amount }] }
+    unit: { $get: $2, field: unit }
+    direction: { $get: $2, field: direction }
+    each: $4
+    upgrades: { $has: $5 }
+    line: $text
+  Change_enemies:
+    kind: change
+    what: damage by enemies
+    amount: { $get: $1, field: amount }
+    amountUpgraded: { $get: $1, field: amount }
+    unit: { $get: $1, field: unit }
+    direction: { $get: $1, field: direction }
+    each: null
+    upgrades: false
+    line: $text
+  Change_taken:
+    kind: change
+    what: damage taken
+    amount: { $get: $1, field: amount }
+    amountUpgraded: { $get: $1, field: amount }
+    unit: { $get: $1, field: unit }
+    direction: { $get: $1, field: direction }
+    each: null
+    upgrades: false
+    line: $text
+  Change_draw:
+    kind: change
+    what: cards drawn
+    amount: $1
+    amountUpgraded: { $or: [{ $get: $5, field: amount }, $1] }
+    unit: points
+    direction: more
+    each: null
+    upgrades: { $has: $5 }
+    line: $text
+  Change_energy:
+    kind: change
+    what: energy gained
+    amount: $1
+    amountUpgraded: { $or: [{ $get: $5, field: amount }, $1] }
+    unit: points
+    direction: more
+    each: null
+    upgrades: { $has: $5 }
+    line: $text
+  Change_offers:
+    kind: change
+    what: cards to choose from
+    amount: $1
+    amountUpgraded: $1
+    unit: points
+    direction: more
+    each: null
+    upgrades: false
+    line: $text
+  Change_rests:
+    kind: change
+    what: healing at rests
+    amount: { $get: $1, field: amount }
+    amountUpgraded: { $get: $1, field: amount }
+    unit: { $get: $1, field: unit }
+    direction: { $get: $1, field: direction }
+    each: null
+    upgrades: false
+    line: $text
+  Change_shops:
+    kind: change
+    what: prices in shops
+    amount: { $get: $1, field: amount }
+    amountUpgraded: { $get: $1, field: amount }
+    unit: { $get: $1, field: unit }
+    direction: { $get: $1, field: direction }
+    each: null
+    upgrades: false
+    line: $text
+  Change_health:
+    kind: change
+    what: health of enemies
+    amount: { $get: $1, field: amount }
+    amountUpgraded: { $get: $1, field: amount }
+    unit: { $get: $1, field: unit }
+    direction: { $get: $1, field: direction }
+    each: null
+    upgrades: false
+    line: $text
+  Change_guard:
+    kind: change
+    what: guard is kept
+    amount: null
+    amountUpgraded: null
+    unit: null
+    direction: null
+    each: null
+    upgrades: false
+    line: $text
+  By_percent: { amount: $0, unit: percent, direction: $2 }
+  By_points: { amount: $0, unit: points, direction: $1 }
+  MoreOrLess_more: more
+  MoreOrLess_less: less
+
+  # Enemies.
+  Enemy_normal:
+    kind: enemy
+    name: $1
+    doc: $doc
+    boss: false
+    health: { $single: $3, kind: health, field: value }
+    first: { $single: $3, kind: first }
+    below: { $filter: $3, kind: below }
+    moves: { $filter: $3, kind: move }
+  Enemy_boss:
+    kind: enemy
+    name: $1
+    doc: $doc
+    boss: true
+    health: { $single: $3, kind: health, field: value }
+    first: { $single: $3, kind: first }
+    below: { $filter: $3, kind: below }
+    moves: { $filter: $3, kind: move }
+  EnemyLine_health: { kind: health, value: $1 }
+  EnemyLine_first: { kind: first, picks: $2 }
+  EnemyLine_below: { kind: below, percent: $1, move: $6 }
+  Move:
+    kind: move
+    name: $1
+    doc: $doc
+    does: { $filter: $3, kind: does, field: effect }
+    doesNothing: { $single: $3, kind: nothing, field: value, default: false }
+    next: { kind: next, after: $1, picks: { $single: $3, kind: next, field: picks, default: [] } }
+  MoveLine_next: { kind: next, picks: $2 }
+  MoveDo: { kind: does, effect: $0 }
+  Pick_chances: { $concat: [[$0], $1, [{ kind: pick, move: $4, percent: null }]] }
+  Pick_always: [{ kind: pick, move: $0, percent: { $literal: 100 } }]
+  OtherChance: $1
+  Chance: { kind: pick, move: $0, percent: $1 }
+  Range_between: { kind: range, from: $0, to: $2 }
+  Range_exactly: { kind: range, from: $0, to: $0 }
+
+  Keepsake_starting:
+    kind: keepsake
+    name: $2
+    doc: $doc
+    rarity: starting
+    rules: { $filter: $4, kind: rule }
+    changes: { $filter: $4, kind: change }
+  Keepsake_special:
+    kind: keepsake
+    name: $2
+    doc: $doc
+    rarity: special
+    rules: { $filter: $4, kind: rule }
+    changes: { $filter: $4, kind: change }
+  Keepsake_normal:
+    kind: keepsake
+    name: $1
+    doc: $doc
+    rarity: normal
+    rules: { $filter: $3, kind: rule }
+    changes: { $filter: $3, kind: change }
+
+  # The run.
+  Road: { kind: road, stops: $2 }
+  Stop: { kind: stop, visits: { $concat: [[$0], $1] } }
+  OrVisit: $1
+  Visit_fight: { kind: visit, what: { $get: $1, field: one }, fights: { $get: $1, field: many } }
+  Fight_easy: { one: easy fight, many: easy fights }
+  Fight_hard: { one: hard fight, many: hard fights }
+  Fight_last: { one: last fight, many: last fights }
+  Fight_normal: { one: fight, many: fights }
+  Visit_event: { kind: visit, what: event, fights: null }
+  Visit_rest: { kind: visit, what: rest, fights: null }
+  Visit_shop: { kind: visit, what: shop, fights: null }
+  Pool: { kind: pool, fights: $0, groups: $2 }
+  Fights_easy: easy fights
+  Fights_hard: hard fights
+  Fights_last: last fights
+  Fights_normal: fights
+  Group: { kind: group, enemies: { $concat: [[$0], $1] } }
+  AnotherEnemy: $1
+  Reward: { kind: reward, after: { $get: $2, field: one }, gives: $4 }
+  RewardLine_coins: { kind: gift, what: coins, amount: $1 }
+  RewardLine_cards: { kind: gift, what: card, from: $1 }
+  RewardLine_keepsake: { kind: gift, what: keepsake }
+  Odds: { kind: odds, picks: { $concat: [$2, [$3]] } }
+  Odd: { kind: odd, rarity: $0, percent: $1 }
+  Otherwise: { kind: odd, rarity: $1, percent: null }
+  Rest: { kind: rest, name: rest, choices: $2 }
+  Shop:
+    kind: shop
+    name: shop
+    cards: { $filter: $2, kind: shelf }
+    keepsakes: { $filter: $2, kind: keepsakeShelf }
+    removes: { $single: $2, kind: removal }
+  ShopLine_cards: { kind: shelf, count: $1, rarity: $2, price: $6 }
+  ShopLine_keepsakes: { kind: keepsakeShelf, count: $1, price: $5 }
+  ShopLine_removes: { kind: removal, price: $5 }
+  Event:
+    kind: event
+    name: $1
+    doc: $doc
+    says: { $single: $3, kind: says, field: words }
+    choices: { $filter: $3, kind: choice }
+  Choice:
+    kind: choice
+    words: $1
+    costs: { $single: $3, kind: costs, field: value, default: 0 }
+    gives: { $filter: $3, kind: outcome }
+  ChoiceLine_costs: { kind: costs, value: $1 }
+  Outcome_part: { kind: outcome, do: heal percent, amount: $1 }
+  Outcome_heal: { kind: outcome, do: heal, amount: $1 }
+  Outcome_lose: { kind: outcome, do: lose health, amount: $1 }
+  Outcome_coins: { kind: outcome, do: gain coins, amount: $1 }
+  Outcome_remove: { kind: outcome, do: remove cards, amount: $1 }
+  Outcome_upgrade: { kind: outcome, do: upgrade cards, amount: $1 }
+  Outcome_keepsake: { kind: outcome, do: find a random keepsake }
+  Outcome_find: { kind: outcome, do: find, keepsake: $1 }
+  Outcome_fight: { kind: outcome, do: fight, enemies: { $get: $1, field: enemies } }
+  Outcome_chance: { kind: outcome, do: chance, percent: $0, then: $3, otherwise: $7 }
+  Outcome_add: { kind: outcome, do: add to deck, amount: $1, card: $2 }
+  Outcome_nothing: { kind: outcome, do: nothing }
+  AddToDeck: { kind: addToDeck, amount: $1, card: $2 }
+
+  wholeNumber: { $number: $text }
+  nth: { $number: $0 }
+
+checks:
+  # Names. Every file of a program shares them, and no two things have the same one.
+  - { unique: name, on: card, namespace: names, declare: card, export: shared }
+  - { unique: name, on: status, namespace: names, declare: status, export: shared }
+  - { unique: name, on: keyword, namespace: names, declare: keyword, export: shared }
+  - { unique: name, on: enemy, namespace: names, declare: enemy, export: shared }
+  - { unique: name, on: keepsake, namespace: names, declare: keepsake, export: shared }
+  - { unique: name, on: hero, namespace: names, declare: hero, export: shared }
+  - { unique: name, on: level, declare: level, export: shared }
+  - { unique: name, on: event, declare: event, export: shared }
+  - { unique: name, on: [rest, shop], namespace: places, declare: place, export: shared }
+  - { unique: fights, on: pool, declare: fights, export: shared }
+  - { unique: after, on: reward, declare: reward, export: shared }
+  - { unique: rarity, on: odd, declare: rarity, export: shared }
+  - { unique: name, on: move, within: enemy, declare: move }
+  - { unique: words, on: choice, within: [event, rest] }
+  - { unique: do, on: step }
+  - { unique: keyword, on: has, within: card }
+  - { unique: rarity, on: shelf }
+
+  - { ref: keepsake, on: carries, to: keepsake }
+  - { ref: keepsake, on: outcome, to: keepsake }
+  - { ref: card, on: [starts, add, addToDeck, outcome], to: card }
+  - { ref: enemy, on: call, to: enemy }
+  - { ref: "enemies[*]", on: [group, outcome], to: enemy }
+  - { ref: addsTo, on: level, to: level }
+  - { ref: move, on: [pick, below], to: move, message: "this enemy has no move `{value}`" }
+  - { ref: status, on: [gain, lose, lose all, wears off, each, fact], to: status }
+  - ref: status
+    on: apply
+    to: status
+    target:
+      - when: { field: good, equals: true }
+        severity: warning
+        code: helps-them
+        message: "`{value}` is a good status, and this gives it to the other side"
+  - ref: keyword
+    on: has
+    to: keyword
+    code: unexplained
+    message: "nothing says what `{value}` means: add `keyword {value} {{ ... }}`"
+
+  # Everything in the game can be met.
+  - unused: name
+    on: card
+    when: { any: [{ field: rarity, equals: special }, { field: type, equals: burden }] }
+    by: { on: [starts, add, addToDeck, outcome] }
+    code: nobody-gets
+    message: "nothing gives `{name}` to the player"
+  - unused: name
+    on: card
+    when: { field: rarity, equals: starting }
+    by: { on: starts }
+    code: nobody-gets
+    message: "no hero starts with `{name}`"
+  - ref: rarity
+    on: [card, shelf]
+    when: { field: rarity, in: [common, uncommon, rare] }
+    to: rarity
+    code: nobody-gets
+    message: "`each card to choose from` is never {value}"
+  - unused: rarity
+    on: odd
+    by: { on: card }
+    code: no-such-card
+    message: "there is no {rarity} card"
+  - unused: name
+    on: keepsake
+    when: { field: rarity, equals: starting }
+    by: { on: carries }
+    code: nobody-gets
+    message: "no hero carries `{name}`"
+  - unused: name
+    on: keepsake
+    when: { field: rarity, equals: special }
+    by: { on: outcome }
+    code: nobody-gets
+    message: "no event gives `{name}`"
+  - unused: name
+    on: status
+    by: { on: [apply, gain] }
+    code: never-applied
+    message: "nothing gives anyone `{name}`"
+  - unused: name
+    on: status
+    when: { field: waits, equals: true }
+    by: { on: [each, fact] }
+    code: no-effect
+    message: "`{name}` waits for a card that uses it, and there is none"
+  - { unused: name, on: keyword, by: { on: has }, message: "no card says `{name}`" }
+  - unused: name
+    on: enemy
+    by: { on: [group, outcome, call] }
+    code: never-met
+    message: "`{name}` is in no fight: add it to `fights`"
+  - unused: fights
+    on: pool
+    by: { on: visit }
+    code: never-met
+    message: "the road never comes to one of these"
+  - ref: fights
+    on: visit
+    to: fights
+    code: nothing-there
+    message: "nothing says who is there: add `{value} {{ ... }}`"
+  - ref: what
+    on: visit
+    when: { field: what, in: [easy fight, fight, hard fight] }
+    to: reward
+    code: no-reward
+    message: "nothing says what the player gets `after` a `{value}`"
+  - ref: what
+    on: visit
+    when: { field: what, in: [rest, shop] }
+    to: place
+    code: nothing-there
+    message: "nothing says what a {value} is: add `every {value} {{ ... }}`"
+
+  # Everything does something.
+  - assert:
+      any:
+        - { field: rules, exists: true }
+        - { field: changes, exists: true }
+        - { field: doesNothing, equals: true }
+        - { field: waits, equals: true }
+    on: [card, status, keepsake]
+    at: name
+    code: no-effect
+    message: "`{name}` has no effect"
+  - assert:
+      any: [{ field: goneWhenPlayed, equals: true }, { field: goneWhenHeld, equals: true }, { field: startsOnTop, equals: true }]
+    on: keyword
+    at: name
+    code: no-effect
+    message: "`{name}` has no effect"
+  - assert: { any: [{ field: does, exists: true }, { field: doesNothing, equals: true }] }
+    on: move
+    at: name
+    code: no-effect
+    message: "`{name}` has no effect: if that is meant, add `does nothing`"
+  - assert:
+      any: [{ field: changes, exists: true }, { field: adds, exists: true }, { field: changesNothing, equals: true }]
+    on: level
+    at: name
+    code: no-effect
+    message: "`{name}` has no effect: if that is meant, add `changes nothing`"
+  - assert: { all: [{ field: rules, exists: false }, { field: changes, exists: false }] }
+    on: [card, status]
+    when: { any: [{ field: doesNothing, equals: true }, { field: waits, equals: true }] }
+    at: name
+    code: does-something
+    message: "`{name}` says that it does nothing, and then does something"
+  - assert: { field: does, exists: false }
+    on: move
+    when: { field: doesNothing, equals: true }
+    at: name
+    code: does-something
+    message: "`{name}` says that it does nothing, and then does something"
+  - assert: { field: amount, min: 1 }
+    on: [deal, apply, gain, lose, heal, draw, add, call, wears off, step, change]
+    unless: { field: amount, missing: true }
+    at: amount
+    code: no-effect
+    message: "0 is no effect"
+
+  # Costs and upgrades.
+  - assert: { field: cost, missing: false }
+    on: card
+    at: name
+    code: needs-cost
+    message: "`{name}` has no cost: add `costs 1 energy` or `cannot be played`"
+  - assert:
+      any:
+        - { field: cost.upgrades, equals: true }
+        - { field: "keywords[upgrades=true]", exists: true }
+        - { field: "rules[upgradedOnly=true]", exists: true }
+        - { field: "rules[*].do[upgrades=true]", exists: true }
+        - { field: "changes[upgrades=true]", exists: true }
+    on: card
+    when: { field: rarity, in: [starting, common, uncommon, rare] }
+    at: name
+    code: same-upgraded
+    message: "`{name}` is the same when upgraded"
+  - assert:
+      all:
+        - { field: cost.upgrades, equals: false }
+        - { field: "keywords[upgrades=true]", exists: false }
+        - { field: "rules[upgradedOnly=true]", exists: false }
+        - { field: "rules[*].do[upgrades=true]", exists: false }
+        - { field: "changes[upgrades=true]", exists: false }
+    on: card
+    when: { field: type, equals: burden }
+    at: name
+    code: no-upgrades
+    message: "a burden is never upgraded"
+  - assert: { field: upgrades, equals: false }
+    on: [deal, apply, gain, lose, heal, draw, add, change]
+    within: [status, enemy, keepsake, level]
+    code: no-upgrades
+    message: "only cards are upgraded"
+  - assert:
+      not: { any: [{ field: line, matches: '^\D*(\d+)\b[^]*,\s*\1\s+when upgraded$' }, { field: line, matches: '\b(\d+)\s+times,\s*\1\s+times when upgraded$' }] }
+    on: [cost, deal, apply, gain, lose, heal, draw, add, change]
+    code: same-upgraded
+    message: "the upgrade changes nothing: it is the same number"
+
+  # A line stands where it can mean something.
+  - assert:
+      all: [{ field: changes, exists: false }, { field: "rules[*].when", exists: true }, { field: "rules[*].when.what", in: [this is played, still held] }]
+    on: card
+    when: { all: [{ field: type, in: [attack, skill, burden] }, { any: [{ field: rules, exists: true }, { field: changes, exists: true }] }] }
+    at: name
+    code: only-habits
+    message: "`{name}` is gone once it is played, so it cannot wait for anything: make it a habit"
+  - assert: { not: { field: when.what, equals: fight } }
+    on: rule
+    within: card
+    at: when
+    code: wrong-place
+    message: "a card is not in play when a fight starts or ends: a keepsake is"
+  - assert: { not: { field: when.what, equals: still held } }
+    on: rule
+    within: keepsake
+    at: when
+    code: wrong-place
+    message: "a keepsake is never in the hand"
+  - assert: { not: { any: [{ field: "do[to=opponent]", exists: true }, { field: "do[*].each.whose", equals: target }] } }
+    on: rule
+    unless: { field: when.what, equals: this is played }
+    at: "do[*]"
+    code: to-whom
+    message: "nobody chose an enemy here: say `to all enemies`, `to a random enemy` or `to the attacker`"
+  - assert: { not: { any: [{ field: "do[to=attacker]", exists: true }, { field: "do[who=attacker]", exists: true }] } }
+    on: rule
+    unless: { field: when.what, equals: hit }
+    at: "do[*]"
+    code: to-whom
+    message: "there is an attacker only in a line with `whenever ... hit`"
+  - assert: { not: { field: who, equals: it } }
+    on: [gain, lose, heal, lose all]
+    within: [enemy, keepsake]
+    at: who
+    code: to-whom
+    message: "write this without `it`: what a move or a keepsake gains or loses is its owner's"
+  - assert:
+      not:
+        any:
+          - { field: "do[who=it]", exists: true }
+          - { field: if.whose, equals: target }
+          - { field: if.what, equals: this defeats it }
+    on: rule
+    within: [card, keepsake]
+    unless: { field: when.what, equals: this is played }
+    code: to-whom
+    message: "nobody chose an enemy here, so there is no `it`"
+  - assert: { not: { field: of, in: [energy, coins] } }
+    on: [gain, lose, lose all]
+    within: [card, keepsake]
+    when: { field: who, in: [it, attacker] }
+    at: of
+    code: wrong-place
+    message: "enemies have no {of}"
+  - assert: { not: { field: who, equals: side } }
+    on: [gain, lose, heal, lose all]
+    within: [card, keepsake, status]
+    at: who
+    code: to-whom
+    message: "only the moves of enemies have a side"
+  - assert: { not: { field: who, equals: attacker } }
+    on: [gain, lose, heal, lose all]
+    within: enemy
+    at: who
+    code: to-whom
+    message: "a move has no attacker"
+  - assert: { field: to, equals: opponent }
+    on: [deal, apply]
+    within: enemy
+    at: to
+    code: to-whom
+    message: "a move is always aimed at the player"
+  - assert: { field: "rules[*].do[kind=deal]", exists: true }
+    on: card
+    # Some `if` is neither of the other two.
+    when:
+      all:
+        - { field: "rules[*].if.what", exists: true }
+        - { not: { field: "rules[*].if.what", in: [has, any enemy plans to attack] } }
+    at: name
+    code: to-whom
+    message: "`{name}` deals no damage, so it defeats nobody"
+  - assert: { not: { field: of, in: [energy, coins] } }
+    on: [gain, lose, lose all]
+    within: [enemy, status]
+    at: of
+    code: wrong-place
+    message: "enemies have no {of}"
+  - assert: { field: kind, missing: true }
+    on: draw
+    within: [enemy, status]
+    code: wrong-place
+    message: "enemies draw no cards"
+  - assert: { field: kind, missing: true }
+    on: call
+    within: [card, keepsake, status]
+    code: wrong-place
+    message: "only enemies call others"
+  - assert: { not: { field: of, equals: health } }
+    on: gain
+    at: of
+    code: say-heal
+    message: "write `heal`, which stops at full health"
+  - assert: { field: what, in: [damage dealt, damage taken] }
+    on: change
+    within: status
+    code: wrong-place
+    message: "a status changes only the damage of hits"
+  - assert: { field: what, in: [damage dealt, cards drawn, energy gained, guard is kept] }
+    on: change
+    within: card
+    code: wrong-place
+    message: "a habit lasts for one fight: a keepsake can do this"
+  - assert: { not: { field: what, equals: damage taken } }
+    on: change
+    within: [keepsake, level]
+    code: wrong-place
+    message: "`to it` is about whoever has a status"
+  - assert: { field: what, in: [damage by enemies, health of enemies, healing at rests, prices in shops] }
+    on: change
+    within: level
+    unless: { field: what, equals: damage taken }
+    code: wrong-place
+    message: "a level changes enemies, rests and shops"
+
+  # Enemies always know what to do next.
+  - assert: { field: health, missing: false }
+    on: [enemy, hero]
+    at: name
+    code: needs-health
+    message: "`{name}` has no health"
+  - assert: { field: first, missing: false }
+    on: enemy
+    at: name
+    code: stuck
+    message: "`{name}` does not know how to begin: add `first turn, ...`"
+  - assert: { field: next.picks, exists: true }
+    on: move
+    at: name
+    code: stuck
+    message: "after `{name}` this enemy is stuck: add `next turn, ...`"
+  - unused: name
+    on: move
+    by: { on: [pick, below] }
+    code: never-used
+    message: "this enemy never does `{name}`"
+  - assert: { field: percent, min: 1, max: 99 }
+    on: [pick, below, odd, outcome]
+    unless: { any: [{ field: percent, missing: true }, { field: percent, equals: 100 }] }
+    at: percent
+    code: no-chance
+    message: "a chance is from 1 to 99 percent"
+
+  # The rules, and the run.
+  - assert: { field: deck, exists: true }
+    on: hero
+    at: name
+    code: needs-cards
+    message: "`{name}` starts with no cards"
+  - assert:
+      all:
+        - { field: "steps[do=gain energy]", exists: true }
+        - { field: "steps[do=draw]", exists: true }
+        - { field: "steps[do=everything at the start of your turn]", exists: true }
+        - { field: "steps[do=play cards]", exists: true }
+        - { field: "steps[do=everything at the end of your turn]", exists: true }
+        - { field: "steps[do=enemies take their turns, from left to right]", exists: true }
+    on: turn
+    code: needs-step
+    message: "a turn needs `gain ... energy`, `draw ... cards`, `everything at the start of your turn`, `play cards`, `everything at the end of your turn` and `enemies take their turns, from left to right`"
+  - assert: { all: [{ field: hand, missing: false }, { field: enemies, missing: false }] }
+    on: limits
+    code: needs-limit
+    message: "say how many cards you `hold at most` and how many enemies you `face at most`"
+  - assert: { field: says, missing: false }
+    on: event
+    at: name
+    code: needs-words
+    message: "`{name}` does not say what the player sees: add `says`"
+  - assert: { field: "choices[costs=0]", exists: true }
+    on: [event, rest]
+    at: name
+    code: no-way-out
+    message: "a player without coins cannot leave: add a choice that costs nothing"
+  - assert: { field: gives, exists: true }
+    on: choice
+    at: words
+    code: no-effect
+    message: "this choice has no effect: if that is meant, add `nothing happens`"
+
+# What a name stands for has the same colour everywhere: cards, keepsakes and people
+# are types, statuses and keywords are labels, moves are functions.
+highlight:
+  wholeNumber: number
+  nth: number
+  rarity: attribute
+  cardType: keyword
+  Fight_easy: { $0: keyword }
+  Fight_hard: { $0: keyword }
+  Fight_last: { $0: keyword }
+  Fight_normal: { $0: keyword }
+  cards: property
+  Hero: { $1: type }
+  HeroLine_carries: { $1: type }
+  HeroLine_card: { $2: type }
+  Level: { $1: type }
+  Builds: { $2: type }
+  Card_normal: { $2: type }
+  Card_burden: { $1: type }
+  Has: { $0: label }
+  Upgrade_keyword: { $1: label }
+  Status_good: { $2: label }
+  Status_bad: { $2: label }
+  Keyword: { $1: label }
+  Thing_status: { $0: label }
+  Act_apply: { $2: label }
+  Act_wears: { $1: label }
+  Act_add: { $2: type }
+  Act_shuffle: { $2: type }
+  Act_call: { $2: type }
+  Enemy_normal: { $1: type }
+  Enemy_boss: { $1: type }
+  EnemyLine_below: { $2: property, $3: property, $5: property, $6: function, $7: property }
+  Move: { $1: function }
+  Pick_chances: { $3: property, $4: function }
+  Pick_always: { $0: function }
+  Chance: { $0: function }
+  Range_between: { $1: property }
+  Keepsake_starting: { $0: attribute, $2: type }
+  Keepsake_special: { $0: attribute, $2: type }
+  Keepsake_normal: { $1: type }
+  Group: { $0: type }
+  AnotherEnemy: { $1: type }
+  Outcome_find: { $1: type }
+  AddToDeck: { $2: type }
+  Outcome_add: { $2: type }
+  Event: { $1: type }
+
+  # The first word of a line stands out, and the rest of it is quiet.
+  HeroLine_health: { $2: property }
+  HeroLine_coins: { $2: property }
+  Step_energy: { $2: property }
+  Limit_enemies: { $2: property }
+  Cost_energy: { $2: property }
+  Moment_card: { $1: property }
+  Moment_nth: { $0: property }
+  Edge_start: { $0: property }
+  Edge_end: { $0: property }
+  AtLeast: { $0: property, $1: property }
+  Act_deal: { $2: property }
+  Act_heal: { $1: property, $3: property }
+  Actor_it: { $0: property }
+  Thing_health: { $0: property }
+  Thing_guard: { $0: property }
+  Thing_energy: { $0: property }
+  Thing_coins: { $0: property }
+  Detail_times: { $1: property }
+  Change_dealt: { $3: property }
+  Change_enemies: { $2: property }
+  Change_taken: { $2: property }
+  Change_draw: { $2: property }
+  Change_energy: { $2: property, $3: property }
+  Change_offers: { $2: property }
+  Change_rests: { $2: property }
+  Change_health: { $2: property }
+  By_percent: { $1: property }
+  MoreOrLess_more: { $0: property }
+  MoreOrLess_less: { $0: property }
+  EnemyLine_health: { $2: property }
+  OrVisit: { $0: property }
+  Visit_fight: { $0: property }
+  Visit_event: { $0: property, $1: property }
+  Visit_rest: { $0: property, $1: property }
+  Visit_shop: { $0: property, $1: property }
+  Fights_easy: { $0: keyword }
+  Fights_hard: { $0: keyword }
+  Fights_last: { $0: keyword }
+  Fights_normal: { $0: keyword }
+  Reward: { $1: property }
+  RewardLine_coins: { $2: property }
+  ShopLine_cards: { $5: property }
+  ShopLine_keepsakes: { $2: property, $4: property }
+  ShopLine_removes: { $1: property, $2: property, $4: property, $6: property }
+  ChoiceLine_costs: { $2: property }
+  Outcome_heal: { $2: property }
+  Outcome_lose: { $2: property }
+  Outcome_coins: { $2: property }
+
+  # Whole phrases.
+  phase: property
+  everyTurn: keyword
+  everyFight: keyword
+  startsWith: property
+  holdAtMost: property
+  faceAtMost: property
+  roundDown: property
+  roundUp: property
+  addsTo: property
+  changesNothing: property
+  cannotBePlayed: property
+  doesNothing: keyword
+  unlessUpgraded: attribute
+  whenUpgraded: attribute
+  timesWhenUpgraded: attribute
+  waits: property
+  afterPlaying: property
+  stillHeld: property
+  untilNextFight: property
+  startsOnTop: property
+  at: property
+  ofYourTurn: property
+  ofItsTurn: property
+  ofEveryFight: property
+  wheneverYouPlay: property
+  youPlayInTurn: property
+  wheneverYouAreHit: property
+  wheneverItIsHit: property
+  wheneverDefeated: property
+  thisDefeatsIt: property
+  anyEnemyPlans: property
+  itHas: property
+  youHave: property
+  loseAll: keyword
+  loseBadStatuses: keyword
+  wearsOff: property
+  theAttacker: property
+  everyoneOnItsSide: property
+  toYourHand: property
+  toYourDiscardPile: property
+  toYourDeck: property
+  intoDrawPile: property
+  toAllEnemies: property
+  toRandomEnemy: property
+  toTheAttacker: property
+  toIt: property
+  onIt: property
+  forEach: property
+  hitsDeal: property
+  enemyHitsDeal: property
+  chooseFrom: property
+  afterEveryFight: property
+  restsHeal: property
+  shopsCost: property
+  enemiesHave: property
+  keepYourGuard: property
+  firstTurn: keyword
+  nextTurn: keyword
+  theFirstTimeBelow: keyword
+  percentOfTheTime: property
+  theRoad: keyword
+  chooseOneOf: keyword
+  orNone: property
+  findRandomKeepsake: keyword
+  eachCardIs: keyword
+  everyRest: keyword
+  everyShop: keyword
+  coinsEach: property
+  ofYourFullHealth: property
+  nothingHappens: property
+  alsoUpgraded: attribute
