@@ -14,7 +14,7 @@ Every project requirement must be documented in `INPUTS.md`.
 - `dsl/base/`: the grammar and mapping every DSL extends.
 - `dsl/<module>/`: one definition per DSL: `<module>.ohm`, `dsl.yaml` and
   `README.md`, the module's spec.
-- `examples/`: `.delight` files with their expected `.json` and `.yaml`;
+- `examples/`: `.delight` files, and the `.json` and `.yaml` expected for each program;
   `examples/flags/` is a definition outside `dsl/`.
 - `happy/`: Happy's API (`happy/api/`) and its desktop app's state
   (`happy/desktop/`), described with the DSLs. They must compile without
