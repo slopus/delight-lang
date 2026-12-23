@@ -1,0 +1,861 @@
+module: acme/team
+description: A team of AI agents, what each may do, and what happens when things go wrong.
+grammar: team.ohm
+start: Team
+
+# Every line of a block becomes `{ kind, value }`, and the block picks its lines
+# by kind. A line given twice is reported as `duplicate`.
+ast:
+  Team:
+    agents: { $filter: $0, kind: agent }
+    starts: { $filter: $0, kind: start }
+    tools: { $filter: $0, kind: tool }
+    people: { $filter: $0, kind: person }
+    reviewers: { $filter: $0, kind: reviewer }
+    questions: { $filter: $0, kind: question }
+    modes: { $filter: $0, kind: mode }
+    workplaces: { $filter: $0, kind: workplace }
+    guards: { $filter: $0, kind: guard }
+    instructions: { $filter: $0, kind: instructions }
+    memories: { $filter: $0, kind: memory }
+    longConversation: { $single: $0, kind: longConversation }
+    models: { $filter: $0, kind: model }
+    saveProgressAfter: { $single: $0, kind: progress, field: value }
+    restart: { $single: $0, kind: restart }
+    modelRetry: { $single: $0, kind: modelRetry }
+    toolRetry: { $single: $0, kind: toolRetry }
+    scenarios: { $filter: $0, kind: scenario }
+
+  title: { $string: $text }
+
+  Agent:
+    kind: agent
+    name: $1
+    goal: { $single: $3, kind: goal, field: value }
+    model: { $single: $3, kind: thinksWith, field: value }
+    workplace: { $single: $3, kind: worksInside, field: value }
+    mayChange: { $single: $3, kind: mayChange, field: value }
+    directs: { $filter: $3, kind: directs }
+    continuesAfter: { $single: $3, kind: continues, field: value, default: any }
+    levels: { $single: $3, kind: passesDown, field: value }
+    tools: { $filter: $3, kind: can, field: value }
+    questions: { $filter: $3, kind: canAsk, field: value }
+    instructions: { $filter: $3, kind: follows, field: value }
+    memories: { $filter: $3, kind: remembers, field: value }
+    reports: { $filter: $3, kind: reports, field: value }
+    stopsAfter: { $filter: $3, kind: stop }
+    pauses: { $single: $3, kind: pause }
+    helpersCount: { $has: { $single: $3, kind: helpersCount } }
+  Goal: { kind: goal, value: $1 }
+  ThinksWith: { kind: thinksWith, value: $2 }
+  WorksInside: { kind: worksInside, value: $2 }
+  MayChange: { kind: mayChange, value: $2 }
+  Reach_nothing: nothing
+  Reach_files: files
+  Reach_outside: outside
+  Directs: { kind: directs, agent: $1, atOnce: { $or: [$2, { $literal: 1 }] } }
+  AtOnce: $3
+  Continues: { kind: continues, value: $2 }
+  ReportsNeeded_any: any
+  ReportsNeeded_all: all
+  PassesDown: { kind: passesDown, value: $5 }
+  CanAsk: { kind: canAsk, value: $2 }
+  Can: { kind: can, value: $1 }
+  Follows: { kind: follows, value: $1 }
+  Remembers: { kind: remembers, value: $1 }
+  Reports: { kind: reports, value: $1 }
+  StopsAt_money: { kind: stop, unit: dollars, amount: $2 }
+  StopsAt_time: { kind: stop, unit: ms, amount: $2 }
+  Pauses: { kind: pause, everyDollars: $2, until: $4 }
+  HelpersCount: { kind: helpersCount }
+
+  Money: $0
+  decimal: { $number: $text }
+  wholeNumber: { $number: $text }
+  Time: { $duration: $text }
+
+  ToolName: $text
+  ChoiceName: $text
+  Input: { kind: input, name: $0, shape: { $or: [$1, { type: text }] }, optional: { $has: $2 } }
+  Output: { kind: output, name: $0, shape: { $or: [$1, { type: text }] }, optional: { $has: $2 } }
+  Shape_list: { type: list of text }
+  Shape_number: { type: number }
+  Shape_yesNo: { type: yes or no }
+  Shape_choice: { type: one of, choices: { $concat: [[$1], $2] } }
+  OrChoice: $1
+
+  Start:
+    kind: start
+    name: $1
+    when: { $single: $3, kind: when, field: value }
+    secret: { $single: $3, kind: signed, field: value }
+    fromStrangers: { $has: { $single: $3, kind: strangers } }
+    brings: { $filter: $3, kind: brings, field: value }
+    agent: { $single: $3, kind: goesTo, field: value }
+    mode: { $single: $3, kind: worksIn, field: value }
+    reportsIn: { $single: $3, kind: reportsIn, field: value }
+    task: { $single: $3, kind: task, field: value }
+    oneAtATime: { $single: $3, kind: oneAtATime, field: value }
+  When_message: { kind: when, value: { type: message, channel: $5 } }
+  When_schedule: { kind: when, value: { type: schedule, at: $3, days: $4, zone: $6 } }
+  When_web: { kind: when, value: { type: web, path: $6 } }
+  Days_weekdays: weekdays
+  Days_weekends: weekends
+  Days_all: every day
+  Signed: { kind: signed, value: $4 }
+  Strangers: { kind: strangers }
+  Brings: { kind: brings, value: $1 }
+  GoesTo: { kind: goesTo, value: $2 }
+  WorksIn: { kind: worksIn, value: $3 }
+  ReportsIn: { kind: reportsIn, value: $2 }
+  Task: { kind: task, value: $1 }
+  OneAtATime: { kind: oneAtATime, value: { kind: line, per: $4, others: $7 } }
+  ForEach: $2
+  Others_wait: wait
+  Others_skip: skip
+
+  Tool:
+    kind: tool
+    name: $1
+    about: { $single: $3, kind: about, field: value }
+    changes: { $single: $3, kind: changes, field: value }
+    fromStrangers: { $has: { $single: $3, kind: strangers } }
+    needsNoApproval: { $has: { $single: $3, kind: needsNone } }
+    needs: { $filter: $3, kind: needs, field: value }
+    stopsAfterMs: { $single: $3, kind: stopsAfter, field: value }
+    takes: { $filter: $3, kind: takes, field: value }
+    gives: { $filter: $3, kind: gives, field: value }
+    ifInterrupted: { $single: $3, kind: interrupted, field: value }
+  About: { kind: about, value: $1 }
+  Changes: { kind: changes, value: $1 }
+  ChangeKind_nothing: nothing
+  ChangeKind_files: files
+  ChangeKind_outside: outside
+  NeedsNone: { kind: needsNone }
+  Needs:
+    kind: needs
+    value: { kind: { $get: $1, field: type }, by: { $get: $1, field: by }, unless: $2 }
+  Agreement_approval: { type: approval, by: $2 }
+  Agreement_review: { type: review, by: $2 }
+  Unless: { input: $2, test: { $get: $3, field: test }, value: { $get: $3, field: value } }
+  Test_is: { test: is, value: $1 }
+  Test_atMost: { test: at most, value: $3 }
+  Test_startsWith: { test: starts with, value: $2 }
+  StopsAfter: { kind: stopsAfter, value: $2 }
+  Takes: { kind: takes, value: $1 }
+  Gives: { kind: gives, value: $1 }
+  Interrupted_repeat: { kind: interrupted, value: { kind: repeat } }
+  Interrupted_ask:
+    kind: interrupted
+    value: { kind: askWhether, person: $3, ifNot: repeat, ifNobodyAnswers: do not repeat }
+  Interrupted_find:
+    kind: interrupted
+    value: { kind: find, tool: { $get: $3, field: tool }, using: { $get: $3, field: using }, ifNone: repeat }
+  AskWhether: $1
+  LookBy: { tool: $0, using: $2 }
+
+  Person:
+    kind: person
+    name: $1
+    role: { $single: $3, kind: role, field: value }
+    reachedIn: { $single: $3, kind: reachedIn, field: value }
+    mayApprove: { $single: $3, kind: mayApprove, field: value }
+    ifSilent: { $single: $3, kind: ifSilent, field: value }
+  Role: { kind: role, value: $1 }
+  ReachedIn: { kind: reachedIn, value: $2 }
+  MayApprove: { kind: mayApprove, value: $2 }
+  Approvable_any: outside
+  Approvable_files: files
+  IfSilent:
+    kind: ifSilent
+    value: { afterMs: $3, ask: { $get: $5, field: ask }, answer: { $get: $5, field: answer } }
+  Silence_ask: { ask: $0, answer: null }
+  Silence_refuse: { ask: null, answer: "no" }
+
+  Reviewer:
+    kind: reviewer
+    name: $2
+    model: { $single: $4, kind: thinksWith, field: value }
+    mayReview: { $single: $4, kind: mayReview, field: value }
+    policy: { $filter: $4, kind: policy, field: value }
+    ifUnsure: { $single: $4, kind: ifUnsure, field: value }
+  MayReview: { kind: mayReview, value: $2 }
+  Policy: { kind: policy, value: $1 }
+  IfUnsure: { kind: ifUnsure, value: $4 }
+
+  Question:
+    kind: question
+    name: $1
+    person: { $single: $3, kind: goesTo, field: value }
+    takes: { $filter: $3, kind: takes, field: value }
+    ifSilent: { $single: $3, kind: ifSilent, field: value }
+  IfSilentAnswer: { kind: ifSilent, value: { afterMs: $3, answer: $5 } }
+
+  Mode:
+    kind: mode
+    name: $1
+    toolsDecide: { $has: { $single: $3, kind: toolsDecide } }
+    alsoNeeds: { $filter: $3, kind: alsoNeeds, field: value }
+  ToolsDecide: { kind: toolsDecide }
+  AlsoNeeds:
+    kind: alsoNeeds
+    value: { kind: { $get: $4, field: type }, changing: $1, by: { $get: $4, field: by } }
+  Changing_files: files
+  Changing_outside: outside
+
+  Workplace:
+    kind: workplace
+    name: $1
+    read: { $filter: $3, kind: read, field: value }
+    write: { $filter: $3, kind: write, field: value }
+    visit: { $filter: $3, kind: visit, field: value }
+    visitAnywhere: { $has: { $single: $3, kind: anywhere } }
+  WorkplaceLine_read: { kind: read, value: $2 }
+  WorkplaceLine_write: { kind: write, value: $2 }
+  WorkplaceLine_visit: { kind: visit, value: $2 }
+  WorkplaceLine_anywhere: { kind: anywhere }
+
+  Guard:
+    kind: guard
+    name: $1
+    watches: { $single: $3, kind: watches, field: value }
+    finds: { $single: $3, kind: finds, field: value }
+    then: { $single: $3, kind: then, field: value }
+  Watches_everything: { kind: watches, value: everything }
+  Watches_strangers: { kind: watches, value: strangers }
+  Finds_text: { kind: finds, value: { textStartingWith: $6, model: null, whether: null } }
+  Finds_judged: { kind: finds, value: { textStartingWith: null, model: $0, whether: $3 } }
+  Then_hide: { kind: then, value: hide }
+  Then_warn: { kind: then, value: warn }
+
+  Instructions:
+    kind: instructions
+    name: $1
+    onlyWhen: { $single: $3, kind: onlyWhen, field: value }
+    says: { $filter: $3, kind: says, field: value }
+    includes: { $filter: $3, kind: includes, field: value }
+  OnlyWhen_directed: { kind: onlyWhen, value: { type: directed } }
+  OnlyWhen_start: { kind: onlyWhen, value: { type: start, start: $6 } }
+  OnlyWhen_spent: { kind: onlyWhen, value: { type: spent, percent: $2 } }
+  Includes: { kind: includes, value: $1 }
+  Says: { kind: says, value: $1 }
+
+  Memory:
+    kind: memory
+    name: $1
+    lasts: { $single: $3, kind: lasts, field: value }
+    seen: { $single: $3, kind: seen, field: value }
+  Lasts_request: { kind: lasts, value: one request }
+  Lasts_forever: { kind: lasts, value: forever }
+  Seen_always: { kind: seen, value: always }
+  Seen_search: { kind: seen, value: by searching }
+
+  LongConversation:
+    kind: longConversation
+    atPercent: { $get: { $single: $6, kind: summarise }, field: percent }
+    model: { $get: { $single: $6, kind: summarise }, field: model }
+    keep: { $filter: $6, kind: keep, field: value }
+    keepLast: { $single: $6, kind: keepLast, field: value }
+  Summarise: { kind: summarise, percent: $1, model: $5 }
+  KeepLast: { kind: keepLast, value: $3 }
+  Keep: { kind: keep, value: $2 }
+  Kept_approval: approvals
+  Kept_answer: answers
+  Kept_report: reports
+
+  Model:
+    kind: model
+    name: $1
+    runsOn: { $single: $3, kind: runsOn, field: value }
+    effort: { $single: $3, kind: effort, field: value, default: medium }
+    fitsThousandTokens: { $single: $3, kind: fits, field: value }
+    dollarsPerMillionRead: { $single: $3, kind: costsRead, field: value }
+    dollarsPerMillionWritten: { $single: $3, kind: costsWritten, field: value }
+    ifItFails: { $single: $3, kind: fallback, field: value }
+  RunsOn: { kind: runsOn, value: $2 }
+  Effort: { kind: effort, value: $1 }
+  Fits: { kind: fits, value: $1 }
+  CostsRead: { kind: costsRead, value: $1 }
+  CostsWritten: { kind: costsWritten, value: $1 }
+  Fallback: { kind: fallback, value: $5 }
+
+  Progress: { kind: progress, value: $4 }
+  SavePoint_step: step
+  SavePoint_turn: turn
+  Restart: { kind: restart, calls: $5 }
+  RestartLine_harmless: { kind: restartRule, changes: $3, then: $4 }
+  RestartLine_outside: { kind: restartRule, changes: outside, then: $4 }
+  RestartHarmless_repeat: run again
+  RestartHarmless_report: report as lost
+  RestartOutside_own: own rule
+  RestartOutside_report: report as lost
+  ModelRetry:
+    kind: modelRetry
+    tries: { $single: $5, kind: tries, field: value }
+    apartMs: { $get: { $single: $5, kind: apart }, field: first }
+    doublingUpToMs: { $get: { $single: $5, kind: apart }, field: upTo }
+  ToolRetry:
+    kind: toolRetry
+    tries: { $single: $8, kind: tries, field: value }
+    apartMs: { $get: { $single: $8, kind: apart }, field: first }
+    doublingUpToMs: { $get: { $single: $8, kind: apart }, field: upTo }
+  Tries: { kind: tries, value: $2 }
+  Apart_doubling: { kind: apart, first: $0, upTo: $6 }
+  Apart_same: { kind: apart, first: $0, upTo: null }
+
+  Scenario:
+    kind: scenario
+    name: $1
+    given: { $single: $3, kind: given, field: value }
+    restartsRightAfter: { $single: $3, kind: restartsAfter, field: value }
+    people: { $filter: $3, kind: reply }
+    must: { $filter: $3, kind: must }
+    costAtMostDollars: { $single: $3, kind: mustCost, field: value }
+    checks: { $filter: $3, kind: judged }
+  Given_text: { kind: given, value: { kind: givenText, start: $1, text: $2, fields: {} } }
+  Given_fields: { kind: given, value: { kind: givenFields, start: $1, text: null, fields: { $object: $3 } } }
+  Given_plain: { kind: given, value: { kind: givenFields, start: $1, text: null, fields: {} } }
+  GivenField: { key: $0, value: $1 }
+  RestartsAfter: { kind: restartsAfter, value: $5 }
+  Reply_yes: { kind: reply, person: $0, answer: "yes" }
+  Reply_no: { kind: reply, person: $0, answer: "no" }
+  Reply_silent: { kind: reply, person: $0, answer: null }
+  MustCost: { kind: mustCost, value: $4 }
+  Must_never: { kind: must, times: never, deed: $2 }
+  Must_once: { kind: must, times: once, deed: $1 }
+  Must_happen: { kind: must, times: at least once, deed: $1 }
+  Deed_direct: { kind: direct, agent: $1 }
+  Deed_ask: { kind: ask, question: $1 }
+  Deed_use: { kind: use, tool: $0 }
+  Judged: { kind: judged, model: $0, that: $3 }
+
+checks:
+  # Names. Each kind has names of its own, which all files of a team share.
+  - { unique: name, on: agent, declare: agent, export: shared }
+  - { unique: name, on: start, declare: start, export: shared }
+  - { unique: name, on: tool, declare: tool, export: shared }
+  - { unique: name, on: question, declare: question, export: shared }
+  - { unique: name, on: mode, declare: mode, export: shared }
+  - { unique: name, on: workplace, declare: workplace, export: shared }
+  - { unique: name, on: guard, declare: guard, export: shared }
+  - { unique: name, on: instructions, declare: instructions, export: shared }
+  - { unique: name, on: memory, declare: memory, export: shared }
+  - { unique: name, on: model, declare: model, export: shared }
+  # A person and a reviewer both give a yes or a no.
+  - { unique: name, on: person, namespace: approvers, declare: person, export: shared }
+  - { unique: name, on: reviewer, namespace: approvers, declare: reviewer, export: shared }
+  - { unique: name, on: scenario }
+  - { unique: name, on: input, within: [tool, start, question], declare: input }
+  - { unique: name, on: output, within: [tool, agent] }
+  - { unique: agent, on: directs, within: agent }
+  - { unique: unit, on: stop, within: agent }
+  - { unique: changes, on: restartRule, within: restart }
+  - { unique: person, on: reply, within: scenario }
+  - unique: kind
+    on: longConversation
+    declare: longConversation
+    export: shared
+    message: "a team says this once"
+  - unique: kind
+    on: restart
+    declare: restart
+    export: shared
+    message: "a team says this once"
+  - unique: kind
+    on: modelRetry
+    declare: modelRetry
+    export: shared
+    message: "a team says this once"
+  - unique: kind
+    on: toolRetry
+    declare: toolRetry
+    export: shared
+    message: "a team says this once"
+
+  # Lines a block cannot do without.
+  - assert: { field: goal, missing: false }
+    on: agent
+    at: name
+    code: incomplete
+    message: 'agent `{name}` needs a line `goal "..."`'
+  - assert: { field: model, missing: false }
+    on: agent
+    at: name
+    code: incomplete
+    message: 'agent `{name}` needs a line `thinks with ...`'
+  - assert: { field: workplace, missing: false }
+    on: agent
+    at: name
+    code: incomplete
+    message: 'agent `{name}` needs a line `works inside ...`'
+  - assert: { field: mayChange, missing: false }
+    on: agent
+    at: name
+    code: incomplete
+    message: 'agent `{name}` needs a line `may change ...`'
+  - assert: { field: reports, exists: true }
+    on: agent
+    at: name
+    code: incomplete
+    message: 'agent `{name}` needs a line `reports ...`'
+  - assert: { field: when, missing: false }
+    on: start
+    at: name
+    code: incomplete
+    message: 'start `{name}` needs a line `when ...`'
+  - assert: { field: agent, missing: false }
+    on: start
+    at: name
+    code: incomplete
+    message: 'start `{name}` needs a line `goes to ...`'
+  - assert: { field: mode, missing: false }
+    on: start
+    at: name
+    code: incomplete
+    message: 'start `{name}` needs a line `works in mode ...`'
+  - assert: { field: reportsIn, missing: false }
+    on: start
+    at: name
+    code: incomplete
+    message: 'start `{name}` needs a line `reports in "..."`'
+  - assert: { field: about, missing: false }
+    on: tool
+    at: name
+    code: incomplete
+    message: 'tool `{name}` needs a line `about "..."`'
+  - assert: { field: changes, missing: false }
+    on: tool
+    at: name
+    code: incomplete
+    message: 'tool `{name}` needs a line `changes ...`'
+  - assert: { field: reachedIn, missing: false }
+    on: person
+    at: name
+    code: incomplete
+    message: 'person `{name}` needs a line `reached in "..."`'
+  - assert: { field: mayApprove, missing: false }
+    on: person
+    at: name
+    code: incomplete
+    message: 'person `{name}` needs a line `may approve ...`'
+  - assert: { field: model, missing: false }
+    on: reviewer
+    at: name
+    code: incomplete
+    message: 'reviewer `{name}` needs a line `thinks with ...`'
+  - assert: { field: mayReview, missing: false }
+    on: reviewer
+    at: name
+    code: incomplete
+    message: 'reviewer `{name}` needs a line `may review ...`'
+  - assert: { field: policy, exists: true }
+    on: reviewer
+    at: name
+    code: incomplete
+    message: 'reviewer `{name}` needs a line `policy "..."`'
+  - assert: { field: ifUnsure, missing: false }
+    on: reviewer
+    at: name
+    code: incomplete
+    message: 'reviewer `{name}` needs a line `if unsure, ask ...`'
+  - assert: { field: person, missing: false }
+    on: question
+    at: name
+    code: incomplete
+    message: 'question `{name}` needs a line `goes to ...`'
+  - assert: { field: watches, missing: false }
+    on: guard
+    at: name
+    code: incomplete
+    message: 'guard `{name}` needs a line `watches ...`'
+  - assert: { field: finds, missing: false }
+    on: guard
+    at: name
+    code: incomplete
+    message: 'guard `{name}` needs a line `looks for ...` or `... checks whether "..."`'
+  - assert: { field: then, missing: false }
+    on: guard
+    at: name
+    code: incomplete
+    message: 'guard `{name}` needs a line `hides what it finds` or `puts a warning in its place`'
+  - assert: { field: lasts, missing: false }
+    on: memory
+    at: name
+    code: incomplete
+    message: 'memory `{name}` needs a line `lasts ...`'
+  - assert: { field: seen, missing: false }
+    on: memory
+    at: name
+    code: incomplete
+    message: 'memory `{name}` needs a line `always in view` or `found by searching`'
+  - assert: { field: ifSilent, missing: false }
+    on: person
+    at: name
+    code: incomplete
+    message: 'person `{name}` needs a line `if silent for ..., ...`'
+  - assert: { field: ifSilent, missing: false }
+    on: question
+    at: name
+    code: incomplete
+    message: 'question `{name}` needs a line `if silent for ..., "..."`'
+  - assert: { field: runsOn, missing: false }
+    on: model
+    at: name
+    code: incomplete
+    message: 'model `{name}` needs a line `runs on "..."`'
+  - assert: { field: fitsThousandTokens, missing: false }
+    on: model
+    at: name
+    code: incomplete
+    message: 'model `{name}` needs a line `fits ... thousand tokens`'
+  - assert: { field: dollarsPerMillionRead, missing: false }
+    on: model
+    at: name
+    code: incomplete
+    message: 'model `{name}` needs a line `costs ... per million tokens read`'
+  - assert: { field: dollarsPerMillionWritten, missing: false }
+    on: model
+    at: name
+    code: incomplete
+    message: 'model `{name}` needs a line `costs ... per million tokens written`'
+  - assert: { field: given, missing: false }
+    on: scenario
+    at: name
+    code: incomplete
+    message: 'scenario `{name}` needs a line `given ...`'
+  - assert: { any: [{ field: says, exists: true }, { field: includes, exists: true }] }
+    on: instructions
+    at: name
+    code: incomplete
+    message: "instructions `{name}` say nothing"
+  - assert: { any: [{ field: toolsDecide, equals: true }, { field: alsoNeeds, exists: true }] }
+    on: mode
+    at: name
+    code: incomplete
+    message: "mode `{name}` needs a line `needs only what each tool needs` or `changing ... also needs ...`"
+  - assert: { all: [{ field: atPercent, missing: false }, { field: keepLast, missing: false }] }
+    on: longConversation
+    code: incomplete
+    message: "needs a line `at ... percent full, ... writes a summary` and a line `keep the last ... messages`"
+  - assert: { all: [{ field: tries, missing: false }, { field: apartMs, missing: false }] }
+    on: [modelRetry, toolRetry]
+    code: incomplete
+    message: "needs a line `at most ... tries` and a line `... apart`"
+  - assert:
+      all:
+        - { field: "calls[changes=nothing].then", exists: true }
+        - { field: "calls[changes=files].then", exists: true }
+        - { field: "calls[changes=outside].then", exists: true }
+    on: restart
+    code: incomplete
+    message: "say what happens to calls that change nothing, files and the outside world"
+  - assert: { any: [{ field: must, exists: true }, { field: costAtMostDollars, missing: false }, { field: checks, exists: true }] }
+    on: scenario
+    at: name
+    code: expects-nothing
+    message: "scenario `{name}` cannot fail; say what must happen"
+
+  # Power. An agent cannot hold a tool, or direct an agent, that reaches further than it does.
+  - ref: "tools[*]"
+    on: agent
+    when: { field: mayChange, equals: nothing }
+    to: tool
+    target:
+      - when: { field: changes, in: [files, outside] }
+        code: tool-too-strong
+        message: "`{name}` may change nothing, but `{value}` changes more"
+  - ref: "tools[*]"
+    on: agent
+    when: { field: mayChange, equals: files }
+    to: tool
+    target:
+      - when: { field: changes, equals: outside }
+        code: tool-too-strong
+        message: "`{name}` may change only files, but `{value}` changes the outside world"
+  - { ref: "tools[*]", on: agent, when: { field: mayChange, equals: outside }, to: tool }
+  - ref: "directs[*].agent"
+    on: agent
+    when: { field: mayChange, equals: nothing }
+    to: agent
+    target:
+      - when: { field: mayChange, in: [files, outside] }
+        code: helper-too-strong
+        message: "`{name}` may change nothing, but `{value}` may change more"
+  - ref: "directs[*].agent"
+    on: agent
+    when: { field: mayChange, equals: files }
+    to: agent
+    target:
+      - when: { field: mayChange, equals: outside }
+        code: helper-too-strong
+        message: "`{name}` may change only files, but `{value}` may change the outside world"
+  - { ref: "directs[*].agent", on: agent, when: { field: mayChange, equals: outside }, to: agent }
+
+  # Approval. Whoever is asked must be allowed to say yes.
+  - assert: { any: [{ field: needsNoApproval, equals: true }, { field: needs, exists: true }] }
+    on: tool
+    when: { field: changes, equals: outside }
+    at: name
+    code: no-approval-rule
+    message: "`{name}` changes the outside world; say who must agree, or `needs no approval unless the mode asks`"
+  - assert: { not: { all: [{ field: needsNoApproval, equals: true }, { field: needs, exists: true }] } }
+    on: tool
+    at: "needs[*]"
+    code: approval-conflict
+    message: "`{name}` says both that it needs approval and that it needs none"
+  - assert: { not: { all: [{ field: toolsDecide, equals: true }, { field: alsoNeeds, exists: true }] } }
+    on: mode
+    at: "alsoNeeds[*]"
+    code: approval-conflict
+    message: "mode `{name}` says both that it needs only what each tool needs and that more is needed"
+  - ref: "needs[kind=approval].by"
+    on: tool
+    when: { field: changes, equals: outside }
+    to: person
+    target:
+      - when: { field: mayApprove, equals: files }
+        code: cannot-approve
+        message: "`{value}` may approve only changes to files"
+  - { ref: "needs[kind=approval].by", on: tool, unless: { field: changes, equals: outside }, to: person }
+  - ref: "needs[kind=review].by"
+    on: tool
+    when: { field: changes, equals: outside }
+    to: reviewer
+    target:
+      - when: { field: mayReview, equals: files }
+        code: cannot-approve
+        message: "`{value}` may review only changes to files"
+  - { ref: "needs[kind=review].by", on: tool, unless: { field: changes, equals: outside }, to: reviewer }
+  - ref: by
+    on: approval
+    within: mode
+    when: { field: changing, equals: outside }
+    to: person
+    target:
+      - when: { field: mayApprove, equals: files }
+        code: cannot-approve
+        message: "`{value}` may approve only changes to files"
+  - { ref: by, on: approval, within: mode, unless: { field: changing, equals: outside }, to: person }
+  - ref: by
+    on: review
+    within: mode
+    when: { field: changing, equals: outside }
+    to: reviewer
+    target:
+      - when: { field: mayReview, equals: files }
+        code: cannot-approve
+        message: "`{value}` may review only changes to files"
+  - { ref: by, on: review, within: mode, unless: { field: changing, equals: outside }, to: reviewer }
+  - ref: ifSilent.ask
+    on: person
+    when: { field: mayApprove, equals: outside }
+    to: person
+    target:
+      - when: { field: mayApprove, equals: files }
+        code: cannot-approve
+        message: "`{value}` may approve only changes to files"
+  - { ref: ifSilent.ask, on: person, unless: { field: mayApprove, equals: outside }, to: person }
+  - ref: ifUnsure
+    on: reviewer
+    when: { field: mayReview, equals: outside }
+    to: person
+    target:
+      - when: { field: mayApprove, equals: files }
+        code: cannot-approve
+        message: "`{value}` may approve only changes to files"
+  - { ref: ifUnsure, on: reviewer, unless: { field: mayReview, equals: outside }, to: person }
+  - { ref: until, on: pause, to: person }
+  - { ref: unless.input, on: [approval, review], within: tool, to: input }
+
+  # Safety and recovery.
+  - assert: { field: stopsAfter, exists: true }
+    on: agent
+    at: name
+    code: no-limit
+    message: "`{name}` never stops; add `stops after ...`"
+  - assert: { field: ifInterrupted, missing: false }
+    on: tool
+    when: { field: changes, equals: outside }
+    at: name
+    code: no-recovery
+    message: "`{name}` changes the outside world; say what to do `if interrupted`"
+  - assert: { field: ifInterrupted, missing: true }
+    on: tool
+    when: { field: changes, in: [nothing, files] }
+    at: ifInterrupted
+    code: needless-recovery
+    message: "`{name}` stays inside, so `when the system restarts` decides"
+  - ref: person
+    on: askWhether
+    to: person
+  - ref: tool
+    on: find
+    to: tool
+    arguments: { ref: "using[*]", decl: "takes[optional=false].name", optional: "takes[optional=true].name" }
+    target:
+      - when: { not: { field: changes, equals: nothing } }
+        code: find-changes
+        message: "`{value}` changes something; look with a tool that changes nothing"
+  - { ref: "using[*]", on: find, to: input }
+  - assert: { field: finds.model, missing: true }
+    on: guard
+    when: { field: then, equals: hide }
+    at: then
+    code: cannot-hide
+    message: "a check of the whole text finds no words to hide; use `puts a warning in its place`"
+  - assert: { field: secret, missing: false }
+    on: start
+    when: { field: when.type, equals: web }
+    at: name
+    code: unsigned
+    message: "anyone can call `{name}`; add `signed with the secret \"...\"`"
+  - assert: { field: task, missing: false }
+    on: start
+    when: { field: when.type, in: [schedule, web] }
+    at: name
+    code: no-task
+    message: "`{name}` starts without words from a person; add `task \"...\"`"
+  - assert: { field: atPercent, min: 1, max: 95 }
+    on: longConversation
+    when: { field: atPercent, missing: false }
+    at: atPercent
+    code: percent
+    message: "a summary needs room: write it between 1 and 95 percent"
+  - assert: { field: onlyWhen.percent, min: 1, max: 99 }
+    on: instructions
+    when: { field: onlyWhen.type, equals: spent }
+    at: onlyWhen.percent
+    code: percent
+    message: "say this between 1 and 99 percent of a limit"
+
+  # The other names.
+  - { ref: model, on: [agent, reviewer, longConversation, judged], to: model }
+  - { ref: finds.model, on: guard, to: model }
+  - { ref: ifItFails, on: model, to: model }
+  - ref: workplace
+    on: agent
+    when: { field: mayChange, equals: files }
+    to: workplace
+    target:
+      - when: { field: write, exists: false }
+        code: nowhere-to-write
+        message: "`{name}` may change files, but `{value}` has no line `may write ...`"
+  - { ref: workplace, on: agent, unless: { field: mayChange, equals: files }, to: workplace }
+  - { ref: "questions[*]", on: agent, to: question }
+  - { ref: "instructions[*]", on: agent, to: instructions }
+  - { ref: "memories[*]", on: agent, to: memory }
+  - { ref: "includes[*]", on: instructions, to: instructions }
+  - { ref: onlyWhen.start, on: instructions, to: start }
+  - { ref: person, on: question, to: person }
+  - { ref: mode, on: start, to: mode }
+  - { ref: per, on: line, to: input }
+  - ref: agent
+    on: start
+    to: agent
+    target:
+      - when: { all: [{ field: directs, exists: true }, { field: levels, missing: true }] }
+        code: no-depth
+        message: "`{value}` directs others; say there how far: `passes work down at most ... levels`"
+  - ref: start
+    on: givenText
+    to: start
+    target:
+      - when: { field: when.type, in: [schedule, web] }
+        code: wrong-given
+        message: "`{value}` does not begin with a message; give what it brings"
+  - ref: start
+    on: givenFields
+    to: start
+    arguments: { ref: fields.@keys, decl: "brings[optional=false].name", optional: "brings[optional=true].name" }
+    target:
+      - when: { field: when.type, equals: message }
+        code: wrong-given
+        message: "`{value}` begins with a message; give its text"
+  - { ref: restartsRightAfter, on: scenario, to: tool }
+  - { ref: person, on: reply, to: person }
+  - { ref: agent, on: direct, to: agent }
+  - { ref: question, on: ask, to: question }
+  - { ref: tool, on: use, to: tool }
+
+  # Nothing written in vain.
+  - unused: name
+    on: agent
+    by: { on: [agent, start] }
+    severity: warning
+    message: "no agent directs `{name}` and nothing starts it"
+  - unused: name
+    on: tool
+    by: { on: [agent, find] }
+    severity: warning
+    message: "no agent can use `{name}`"
+  - unused: name
+    on: question
+    by: { on: agent }
+    severity: warning
+    message: "no agent can ask `{name}`"
+  - unused: name
+    on: instructions
+    by: { on: [agent, instructions] }
+    severity: warning
+    message: "no agent follows `{name}`"
+  - unused: name
+    on: memory
+    by: { on: agent }
+    severity: warning
+    message: "no agent remembers `{name}`"
+  - unused: name
+    on: mode
+    by: { on: start }
+    severity: warning
+    message: "nothing works in mode `{name}`"
+  - unused: name
+    on: workplace
+    by: { on: agent }
+    severity: warning
+    message: "no agent works inside `{name}`"
+  - unused: name
+    on: model
+    by: { on: [agent, reviewer, guard, longConversation, model, judged] }
+    severity: warning
+    message: "nothing thinks with `{name}`"
+  - unused: name
+    on: person
+    by: { on: [tool, approval, review, person, reviewer, question, pause, askWhether] }
+    severity: warning
+    message: "nobody ever asks `{name}`"
+  - unused: name
+    on: reviewer
+    by: { on: [tool, review] }
+    severity: warning
+    message: "nothing is reviewed by `{name}`"
+  - unused: name
+    on: start
+    by: { on: [givenText, givenFields] }
+    severity: warning
+    code: untested
+    message: "no scenario begins with `{name}`"
+
+highlight:
+  who: { $0: type }
+  # How much something can change is what the eye should find first.
+  Reach_nothing: { $0: constant }
+  Reach_files: { $0: constant }
+  Reach_outside: { $0: constant, $1: constant, $2: constant, $3: constant, $4: constant }
+  ChangeKind_nothing: { $0: constant }
+  ChangeKind_files: { $0: constant }
+  Changing_files: { $0: constant }
+  OutsideWorld: { $0: constant, $1: constant, $2: constant }
+  Must_never: { $1: constant }
+  what: function
+  title: string.special
+  ToolName: function
+  ChoiceName: constant
+
+  Input: { $0: property }
+  Output: { $0: property }
+  wholeNumber: number
+  decimal: number
+  GivenField: { $0: property }
+  Unless: { $2: property }
+  LookBy: { $2: property }
+  ForEach: { $2: property }

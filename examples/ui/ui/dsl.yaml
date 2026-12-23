@@ -124,7 +124,6 @@ ast:
   TitleField: { kind: titleField, field: $1 }
   Picture: { kind: picture, field: $1 }
   Detail: { kind: detail, words: $1 }
-  Sentence: $0
   sentence: $1
   sentencePart: $0
   hole: { kind: fieldName, name: $1 }

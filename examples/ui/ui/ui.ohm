@@ -71,14 +71,13 @@ Ui <: Base {
 
   TitleField = kw<"title"> ident
   Picture = kw<"picture"> ident
-  Detail = kw<"detail"> (Sentence | FieldName)
+  Detail = kw<"detail"> (sentence | FieldName)
   Facts = kw<"facts"> Names
   Bullets = kw<"bullets"> ident
   Numbered = kw<"numbered"> ident
   Switch = kw<"switch"> ident
 
   // `"{minutes} · serves {serves}"`: words with fields in them.
-  Sentence = sentence
   sentence = "\"" sentencePart* "\""
   sentencePart = hole | sentenceText
   hole = "{" ident "}"

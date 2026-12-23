@@ -1,0 +1,242 @@
+// acme/team: a team of AI agents, in sentences. Each line says one thing. The
+// meaning of every declaration is in README.md.
+
+Team <: Base {
+  Team = Part*
+  Part = Agent | Start | Tool | Person | Reviewer | Question | Mode | Workplace | Guard
+       | Instructions | Memory | LongConversation | Model
+       | Progress | Restart | ModelRetry | ToolRetry | Scenario
+
+  // Who and where: `Coordinator`. What: `merge and release`, on one line.
+  who (a capitalised name) = &upper name
+  what (a name in small letters) = &lower name moreWords?
+  moreWords = (" " lower (alnum | "_")*)+
+  // Where a word of the language may follow a name, the name ends before it.
+  ToolName = innerWord* lastWord
+  ChoiceName = innerWord* lastWord
+  innerWord = &lower name &(" " ~stop lower)
+  lastWord (a name in small letters) = &lower name
+  stop = kw<"or"> | kw<"by">
+  title (a title in quotes, without a full stop) = "\"" titleChar+ "\""
+  titleChar = ~("\"" | "." | "\n") any
+
+  // Agents.
+  Agent = kw<"agent"> who "{" AgentLine* "}"
+  AgentLine = Goal | ThinksWith | WorksInside | MayChange | Directs | Continues | PassesDown
+            | CanAsk | Can | Follows | Remembers | Reports | StopsAt | Pauses | HelpersCount
+  Goal = kw<"goal"> string
+  ThinksWith = kw<"thinks"> kw<"with"> who
+  WorksInside = kw<"works"> kw<"inside"> who
+  MayChange = kw<"may"> kw<"change"> Reach
+  Reach = kw<"nothing">  -- nothing
+        | kw<"files"> kw<"and"> kw<"the"> kw<"outside"> kw<"world">  -- outside
+        | kw<"files">  -- files
+  Directs = kw<"directs"> who AtOnce?
+  AtOnce = "," kw<"up"> kw<"to"> wholeNumber kw<"at"> kw<"once">
+  Continues = kw<"continues"> kw<"when"> ReportsNeeded
+  ReportsNeeded = kw<"any"> kw<"of"> kw<"them"> kw<"reports">  -- any
+                | kw<"all"> kw<"of"> kw<"them"> kw<"have"> kw<"reported">  -- all
+  PassesDown = kw<"passes"> kw<"work"> kw<"down"> kw<"at"> kw<"most"> wholeNumber Levels
+  Levels = kw<"levels"> | kw<"level">
+  CanAsk = kw<"can"> kw<"ask"> title
+  Can = kw<"can"> what
+  Follows = kw<"follows"> title
+  Remembers = kw<"remembers"> what
+  Reports = kw<"reports"> Output
+  StopsAt = kw<"stops"> kw<"after"> Money  -- money
+          | kw<"stops"> kw<"after"> Time  -- time
+  Pauses = kw<"pauses"> kw<"every"> Money kw<"until"> who kw<"agrees">
+  HelpersCount = kw<"helpers"> kw<"count"> kw<"towards"> kw<"these"> kw<"limits">
+
+  Money = (decimal | wholeNumber) DollarUnit
+  decimal (a number) = digit+ "." digit+
+  DollarUnit = kw<"dollars"> | kw<"dollar">
+  Time = wholeNumber TimeUnit
+  wholeNumber (a whole number) = digit+
+  TimeUnit = SecondUnit | MinuteUnit | HourUnit | DayUnit
+  SecondUnit = kw<"seconds"> | kw<"second">
+  MinuteUnit = kw<"minutes"> | kw<"minute">
+  HourUnit = kw<"hours"> | kw<"hour">
+  DayUnit = kw<"days"> | kw<"day">
+
+  // What goes in and what comes out is text, unless more is said.
+  Input = ident Shape? Optional?
+  Output = ident Shape? Optional?
+  Shape = "," kw<"as"> kw<"a"> kw<"list">  -- list
+        | "," kw<"a"> kw<"number">  -- number
+        | "," kw<"yes"> kw<"or"> kw<"no">  -- yesNo
+        | "," ChoiceName OrChoice+  -- choice
+  OrChoice = kw<"or"> ChoiceName
+  Optional = "," kw<"optional">
+
+  // What sets the team to work.
+  Start = kw<"start"> what "{" StartLine* "}"
+  StartLine = When | Signed | Strangers | Brings | GoesTo | WorksIn | ReportsIn | Task | OneAtATime
+  When = kw<"when"> kw<"a"> kw<"person"> kw<"writes"> kw<"in"> string  -- message
+       | kw<"when"> kw<"it"> kw<"is"> string Days kw<"in"> string  -- schedule
+       | kw<"when"> kw<"a"> kw<"web"> kw<"call"> kw<"arrives"> kw<"at"> string  -- web
+  Days = kw<"on"> kw<"weekdays">  -- weekdays
+       | kw<"on"> kw<"weekends">  -- weekends
+       | kw<"every"> kw<"day">  -- all
+  Signed = kw<"signed"> kw<"with"> kw<"the"> kw<"secret"> string
+  Strangers = kw<"brings"> kw<"in"> kw<"text"> kw<"from"> kw<"strangers">
+  Brings = kw<"brings"> Input
+  GoesTo = kw<"goes"> kw<"to"> who
+  WorksIn = kw<"works"> kw<"in"> kw<"mode"> who
+  ReportsIn = kw<"reports"> kw<"in"> string
+  Task = kw<"task"> string
+  OneAtATime = kw<"one"> kw<"at"> kw<"a"> kw<"time"> ForEach? "," kw<"others"> Others
+  ForEach = kw<"for"> kw<"each"> ident
+  Others = kw<"wait">  -- wait
+         | kw<"are"> kw<"skipped">  -- skip
+
+  // What the agents can do.
+  Tool = kw<"tool"> what "{" ToolLine* "}"
+  ToolLine = About | Changes | Strangers | NeedsNone | Needs | StopsAfter | Takes | Gives | Interrupted
+  About = kw<"about"> string
+  Changes = kw<"changes"> ChangeKind
+  ChangeKind = kw<"nothing">  -- nothing
+             | kw<"files">  -- files
+             | OutsideWorld  -- outside
+  OutsideWorld = kw<"the"> kw<"outside"> kw<"world">
+  NeedsNone = kw<"needs"> kw<"no"> kw<"approval"> kw<"unless"> kw<"the"> kw<"mode"> kw<"asks">
+  Needs = kw<"needs"> Agreement Unless?
+  Agreement = kw<"approval"> kw<"by"> who  -- approval
+            | kw<"review"> kw<"by"> who  -- review
+  Unless = "," kw<"unless"> ident Test
+  Test = kw<"is"> kw<"at"> kw<"most"> wholeNumber  -- atMost
+       | kw<"is"> literal  -- is
+       | kw<"starts"> kw<"with"> string  -- startsWith
+  StopsAfter = kw<"stops"> kw<"after"> Time
+  Takes = kw<"takes"> Input
+  Gives = kw<"gives"> Output
+  Interrupted = kw<"if"> kw<"interrupted"> "," kw<"repeat">  -- repeat
+              | kw<"if"> kw<"interrupted"> "{" AskWhether IfItDidNot IfNobodyAnswers "}"  -- ask
+              | kw<"if"> kw<"interrupted"> "{" LookBy IfThereIsNone "}"  -- find
+  AskWhether = kw<"ask"> who kw<"whether"> kw<"it"> kw<"happened">
+  IfItDidNot = kw<"if"> kw<"it"> kw<"did"> kw<"not"> "," kw<"repeat">
+  IfNobodyAnswers = kw<"if"> kw<"nobody"> kw<"answers"> "," kw<"do"> kw<"not"> kw<"repeat">
+  LookBy = ToolName kw<"by"> NonemptyListOf<ident, ",">
+  IfThereIsNone = kw<"if"> kw<"there"> kw<"is"> kw<"none"> "," kw<"repeat">
+
+  // Who decides.
+  Person = kw<"person"> who "{" PersonLine* "}"
+  PersonLine = Role | ReachedIn | MayApprove | IfSilent
+  Role = kw<"role"> string
+  ReachedIn = kw<"reached"> kw<"in"> string
+  MayApprove = kw<"may"> kw<"approve"> Approvable
+  Approvable = kw<"any"> kw<"change">  -- any
+             | kw<"changes"> kw<"to"> kw<"files">  -- files
+  IfSilent = kw<"if"> kw<"silent"> kw<"for"> Time "," Silence
+  Silence = who kw<"decides">  -- ask
+          | kw<"refuse">  -- refuse
+
+  Reviewer = kw<"automatic"> kw<"reviewer"> who "{" ReviewerLine* "}"
+  ReviewerLine = ThinksWith | MayReview | Policy | IfUnsure
+  MayReview = kw<"may"> kw<"review"> Approvable
+  Policy = kw<"policy"> string
+  IfUnsure = kw<"if"> kw<"unsure"> "," kw<"ask"> who
+
+  Question = kw<"question"> title "{" QuestionLine* "}"
+  QuestionLine = GoesTo | Takes | IfSilentAnswer
+  IfSilentAnswer = kw<"if"> kw<"silent"> kw<"for"> Time "," string
+
+  // How far trust goes.
+  Mode = kw<"mode"> who "{" ModeLine* "}"
+  ModeLine = ToolsDecide | AlsoNeeds
+  ToolsDecide = kw<"needs"> kw<"only"> kw<"what"> kw<"each"> kw<"tool"> kw<"needs">
+  AlsoNeeds = kw<"changing"> Changing kw<"also"> kw<"needs"> Agreement
+  Changing = kw<"files">  -- files
+           | OutsideWorld  -- outside
+
+  Workplace = kw<"workplace"> who "{" WorkplaceLine* "}"
+  WorkplaceLine = kw<"may"> kw<"read"> string  -- read
+                | kw<"may"> kw<"write"> string  -- write
+                | kw<"may"> kw<"visit"> kw<"any"> kw<"website">  -- anywhere
+                | kw<"may"> kw<"visit"> string  -- visit
+
+  Guard = kw<"guard"> what "{" GuardLine* "}"
+  GuardLine = Watches | Finds | Then
+  Watches = kw<"watches"> kw<"everything">  -- everything
+          | kw<"watches"> kw<"text"> kw<"from"> kw<"strangers">  -- strangers
+  Finds = kw<"looks"> kw<"for"> kw<"text"> kw<"that"> kw<"starts"> kw<"with"> string  -- text
+        | who kw<"checks"> kw<"whether"> string  -- judged
+  Then = kw<"hides"> kw<"what"> kw<"it"> kw<"finds">  -- hide
+       | kw<"puts"> kw<"a"> kw<"warning"> kw<"in"> kw<"its"> kw<"place">  -- warn
+
+  // What the agents are told, and what they remember.
+  Instructions = kw<"instructions"> title "{" InstructionLine* "}"
+  InstructionLine = OnlyWhen | Says | Includes
+  OnlyWhen = kw<"only"> kw<"when"> kw<"directed"> kw<"by"> kw<"another"> kw<"agent">  -- directed
+           | kw<"only"> kw<"when"> kw<"the"> kw<"work"> kw<"began"> kw<"with"> what  -- start
+           | kw<"only"> kw<"after"> wholeNumber kw<"percent"> kw<"of"> kw<"a"> kw<"limit">  -- spent
+  Says = kw<"says"> string
+  Includes = kw<"includes"> title
+
+  Memory = kw<"memory"> what "{" MemoryLine* "}"
+  MemoryLine = Lasts | Seen
+  Lasts = kw<"lasts"> kw<"for"> kw<"one"> kw<"request">  -- request
+        | kw<"lasts"> kw<"forever">  -- forever
+  Seen = kw<"always"> kw<"in"> kw<"view">  -- always
+       | kw<"found"> kw<"by"> kw<"searching">  -- search
+
+  LongConversation = kw<"when"> kw<"a"> kw<"conversation"> kw<"gets"> kw<"long"> "{" LongLine* "}"
+  LongLine = Summarise | KeepLast | Keep
+  Summarise = kw<"at"> wholeNumber kw<"percent"> kw<"full"> "," who kw<"writes"> kw<"a"> kw<"summary">
+  KeepLast = kw<"keep"> kw<"the"> kw<"last"> wholeNumber kw<"messages">
+  Keep = kw<"keep"> kw<"every"> Kept
+  Kept = kw<"approval">  -- approval
+       | kw<"answer"> kw<"from"> kw<"a"> kw<"person">  -- answer
+       | kw<"report">  -- report
+
+  // The models.
+  Model = kw<"model"> who "{" ModelLine* "}"
+  ModelLine = RunsOn | Effort | Fits | CostsRead | CostsWritten | Fallback
+  RunsOn = kw<"runs"> kw<"on"> string
+  Effort = kw<"effort"> effortLevel
+  effortLevel = kw<"low"> | kw<"medium"> | kw<"high">
+  Fits = kw<"fits"> wholeNumber kw<"thousand"> kw<"tokens">
+  CostsRead = kw<"costs"> Money kw<"per"> kw<"million"> kw<"tokens"> kw<"read">
+  CostsWritten = kw<"costs"> Money kw<"per"> kw<"million"> kw<"tokens"> kw<"written">
+  Fallback = kw<"if"> kw<"it"> kw<"fails"> "," kw<"use"> who
+
+  // What happens when something breaks.
+  Progress = kw<"save"> kw<"progress"> kw<"after"> kw<"every"> SavePoint
+  SavePoint = kw<"step">  -- step
+            | kw<"turn">  -- turn
+  Restart = kw<"when"> kw<"the"> kw<"system"> kw<"restarts"> "{" RestartLine* "}"
+  RestartLine = kw<"calls"> kw<"that"> kw<"change"> Harmless RestartHarmless  -- harmless
+              | kw<"calls"> kw<"that"> kw<"change"> OutsideWorld RestartOutside  -- outside
+  Harmless = kw<"nothing"> | kw<"files">
+  RestartHarmless = kw<"run"> kw<"again">  -- repeat
+                  | ReportedLost  -- report
+  RestartOutside = kw<"follow"> kw<"the"> kw<"rule"> kw<"of"> kw<"each"> kw<"tool">  -- own
+                 | ReportedLost  -- report
+  ReportedLost = kw<"are"> kw<"reported"> kw<"as"> kw<"lost">
+  ModelRetry = kw<"when"> kw<"a"> kw<"model"> kw<"fails"> "{" RetryLine* "}"
+  ToolRetry = kw<"when"> kw<"a"> kw<"tool"> kw<"that"> kw<"changes"> kw<"nothing"> kw<"fails"> "{" RetryLine* "}"
+  RetryLine = Tries | Apart
+  Tries = kw<"at"> kw<"most"> wholeNumber kw<"tries">
+  Apart = Time kw<"apart"> "," kw<"doubling"> kw<"up"> kw<"to"> Time  -- doubling
+        | Time kw<"apart">  -- same
+
+  // How we know that the team works.
+  Scenario = kw<"scenario"> what "{" ScenarioLine* "}"
+  ScenarioLine = Given | RestartsAfter | Reply | MustCost | Must | Judged
+  Given = kw<"given"> what string  -- text
+        | kw<"given"> what "{" GivenField* "}"  -- fields
+        | kw<"given"> what  -- plain
+  GivenField = ident literal
+  RestartsAfter = kw<"the"> kw<"system"> kw<"restarts"> kw<"right"> kw<"after"> what
+  Reply = who kw<"says"> kw<"yes"> kw<"to"> kw<"everything">  -- yes
+        | who kw<"says"> kw<"no"> kw<"to"> kw<"everything">  -- no
+        | who kw<"stays"> kw<"silent">  -- silent
+  MustCost = kw<"must"> kw<"cost"> kw<"at"> kw<"most"> Money
+  Must = kw<"must"> kw<"never"> Deed  -- never
+       | kw<"must"> Deed "," kw<"exactly"> kw<"once">  -- once
+       | kw<"must"> Deed  -- happen
+  Deed = kw<"direct"> who  -- direct
+       | kw<"ask"> title  -- ask
+       | what  -- use
+  Judged = who kw<"checks"> kw<"that"> string
+}

@@ -1,0 +1,41 @@
+use "./team"
+
+import "agents.delight"
+
+/// What sets the team to work.
+team work
+
+start a request {
+  when a person writes in "ferry-site"
+
+  goes to Coordinator
+  works in mode Everyday
+  reports in "ferry-site"
+}
+
+start the morning check {
+  when it is "07:00" on weekdays in "Pacific/Auckland"
+
+  goes to Coordinator
+  works in mode Everyday
+  reports in "ferry-site"
+
+  task "Look at last night's errors, and fix what you can."
+  one at a time, others are skipped
+}
+
+start a failed booking {
+  when a web call arrives at "/hooks/failed-booking"
+  signed with the secret "BOOKINGS_SECRET"
+
+  brings route
+  brings error
+  brings in text from strangers
+
+  goes to Coordinator
+  works in mode Cautious
+  reports in "ferry-site"
+
+  task "Find out why this booking failed, and fix it."
+  one at a time for each route, others wait
+}
