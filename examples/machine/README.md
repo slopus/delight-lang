@@ -1,8 +1,9 @@
 # State machines
 
-A small language for statecharts, and one real program in it: a one-to-one video
-call. It covers ringing, both ways of failing to connect, reconnecting, mute,
-camera, screen sharing, and a phone call that arrives in the middle of it all.
+A small language for statecharts, which are state machines whose states can hold
+other states, and one real program in it: a one-to-one video call. It covers
+ringing, joining, reconnecting, mute, camera, screen sharing, and a phone call
+that arrives in the middle of it all.
 
 A state machine says which situations exist, and what leads from one to another.
 Whatever is not written cannot happen. A video call needs that, because it is
@@ -14,6 +15,10 @@ easy to end up with the camera on after hanging up, or two calls ringing at once
 | [machine/](machine/README.md) | the language: its spec, grammar and checks |
 | [call.json](call.json), [call.yaml](call.yaml) | what an implementor reads |
 | [by-hand/](by-hand/call.ts) | the same call in TypeScript |
+
+A program names three kinds of work and leaves them to the app: an **effect** is
+done at one moment, an **activity** goes on while a state is active, and a **task**
+takes time and ends as `ok` or `failed`.
 
 ## An excerpt
 
@@ -57,8 +62,8 @@ if (event.type === 'linkLost') {
 }
 ```
 
-If `link.end()` is missing, the call drops 30 seconds after it recovered. The
-DSL has no such line to forget: a timer belongs to its state.
+If `link.end()` is missing, a call that recovered still ends 30 seconds after the
+link was lost. The DSL has no such line to forget: a timer belongs to its state.
 
 ## Measured
 
@@ -162,8 +167,8 @@ either, where TypeScript does better. The
 - **Once, for every machine:** an interpreter or a generator that keeps the
   active states, delivers events, and handles timers, tasks, retries and history.
   A throwaway interpreter made to test this example took 75 dense lines (1,882
-  tokens). That is nearly as much as the call by hand, so with a single machine
-  the DSL saves little code. The gain comes with the next machine.
+  tokens). Together with the program that is more than the call by hand, so for a
+  single machine the DSL saves no code. The gain comes with the next machine.
 - **For each program:** the fifteen effects, activities and tasks, such as opening
   the camera. The code by hand needs the same ones, as its `Phone` interface.
 - **The screen:** what each state looks like.

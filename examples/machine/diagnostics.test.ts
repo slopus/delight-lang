@@ -87,6 +87,11 @@ test('states with no way out', () => {
     state c { stays }
   }
   final end`);
+  check(`
+  state a {
+    stays
+    stays #> 5:duplicate
+  }`);
 });
 
 test('states that finish', () => {
