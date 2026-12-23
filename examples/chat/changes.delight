@@ -1,0 +1,42 @@
+use "./messenger"
+import "porch.delight"
+
+/// What people do with messages: does it work offline, what do they see when
+/// it fails, and who wins when two devices change the same thing.
+messenger changes
+
+to send a message {
+  works offline, waits up to 1 day
+  failed "Not sent"
+}
+
+to edit their own message {
+  only within 2 days of sending
+  works offline, waits up to 2 days
+  the latest wins
+  failed "Your edit was not saved"
+}
+
+to delete their own message {
+  only within 2 days of sending
+  works offline, waits up to 2 days
+  failed "The message was not deleted"
+}
+
+to delete anyone's message {
+  needs a connection "Connect to delete this message"
+  failed "The message was not deleted"
+}
+
+to react {
+  a new reaction replaces the old one
+  works offline, waits up to 7 days
+  the latest wins
+  failed "Your reaction was not added"
+}
+
+to vote {
+  works offline, waits up to 7 days
+  the latest wins
+  failed "Your vote was not counted"
+}
