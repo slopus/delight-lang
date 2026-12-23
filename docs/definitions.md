@@ -97,7 +97,7 @@ and get the right number of arguments, and attributes are known ones.
 | `{ $number: t }`, `{ $bool: t }` | `t` as a number, a boolean |
 | `{ $concat: [t1, t2] }` | the lists `t1` and `t2` as one list |
 | `{ $has: t }` | whether `t` is not `null`, such as whether an optional `"?"` was written |
-| `{ $duration: t }` | `t` (`30s`) in milliseconds |
+| `{ $duration: t }` | `t` (`30s`, or in words, such as `30 seconds`, `1 minute`, `2 hours`, `7 days`) in milliseconds |
 | `{ $object: t }` | `t`, a list of `{key, value}` objects, as one object; a repeated key is reported as `duplicate-key` |
 | `{ $get: t, field: f }` | field `f` of the object `t`, or `null` |
 | `{ $or: [t1, t2, ...] }` | the first that is not `null` |
@@ -150,7 +150,8 @@ A name is a string or a number, such as a status that may be declared once.
 
 Default code `duplicate`. The later one in the source is reported. A top-level
 symbol `n` of block `b` with keyword `k` is visible elsewhere as `k.b.n`
-(`k.n` for a block without a name).
+(`k.n` for a block without a name). When the block's whole AST is a node with a
+`kind`, names `within` that kind are top-level ones.
 
 ### `ref`: names that must resolve
 
@@ -159,6 +160,7 @@ symbol `n` of block `b` with keyword `k` is visible elsewhere as `k.b.n`
   on: named
   to: [type, typeParam]    # kinds of symbol it may resolve to
   builtins: { String: 0, Map: 2 }   # names that always resolve, with their argument count
+  imported: true           # an undotted name may also be a top-level one of an imported file
   arguments: { ref: "args[*]", decl: "params[*]", compare: count }   # see below
   target:                  # extra diagnostics depending on what it resolved to
     - when: { field: kind, equals: eager }
@@ -172,6 +174,11 @@ An undotted name resolves through the scopes of enclosing nodes (from
 over one of another kind. A dotted name resolves against the exports of every
 block of the file and of the files it imports, directly or through another.
 Codes: `unresolved`, `wrong-kind`, `arguments`.
+
+With `imported: true`, an undotted name that this block does not declare is
+looked for among the exports of those blocks too, by its last part. A program
+can then be split over files without a prefix on every name. When several of
+them declare it, it is reported as `ambiguous`.
 
 `arguments` compares what the reference gives with what it resolved to:
 

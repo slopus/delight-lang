@@ -44,6 +44,8 @@ export interface RefCheck extends Common {
   ref: string;
   to: string | string[];
   builtins?: Record<string, number>;
+  /** An undotted name may also be one that an imported file declares at the top of a block. */
+  imported?: boolean;
   arguments?: {
     ref: string;
     decl: string;
@@ -110,13 +112,15 @@ interface Pending {
   node: Obj;
   ancestors: Obj[];
   span: Span;
+  /** What it is in this block, when that is not of an expected kind. */
+  local?: Symbol | null;
 }
 
 const COMMON = ['on', 'within', 'when', 'unless', 'severity', 'code', 'message'];
 /** The keys of each check, by the one that names it, besides the common ones. */
 const KEYS: Record<string, string[]> = {
   unique: ['namespace', 'declare', 'export'],
-  ref: ['to', 'builtins', 'arguments', 'target'],
+  ref: ['to', 'builtins', 'imported', 'arguments', 'target'],
   same: [],
   unused: ['by'],
   assert: ['at'],
@@ -197,8 +201,10 @@ export class BlockChecker {
   private readonly pending: Pending[] = [];
   private readonly checks: Check[];
   private readonly usages: Usages;
+  private readonly root: unknown;
 
   constructor(ast: unknown, checks: Check[], usages: Usages) {
+    this.root = ast;
     this.checks = checks;
     this.usages = usages;
     this.walk(ast, []);
@@ -217,7 +223,19 @@ export class BlockChecker {
   /** Resolves dotted names against every block's exports. */
   link(globals: Map<string, Symbol>): void {
     for (const p of this.pending) {
-      this.resolved(p, globals.get(p.name) ?? null);
+      if (p.name.includes('.')) {
+        this.resolved(p, globals.get(p.name) ?? null);
+        continue;
+      }
+      const to = list(p.check.to);
+      const named = [...globals.values()].filter((s) => s.name === p.name && s.owner !== this);
+      const fitting = named.filter((s) => to.includes(s.kind));
+      if (fitting.length > 1) {
+        const message = `\`${p.name}\` is declared by several imported files`;
+        this.report({ severity: p.check.severity }, p.span, 'ambiguous', message, p.node, { value: p.name });
+        continue;
+      }
+      this.resolved(p, fitting[0] ?? p.local ?? named[0] ?? null);
     }
   }
 
@@ -277,8 +295,10 @@ export class BlockChecker {
       const namespace = check.namespace ?? `#${index}`;
       const within = check.within === undefined ? null : list(check.within);
       for (const { node, ancestors } of this.select(check)) {
-        const owner = within ? ancestors.find((a) => within.includes(String(a['kind']))) : BLOCK;
-        if (!owner) continue;
+        const holder = within ? ancestors.find((a) => within.includes(String(a['kind']))) : BLOCK;
+        if (!holder) continue;
+        // What the whole block's own node holds is at the top of the block.
+        const owner = holder === this.root ? BLOCK : holder;
         for (const { v, origin } of get(node, check.unique)) {
           if (typeof v === 'string' || typeof v === 'number') {
             candidates.push({ check, namespace, node, owner, v: String(v), origin });
@@ -332,6 +352,10 @@ export class BlockChecker {
           }
           continue;
         }
+        if (check.imported && !(symbol && to.includes(symbol.kind))) {
+          this.pending.push({ ...pending, local: symbol });
+          continue;
+        }
         this.resolved(pending, symbol);
       }
     }
@@ -341,7 +365,7 @@ export class BlockChecker {
     const { check, name, node, span } = p;
     const to = list(check.to);
     if (!symbol) {
-      const where = name.includes('.') ? 'by any block of this file or its imports' : 'here';
+      const where = name.includes('.') || check.imported ? 'by any block of this file or its imports' : 'here';
       this.report(check, span, 'unresolved', `\`${name}\` is not declared ${where}`, node, { value: name });
       return;
     }
