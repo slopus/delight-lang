@@ -1,109 +1,153 @@
 // acme/ui: what an app shows, and what a person can do with it.
-// The meaning of every declaration is in README.md.
+// The meaning of every line is in README.md. A block has one statement per
+// line, and every statement starts with the word that matters most.
 
 Ui <: Base {
   Ui = Decl*
-  Decl = Theme | Layout | Screen | Choice | Thing | Command
+  Decl = Tabs | Screen | ListDecl | Row | Page | Form | Thing | Phone | Desktop | Colours | Size
 
-  // Raw values live here and nowhere else.
-  Theme = kw<"theme"> "{" Opt<Token>* "}"
-  Token = tone ":" string kw<"dark"> string  -- colour
-        | measure ":" number  -- size
+  // The app as a whole.
+  Tabs = kw<"tabs"> "{" ident* "}"
+  Phone = kw<"on"> kw<"a"> kw<"phone"> Layout
+  Desktop = kw<"on"> kw<"a"> kw<"desktop"> Layout
+  Layout = "{" LayoutLine* "}"
+  LayoutLine = kw<"tabs"> kw<"at"> kw<"the"> kw<"bottom">  -- bottom
+             | kw<"tabs"> kw<"at"> kw<"the"> kw<"side">  -- side
+             | kw<"pages"> kw<"cover"> kw<"the"> kw<"screen">  -- cover
+             | kw<"pages"> kw<"beside"> kw<"the"> kw<"screen">  -- beside
+             | kw<"forms"> kw<"slide"> kw<"up">  -- sheet
+             | kw<"forms"> kw<"in"> kw<"a"> kw<"dialog">  -- dialog
+             | kw<"cards"> kw<"in"> kw<"a"> kw<"column">  -- column
+             | kw<"cards"> kw<"in"> kw<"a"> kw<"grid">  -- grid
+  Colours = kw<"colours"> scheme "{" Colour* "}"
+  scheme = kw<"light"> | kw<"dark">
+  Colour = tone string
   tone = kw<"accent"> | kw<"danger"> | kw<"text"> | kw<"muted"> | kw<"surface">
-  measure = kw<"spacing"> | kw<"corner">
+  Size = measure number
+  measure = kw<"spacing"> | kw<"corners">
 
-  Layout = device LayoutBody
-  LayoutBody = "{" Opt<LayoutOption>* "}"
-  device = kw<"phone"> | kw<"desktop">
-  LayoutOption = kw<"tabs"> ":" (kw<"bar"> | kw<"sidebar">)  -- tabs
-               | kw<"pages"> ":" (kw<"push"> | kw<"beside">)  -- pages
-               | kw<"forms"> ":" (kw<"sheet"> | kw<"dialog">)  -- forms
-               | kw<"cards"> ":" (kw<"column"> | kw<"grid">)  -- cards
-
-  Screen = kw<"screen"> ident string Icon "{" Opt<ScreenPart>* "}"
-  ScreenPart = Show | Button
+  // Where people are.
+  Screen = kw<"screen"> ident "{" ScreenLine* "}"
+  ScreenLine = Icon | Title | Button | Show | ShowHere
   Show = kw<"show"> ident
+  ShowHere = ListDecl
 
-  Choice = kw<"choice"> ident "{" Opt<ChoiceOption>* "}"
-  ChoiceOption = ident string
+  // Many things together.
+  ListDecl = kw<"list"> ident "{" ListLine* "}"
+  ListLine = Title | Holds | Where | AsCards | Search | Filter | Group | State
+  // `every recipe`, or `every favourite recipe`: those whose yes or no is yes.
+  Holds = kw<"holds"> kw<"every"> ident ~listWord ident  -- some
+        | kw<"holds"> kw<"every"> ident  -- all
+  listWord = kw<"title"> | kw<"holds"> | kw<"where"> | kw<"show"> | kw<"search"> | kw<"filter">
+           | kw<"group"> | kw<"loading"> | kw<"failed"> | kw<"empty"> | kw<"no">
+  Where = kw<"where"> Condition And*
+  And = kw<"and"> Condition
+  Condition = ident kw<"is"> kw<"today">  -- today
+            | ident kw<"is"> kw<"in"> kw<"the"> kw<"next"> number kw<"days">  -- next
+            | ident kw<"is"> ident  -- choice
+  AsCards = kw<"show"> kw<"as"> kw<"cards">
+  Search = kw<"search"> kw<"in"> Names
+  Filter = kw<"filter"> kw<"by"> ident
+  Group = kw<"group"> kw<"by"> ident
 
-  // Everything about one kind of thing: its fields, and how it is shown one
-  // among many, many together, alone, and while it is edited.
-  Thing = kw<"thing"> ident kw<"named"> Words "{" Opt<ThingPart>* "}"
-  ThingPart = Row | ThingList | Page | Form | Action | ThingField
+  // What stands in for data that is not there.
+  State = Loading | Failed | Empty | NoMatch
+  Loading = kw<"loading"> string
+  Failed = kw<"failed"> string
+  Empty = kw<"empty"> string Help?
+  NoMatch = kw<"no"> kw<"match"> string Help?
+  Gone = kw<"gone"> string
+  Help = "{" HelpLine* "}"
+  HelpLine = Hint | HelpButton
+  Hint = kw<"hint"> string
 
-  // `minutes: Number(1..600) = 30 "Time" unit "min"`
-  ThingField = ident ":" FieldType Start? string? Unit?
-  Start = "?"  -- optional
-        | "=" (literal | ident)  -- default
-  Unit = kw<"unit"> string
-  FieldType = kw<"one"> kw<"of"> ident  -- pick
-            | "[" ident "]" Range?  -- many
-            | ident Range?  -- one
-  Range = "(" number? ".." number? ")"
+  // One thing among many, and alone.
+  Row = kw<"each"> ident "{" RowLine* "}"
+  RowLine = Picture | TitleField | Detail | Switch | Button | RowOpens
+  RowOpens = kw<"opens"> kw<"the"> ident
+  Page = kw<"page"> kw<"for"> article ident "{" PageLine* "}"
+  PageLine = Loading | Failed | Gone | PagePart
+  PagePart = TitleField | Picture | Facts | Bullets | Numbered | Switch | Button
 
-  Row = kw<"row"> RowBody
-  RowBody = "{" Opt<RowPart>* "}"
-  RowPart = RowOption | RowControl
-  RowControl = Toggle | Button
-  RowOption = kw<"detail"> ":" Words  -- detail
-            | kw<"picture"> ":" Named  -- picture
-            | kw<"opens"> ":" ident  -- opens
+  TitleField = kw<"title"> ident
+  Picture = kw<"picture"> ident
+  Detail = kw<"detail"> (Sentence | FieldName)
+  Facts = kw<"facts"> Names
+  Bullets = kw<"bullets"> ident
+  Numbered = kw<"numbered"> ident
+  Switch = kw<"switch"> ident
 
-  ThingList = kw<"list"> ident string (kw<"as"> (kw<"rows"> | kw<"cards">))? ListBody
-  ListBody = "{" Opt<ListOption>* "}"
-  ListOption = kw<"search"> ":" Named+  -- search
-             | kw<"filter"> ":" Named  -- filter
-             | kw<"group"> ":" Named  -- group
-             | kw<"unmatched"> ":" Message  -- unmatched
-             | kw<"empty"> ":" Message  -- empty
-             | WaitState  -- wait
+  // `"{minutes} · serves {serves}"`: words with fields in them.
+  Sentence = sentence
+  sentence = "\"" sentencePart* "\""
+  sentencePart = hole | sentenceText
+  hole = "{" ident "}"
+  sentenceText = (~("\"" | "{" | "}" | "\n") any)+
+  FieldName = ident
+  Names = NonemptyListOf<ident, ",">
 
-  Page = kw<"page"> ident PageBody
-  PageBody = "{" Opt<PagePart>* "}"
-  PagePart = PageOption | PageElement
-  PageOption = kw<"gone"> ":" Message  -- gone
-             | WaitState  -- wait
-  PageElement = Shown | Toggle | Button
-  Shown = kw<"picture"> ":" Named  -- picture
-        | kw<"facts"> ":" Named+  -- facts
-        | kw<"bullets"> ":" Named  -- bullets
-        | kw<"steps"> ":" Named  -- steps
-
-  // What everything that waits for data has to say.
-  WaitState = kw<"loading"> ":" string  -- loading
-            | kw<"failed"> ":" Message  -- failed
-  Message = string string? Offer?
-  Offer = kw<"button"> string? Icon? Opens
-
-  Form = kw<"form"> ident string (kw<"editing"> string)? FormBody
-  FormBody = "{" Opt<FormOption>* "}"
-  FormOption = kw<"skips"> ":" Named+  -- skips
-             | kw<"unsaved"> ":" string  -- unsaved
-             | kw<"submit"> string Sends  -- submit
-
-  // An action is about one thing; a command is about none.
-  Action = kw<"action"> ident destroys? Outcome
-  Command = kw<"command"> ident destroys? Outcome
-  destroys = kw<"destroys">
-  Outcome = "{" Opt<OutcomeOption>* "}"
-  OutcomeOption = kw<"confirm"> ":" string string?  -- confirm
-                | kw<"done"> ":" string  -- done
-                | kw<"failed"> ":" string  -- failed
-
-  Toggle = kw<"toggle"> Named Icon? Sends
-  Button = Emphasis string? Icon? Target
-  Emphasis = kw<"primary">  -- primary
-           | kw<"button">  -- normal
-  Target = Opens  -- opens
-         | Sends  -- sends
-  Opens = kw<"opens"> ident
-  Sends = kw<"sends"> ident
+  // What people press.
+  Button = kw<"main">? kw<"button"> string Act
+  Act = kw<"opens"> ident IconBody?  -- opens
+      | kw<"adds"> article ident AddBody?  -- adds
+      | kw<"edits"> kw<"this"> ident IconBody?  -- edits
+      | kw<"deletes"> What DeleteBody  -- deletes
+  HelpButton = kw<"button"> string HelpAct
+  HelpAct = kw<"opens"> ident  -- opens
+          | kw<"adds"> article ident  -- adds
+  IconBody = "{" Icon* "}"
+  AddBody = "{" (Icon | With)* "}"
+  With = kw<"with"> kw<"this"> ident
+  What = kw<"this"> ident  -- this
+       | kw<"every"> ident ident  -- some
+       | kw<"every"> ident  -- all
+  DeleteBody = "{" DeleteLine* "}"
+  DeleteLine = Icon | Confirm | WithoutAsking | Done | Failed
+  Confirm = kw<"confirm"> string ConfirmBody?
+  ConfirmBody = "{" Hint "}"
+  WithoutAsking = kw<"without"> kw<"asking">
+  Done = kw<"done"> string
   Icon = kw<"icon"> ident
+  Title = kw<"title"> string
 
-  // Text made of fields and words, joined by spaces: `.minutes "· serves" .serves`.
-  Words = (fieldRef | string)+
-  // `.name`: a field of the thing being shown.
-  fieldRef = "." ident
-  Named = fieldRef
+  // Making and changing a thing.
+  Form = kw<"form"> kw<"for"> article ident "{" FormLine* "}"
+  FormLine = TitleEditing | Title | Ask | Save | Done | Failed | Unsaved
+  TitleEditing = kw<"title"> kw<"when"> kw<"editing"> string
+  Ask = kw<"ask"> ident
+  Save = kw<"save"> string
+  Unsaved = kw<"unsaved"> string
+
+  // What the app is about.
+  Thing = kw<"thing"> ident "{" ThingField* "}"
+  ThingField = ident kw<"is"> kw<"text"> Optional? TextBody?  -- text
+             | ident kw<"is"> kw<"a"> kw<"number"> Optional? NumberBody?  -- number
+             | ident kw<"is"> kw<"yes"> kw<"or"> kw<"no"> Optional? YesNoBody?  -- yesNo
+             | ident kw<"is"> kw<"a"> kw<"date"> Optional? LabelBody?  -- date
+             | ident kw<"is"> kw<"a"> kw<"picture"> Optional? LabelBody?  -- picture
+             | ident kw<"is"> kw<"one"> kw<"of"> Optional? ChoiceBody  -- choice
+             | ident kw<"are"> kw<"any"> kw<"of"> ChoicesBody  -- choices
+             | ident kw<"are"> kw<"lines"> Optional? LinesBody?  -- lines
+             | ident kw<"is"> kw<"picked"> kw<"from"> ident Optional? LabelBody?  -- picked
+  Optional = "," kw<"optional">
+  TextBody = "{" (Label | Characters | StartText)* "}"
+  NumberBody = "{" (Label | Unit | Between | StartNumber)* "}"
+  YesNoBody = "{" (Label | StartYesNo | Icon | Done | Failed)* "}"
+  LabelBody = "{" Label* "}"
+  ChoiceBody = "{" (Label | ChoiceOption | StartChoice)* "}"
+  ChoicesBody = "{" (Label | ChoiceOption)* "}"
+  LinesBody = "{" (Label | Lines)* "}"
+  Label = kw<"label"> string
+  Unit = kw<"unit"> string
+  Characters = kw<"at"> kw<"most"> number kw<"characters">
+  Lines = kw<"at"> kw<"most"> number kw<"lines">
+  Between = kw<"from"> number kw<"to"> number
+  ChoiceOption = ~choiceWord ident string?
+  choiceWord = kw<"label"> | kw<"starts">
+  StartText = kw<"starts"> kw<"with"> string
+  StartNumber = kw<"starts"> kw<"with"> number
+  StartYesNo = kw<"starts"> kw<"with"> yesNo
+  StartChoice = kw<"starts"> kw<"with"> ident
+  yesNo = kw<"yes"> | kw<"no">
+  article = kw<"an"> | kw<"a">
 }

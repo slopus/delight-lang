@@ -1,0 +1,1238 @@
+{
+  "delight": 2,
+  "files": [
+    {
+      "file": "recipes.delight",
+      "uses": [
+        {
+          "keyword": "ui",
+          "module": "acme/ui"
+        }
+      ],
+      "imports": [
+        "app.delight"
+      ]
+    },
+    {
+      "file": "recipe.delight",
+      "uses": [
+        {
+          "keyword": "ui",
+          "module": "acme/ui"
+        }
+      ],
+      "imports": [
+        "app.delight"
+      ]
+    },
+    {
+      "file": "recipe-fields.delight",
+      "uses": [
+        {
+          "keyword": "ui",
+          "module": "acme/ui"
+        }
+      ],
+      "imports": [
+        "app.delight"
+      ]
+    },
+    {
+      "file": "plan.delight",
+      "uses": [
+        {
+          "keyword": "ui",
+          "module": "acme/ui"
+        }
+      ],
+      "imports": [
+        "app.delight"
+      ]
+    },
+    {
+      "file": "app.delight",
+      "uses": [
+        {
+          "keyword": "ui",
+          "module": "acme/ui"
+        }
+      ],
+      "imports": [
+        "recipes.delight",
+        "recipe.delight",
+        "recipe-fields.delight",
+        "plan.delight",
+        "shopping.delight"
+      ]
+    },
+    {
+      "file": "shopping.delight",
+      "uses": [
+        {
+          "keyword": "ui",
+          "module": "acme/ui"
+        }
+      ],
+      "imports": [
+        "app.delight"
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "keyword": "ui",
+      "module": "acme/ui",
+      "name": "recipes",
+      "file": "recipes.delight",
+      "doc": null,
+      "ast": {
+        "kind": "ui",
+        "tabs": null,
+        "phone": null,
+        "desktop": null,
+        "light": null,
+        "dark": null,
+        "spacing": null,
+        "corners": null,
+        "screens": [
+          {
+            "kind": "screen",
+            "name": "Recipes",
+            "doc": null,
+            "title": "Recipes",
+            "icon": "book",
+            "body": [
+              {
+                "kind": "button",
+                "label": "New recipe",
+                "emphasis": "main",
+                "icon": "add",
+                "opens": null,
+                "adds": {
+                  "kind": "add",
+                  "thing": "recipe",
+                  "with": null
+                },
+                "edits": null,
+                "deletes": null
+              },
+              {
+                "kind": "show",
+                "name": "recipes",
+                "list": {
+                  "kind": "list",
+                  "name": "recipes",
+                  "doc": null,
+                  "title": "All recipes",
+                  "thing": "recipe",
+                  "where": [],
+                  "as": "cards",
+                  "search": [
+                    "name",
+                    "ingredients"
+                  ],
+                  "filter": "tags",
+                  "group": null,
+                  "loading": "Loading your recipes",
+                  "failed": "Your recipes did not load",
+                  "empty": {
+                    "kind": "message",
+                    "title": "No recipes yet",
+                    "hint": "Start with one you know by heart.",
+                    "button": {
+                      "kind": "button",
+                      "label": "New recipe",
+                      "emphasis": "normal",
+                      "icon": null,
+                      "opens": null,
+                      "adds": {
+                        "kind": "add",
+                        "thing": "recipe",
+                        "with": null
+                      },
+                      "edits": null,
+                      "deletes": null
+                    }
+                  },
+                  "noMatch": {
+                    "kind": "message",
+                    "title": "No recipe matches",
+                    "hint": "Try fewer words or another tag.",
+                    "button": null
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "lists": [
+          {
+            "kind": "list",
+            "name": "favourites",
+            "doc": null,
+            "title": "Favourites",
+            "thing": "recipe",
+            "where": [
+              {
+                "kind": "condition",
+                "field": "favourite",
+                "is": "yesOrNo",
+                "value": true
+              }
+            ],
+            "as": "cards",
+            "search": [],
+            "filter": null,
+            "group": null,
+            "loading": "Loading your favourites",
+            "failed": "Your favourites did not load",
+            "empty": {
+              "kind": "message",
+              "title": "No favourites yet",
+              "hint": "Tap the heart on a recipe you love.",
+              "button": null
+            },
+            "noMatch": null
+          }
+        ],
+        "rows": [
+          {
+            "kind": "row",
+            "thing": "recipe",
+            "doc": null,
+            "picture": "photo",
+            "title": "name",
+            "detail": [
+              {
+                "kind": "fieldName",
+                "name": "minutes"
+              },
+              " · serves ",
+              {
+                "kind": "fieldName",
+                "name": "serves"
+              }
+            ],
+            "opens": "recipe",
+            "controls": [
+              {
+                "kind": "switch",
+                "field": "favourite"
+              }
+            ]
+          }
+        ],
+        "pages": [],
+        "forms": [],
+        "things": []
+      }
+    },
+    {
+      "keyword": "ui",
+      "module": "acme/ui",
+      "name": "recipe",
+      "file": "recipe.delight",
+      "doc": null,
+      "ast": {
+        "kind": "ui",
+        "tabs": null,
+        "phone": null,
+        "desktop": null,
+        "light": null,
+        "dark": null,
+        "spacing": null,
+        "corners": null,
+        "screens": [],
+        "lists": [],
+        "rows": [],
+        "pages": [
+          {
+            "kind": "page",
+            "thing": "recipe",
+            "doc": null,
+            "body": [
+              {
+                "kind": "titleField",
+                "field": "name"
+              },
+              {
+                "kind": "picture",
+                "field": "photo"
+              },
+              {
+                "kind": "facts",
+                "fields": [
+                  "minutes",
+                  "serves",
+                  "tags"
+                ]
+              },
+              {
+                "kind": "button",
+                "label": "Plan this",
+                "emphasis": "main",
+                "icon": "calendar",
+                "opens": null,
+                "adds": {
+                  "kind": "add",
+                  "thing": "meal",
+                  "with": "recipe"
+                },
+                "edits": null,
+                "deletes": null
+              },
+              {
+                "kind": "switch",
+                "field": "favourite"
+              },
+              {
+                "kind": "button",
+                "label": "Edit",
+                "emphasis": "normal",
+                "icon": "edit",
+                "opens": null,
+                "adds": null,
+                "edits": {
+                  "kind": "edit",
+                  "thing": "recipe"
+                },
+                "deletes": null
+              },
+              {
+                "kind": "button",
+                "label": "Delete",
+                "emphasis": "normal",
+                "icon": "delete",
+                "opens": null,
+                "adds": null,
+                "edits": null,
+                "deletes": {
+                  "kind": "delete",
+                  "every": false,
+                  "thing": "recipe",
+                  "where": null,
+                  "confirm": {
+                    "title": "Delete this recipe?",
+                    "hint": "Meals planned with it are removed too."
+                  },
+                  "withoutAsking": false,
+                  "done": "Recipe deleted",
+                  "failed": "The recipe was not deleted"
+                }
+              },
+              {
+                "kind": "bullets",
+                "field": "ingredients"
+              },
+              {
+                "kind": "numbered",
+                "field": "steps"
+              }
+            ],
+            "loading": "Opening the recipe",
+            "failed": "The recipe did not load",
+            "gone": "This recipe was deleted"
+          }
+        ],
+        "forms": [
+          {
+            "kind": "form",
+            "doc": null,
+            "thing": "recipe",
+            "title": "New recipe",
+            "editing": "Edit recipe",
+            "asks": [
+              {
+                "kind": "ask",
+                "field": "name"
+              },
+              {
+                "kind": "ask",
+                "field": "photo"
+              },
+              {
+                "kind": "ask",
+                "field": "minutes"
+              },
+              {
+                "kind": "ask",
+                "field": "serves"
+              },
+              {
+                "kind": "ask",
+                "field": "tags"
+              },
+              {
+                "kind": "ask",
+                "field": "ingredients"
+              },
+              {
+                "kind": "ask",
+                "field": "steps"
+              }
+            ],
+            "save": "Save recipe",
+            "done": "Recipe saved",
+            "failed": "The recipe was not saved",
+            "unsaved": "Discard what you wrote?"
+          }
+        ],
+        "things": []
+      }
+    },
+    {
+      "keyword": "ui",
+      "module": "acme/ui",
+      "name": "fields",
+      "file": "recipe-fields.delight",
+      "doc": null,
+      "ast": {
+        "kind": "ui",
+        "tabs": null,
+        "phone": null,
+        "desktop": null,
+        "light": null,
+        "dark": null,
+        "spacing": null,
+        "corners": null,
+        "screens": [],
+        "lists": [],
+        "rows": [],
+        "pages": [],
+        "forms": [],
+        "things": [
+          {
+            "kind": "thing",
+            "name": "recipe",
+            "doc": null,
+            "fields": [
+              {
+                "kind": "field",
+                "name": "name",
+                "doc": null,
+                "label": "Name",
+                "type": {
+                  "kind": "text",
+                  "atMost": 80
+                },
+                "optional": false,
+                "needed": true,
+                "starts": null,
+                "unit": null,
+                "icon": null,
+                "done": null,
+                "failed": null
+              },
+              {
+                "kind": "field",
+                "name": "photo",
+                "doc": null,
+                "label": "Photo",
+                "type": {
+                  "kind": "picture"
+                },
+                "optional": true,
+                "needed": false,
+                "starts": null,
+                "unit": null,
+                "icon": null,
+                "done": null,
+                "failed": null
+              },
+              {
+                "kind": "field",
+                "name": "minutes",
+                "doc": null,
+                "label": "Time",
+                "type": {
+                  "kind": "number",
+                  "from": 1,
+                  "to": 600
+                },
+                "optional": false,
+                "needed": false,
+                "starts": {
+                  "kind": "start",
+                  "value": 30,
+                  "needed": false
+                },
+                "unit": "min",
+                "icon": null,
+                "done": null,
+                "failed": null
+              },
+              {
+                "kind": "field",
+                "name": "serves",
+                "doc": null,
+                "label": "Serves",
+                "type": {
+                  "kind": "number",
+                  "from": 1,
+                  "to": 20
+                },
+                "optional": false,
+                "needed": false,
+                "starts": {
+                  "kind": "start",
+                  "value": 4,
+                  "needed": false
+                },
+                "unit": null,
+                "icon": null,
+                "done": null,
+                "failed": null
+              },
+              {
+                "kind": "field",
+                "name": "tags",
+                "doc": null,
+                "label": "Tags",
+                "type": {
+                  "kind": "choices",
+                  "options": [
+                    {
+                      "kind": "option",
+                      "name": "quick",
+                      "label": "Quick"
+                    },
+                    {
+                      "kind": "option",
+                      "name": "vegetarian",
+                      "label": "Vegetarian"
+                    },
+                    {
+                      "kind": "option",
+                      "name": "comfort",
+                      "label": "Comfort food"
+                    },
+                    {
+                      "kind": "option",
+                      "name": "baking",
+                      "label": "Baking"
+                    }
+                  ]
+                },
+                "optional": true,
+                "needed": false,
+                "starts": null,
+                "unit": null,
+                "icon": null,
+                "done": null,
+                "failed": null
+              },
+              {
+                "kind": "field",
+                "name": "ingredients",
+                "doc": null,
+                "label": "Ingredients",
+                "type": {
+                  "kind": "lines",
+                  "atMost": 60
+                },
+                "optional": false,
+                "needed": true,
+                "starts": null,
+                "unit": null,
+                "icon": null,
+                "done": null,
+                "failed": null
+              },
+              {
+                "kind": "field",
+                "name": "steps",
+                "doc": null,
+                "label": "Method",
+                "type": {
+                  "kind": "lines",
+                  "atMost": 40
+                },
+                "optional": false,
+                "needed": true,
+                "starts": null,
+                "unit": null,
+                "icon": null,
+                "done": null,
+                "failed": null
+              },
+              {
+                "kind": "field",
+                "name": "favourite",
+                "doc": null,
+                "label": "Favourite",
+                "type": {
+                  "kind": "yesOrNo"
+                },
+                "optional": false,
+                "needed": false,
+                "starts": {
+                  "kind": "start",
+                  "value": false,
+                  "needed": false
+                },
+                "unit": null,
+                "icon": "heart",
+                "done": null,
+                "failed": "Your favourites did not change"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "keyword": "ui",
+      "module": "acme/ui",
+      "name": "plan",
+      "file": "plan.delight",
+      "doc": null,
+      "ast": {
+        "kind": "ui",
+        "tabs": null,
+        "phone": null,
+        "desktop": null,
+        "light": null,
+        "dark": null,
+        "spacing": null,
+        "corners": null,
+        "screens": [
+          {
+            "kind": "screen",
+            "name": "Plan",
+            "doc": null,
+            "title": "Plan",
+            "icon": "calendar",
+            "body": [
+              {
+                "kind": "button",
+                "label": "Plan a meal",
+                "emphasis": "main",
+                "icon": "add",
+                "opens": null,
+                "adds": {
+                  "kind": "add",
+                  "thing": "meal",
+                  "with": null
+                },
+                "edits": null,
+                "deletes": null
+              },
+              {
+                "kind": "show",
+                "name": "week",
+                "list": {
+                  "kind": "list",
+                  "name": "week",
+                  "doc": null,
+                  "title": "This week",
+                  "thing": "meal",
+                  "where": [
+                    {
+                      "kind": "condition",
+                      "field": "day",
+                      "is": "nextDays",
+                      "value": 7
+                    }
+                  ],
+                  "as": "rows",
+                  "search": [],
+                  "filter": null,
+                  "group": "day",
+                  "loading": "Loading the week",
+                  "failed": "The plan did not load",
+                  "empty": {
+                    "kind": "message",
+                    "title": "An open week",
+                    "hint": "Pick a recipe and a day to begin.",
+                    "button": {
+                      "kind": "button",
+                      "label": "Plan a meal",
+                      "emphasis": "normal",
+                      "icon": null,
+                      "opens": null,
+                      "adds": {
+                        "kind": "add",
+                        "thing": "meal",
+                        "with": null
+                      },
+                      "edits": null,
+                      "deletes": null
+                    }
+                  },
+                  "noMatch": null
+                }
+              }
+            ]
+          }
+        ],
+        "lists": [
+          {
+            "kind": "list",
+            "name": "tonight",
+            "doc": null,
+            "title": "Tonight",
+            "thing": "meal",
+            "where": [
+              {
+                "kind": "condition",
+                "field": "day",
+                "is": "today",
+                "value": null
+              },
+              {
+                "kind": "condition",
+                "field": "slot",
+                "is": "choice",
+                "value": "dinner"
+              }
+            ],
+            "as": "rows",
+            "search": [],
+            "filter": null,
+            "group": null,
+            "loading": "Checking the plan",
+            "failed": "Tonight's plan did not load",
+            "empty": {
+              "kind": "message",
+              "title": "Nothing planned for tonight",
+              "hint": null,
+              "button": {
+                "kind": "button",
+                "label": "Plan a meal",
+                "emphasis": "normal",
+                "icon": null,
+                "opens": null,
+                "adds": {
+                  "kind": "add",
+                  "thing": "meal",
+                  "with": null
+                },
+                "edits": null,
+                "deletes": null
+              }
+            },
+            "noMatch": null
+          }
+        ],
+        "rows": [
+          {
+            "kind": "row",
+            "thing": "meal",
+            "doc": null,
+            "picture": null,
+            "title": "recipe",
+            "detail": [
+              {
+                "kind": "fieldName",
+                "name": "slot"
+              },
+              " · serves ",
+              {
+                "kind": "fieldName",
+                "name": "serves"
+              }
+            ],
+            "opens": "recipe",
+            "controls": [
+              {
+                "kind": "button",
+                "label": "Take off the plan",
+                "emphasis": "normal",
+                "icon": "close",
+                "opens": null,
+                "adds": null,
+                "edits": null,
+                "deletes": {
+                  "kind": "delete",
+                  "every": false,
+                  "thing": "meal",
+                  "where": null,
+                  "confirm": null,
+                  "withoutAsking": true,
+                  "done": null,
+                  "failed": "The meal is still on the plan"
+                }
+              }
+            ]
+          }
+        ],
+        "pages": [],
+        "forms": [
+          {
+            "kind": "form",
+            "doc": null,
+            "thing": "meal",
+            "title": "Plan a meal",
+            "editing": "Plan a meal",
+            "asks": [
+              {
+                "kind": "ask",
+                "field": "recipe"
+              },
+              {
+                "kind": "ask",
+                "field": "day"
+              },
+              {
+                "kind": "ask",
+                "field": "slot"
+              },
+              {
+                "kind": "ask",
+                "field": "serves"
+              }
+            ],
+            "save": "Add to the plan",
+            "done": "Added to the plan",
+            "failed": "The meal was not planned",
+            "unsaved": null
+          }
+        ],
+        "things": [
+          {
+            "kind": "thing",
+            "name": "meal",
+            "doc": null,
+            "fields": [
+              {
+                "kind": "field",
+                "name": "recipe",
+                "doc": null,
+                "label": "Recipe",
+                "type": {
+                  "kind": "picked",
+                  "list": "recipes"
+                },
+                "optional": false,
+                "needed": true,
+                "starts": null,
+                "unit": null,
+                "icon": null,
+                "done": null,
+                "failed": null
+              },
+              {
+                "kind": "field",
+                "name": "day",
+                "doc": null,
+                "label": "Day",
+                "type": {
+                  "kind": "date"
+                },
+                "optional": false,
+                "needed": true,
+                "starts": null,
+                "unit": null,
+                "icon": null,
+                "done": null,
+                "failed": null
+              },
+              {
+                "kind": "field",
+                "name": "slot",
+                "doc": null,
+                "label": "Meal",
+                "type": {
+                  "kind": "choice",
+                  "options": [
+                    {
+                      "kind": "option",
+                      "name": "lunch",
+                      "label": "Lunch"
+                    },
+                    {
+                      "kind": "option",
+                      "name": "dinner",
+                      "label": "Dinner"
+                    }
+                  ]
+                },
+                "optional": false,
+                "needed": false,
+                "starts": {
+                  "kind": "start",
+                  "value": "dinner",
+                  "needed": false
+                },
+                "unit": null,
+                "icon": null,
+                "done": null,
+                "failed": null
+              },
+              {
+                "kind": "field",
+                "name": "serves",
+                "doc": null,
+                "label": "Serves",
+                "type": {
+                  "kind": "number",
+                  "from": 1,
+                  "to": 20
+                },
+                "optional": false,
+                "needed": false,
+                "starts": {
+                  "kind": "start",
+                  "value": 4,
+                  "needed": false
+                },
+                "unit": null,
+                "icon": null,
+                "done": null,
+                "failed": null
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "keyword": "ui",
+      "module": "acme/ui",
+      "name": "supper",
+      "file": "app.delight",
+      "doc": "A household's recipes, dinners and shopping list.",
+      "ast": {
+        "kind": "ui",
+        "tabs": [
+          "Today",
+          "Recipes",
+          "Plan",
+          "Shopping"
+        ],
+        "phone": {
+          "kind": "layout",
+          "tabs": "bottom",
+          "pages": "cover",
+          "forms": "sheet",
+          "cards": "column"
+        },
+        "desktop": {
+          "kind": "layout",
+          "tabs": "side",
+          "pages": "beside",
+          "forms": "dialog",
+          "cards": "grid"
+        },
+        "light": {
+          "kind": "colours",
+          "accent": "#A63C12",
+          "danger": "#B3261E",
+          "text": "#231A16",
+          "muted": "#6B5A52",
+          "surface": "#FFF8F5"
+        },
+        "dark": {
+          "kind": "colours",
+          "accent": "#FFB59A",
+          "danger": "#F2B8B5",
+          "text": "#F1DFD8",
+          "muted": "#BFA9A0",
+          "surface": "#1A110E"
+        },
+        "spacing": 8,
+        "corners": 12,
+        "screens": [
+          {
+            "kind": "screen",
+            "name": "Today",
+            "doc": null,
+            "title": "Today",
+            "icon": "sun",
+            "body": [
+              {
+                "kind": "button",
+                "label": "See the week",
+                "emphasis": "normal",
+                "icon": "calendar",
+                "opens": "Plan",
+                "adds": null,
+                "edits": null,
+                "deletes": null
+              },
+              {
+                "kind": "show",
+                "name": "tonight",
+                "list": null
+              },
+              {
+                "kind": "show",
+                "name": "favourites",
+                "list": null
+              }
+            ]
+          }
+        ],
+        "lists": [],
+        "rows": [],
+        "pages": [],
+        "forms": [],
+        "things": []
+      }
+    },
+    {
+      "keyword": "ui",
+      "module": "acme/ui",
+      "name": "shopping",
+      "file": "shopping.delight",
+      "doc": null,
+      "ast": {
+        "kind": "ui",
+        "tabs": null,
+        "phone": null,
+        "desktop": null,
+        "light": null,
+        "dark": null,
+        "spacing": null,
+        "corners": null,
+        "screens": [
+          {
+            "kind": "screen",
+            "name": "Shopping",
+            "doc": null,
+            "title": "Shopping",
+            "icon": "basket",
+            "body": [
+              {
+                "kind": "button",
+                "label": "Add an item",
+                "emphasis": "main",
+                "icon": "add",
+                "opens": null,
+                "adds": {
+                  "kind": "add",
+                  "thing": "item",
+                  "with": null
+                },
+                "edits": null,
+                "deletes": null
+              },
+              {
+                "kind": "button",
+                "label": "Clear bought items",
+                "emphasis": "normal",
+                "icon": "check",
+                "opens": null,
+                "adds": null,
+                "edits": null,
+                "deletes": {
+                  "kind": "delete",
+                  "every": true,
+                  "thing": "item",
+                  "where": {
+                    "kind": "condition",
+                    "field": "bought",
+                    "is": "yesOrNo",
+                    "value": true
+                  },
+                  "confirm": {
+                    "title": "Clear bought items?",
+                    "hint": "They leave the list for everyone at home."
+                  },
+                  "withoutAsking": false,
+                  "done": null,
+                  "failed": "The list did not change"
+                }
+              },
+              {
+                "kind": "show",
+                "name": "shopping",
+                "list": {
+                  "kind": "list",
+                  "name": "shopping",
+                  "doc": null,
+                  "title": "Shopping list",
+                  "thing": "item",
+                  "where": [],
+                  "as": "rows",
+                  "search": [],
+                  "filter": null,
+                  "group": "aisle",
+                  "loading": "Loading your list",
+                  "failed": "Your list did not load",
+                  "empty": {
+                    "kind": "message",
+                    "title": "Nothing to buy",
+                    "hint": "What you add shows up here.",
+                    "button": {
+                      "kind": "button",
+                      "label": "Add an item",
+                      "emphasis": "normal",
+                      "icon": null,
+                      "opens": null,
+                      "adds": {
+                        "kind": "add",
+                        "thing": "item",
+                        "with": null
+                      },
+                      "edits": null,
+                      "deletes": null
+                    }
+                  },
+                  "noMatch": null
+                }
+              }
+            ]
+          }
+        ],
+        "lists": [],
+        "rows": [
+          {
+            "kind": "row",
+            "thing": "item",
+            "doc": null,
+            "picture": null,
+            "title": "name",
+            "detail": [
+              {
+                "kind": "fieldName",
+                "name": "amount"
+              }
+            ],
+            "opens": null,
+            "controls": [
+              {
+                "kind": "switch",
+                "field": "bought"
+              }
+            ]
+          }
+        ],
+        "pages": [],
+        "forms": [
+          {
+            "kind": "form",
+            "doc": null,
+            "thing": "item",
+            "title": "Add an item",
+            "editing": "Add an item",
+            "asks": [
+              {
+                "kind": "ask",
+                "field": "name"
+              },
+              {
+                "kind": "ask",
+                "field": "amount"
+              },
+              {
+                "kind": "ask",
+                "field": "aisle"
+              }
+            ],
+            "save": "Add to the list",
+            "done": null,
+            "failed": "The item was not added",
+            "unsaved": null
+          }
+        ],
+        "things": [
+          {
+            "kind": "thing",
+            "name": "item",
+            "doc": null,
+            "fields": [
+              {
+                "kind": "field",
+                "name": "name",
+                "doc": null,
+                "label": "Item",
+                "type": {
+                  "kind": "text",
+                  "atMost": 60
+                },
+                "optional": false,
+                "needed": true,
+                "starts": null,
+                "unit": null,
+                "icon": null,
+                "done": null,
+                "failed": null
+              },
+              {
+                "kind": "field",
+                "name": "amount",
+                "doc": null,
+                "label": "Amount",
+                "type": {
+                  "kind": "text",
+                  "atMost": 20
+                },
+                "optional": true,
+                "needed": false,
+                "starts": null,
+                "unit": null,
+                "icon": null,
+                "done": null,
+                "failed": null
+              },
+              {
+                "kind": "field",
+                "name": "aisle",
+                "doc": null,
+                "label": "Aisle",
+                "type": {
+                  "kind": "choice",
+                  "options": [
+                    {
+                      "kind": "option",
+                      "name": "produce",
+                      "label": "Fruit and vegetables"
+                    },
+                    {
+                      "kind": "option",
+                      "name": "dairy",
+                      "label": "Dairy"
+                    },
+                    {
+                      "kind": "option",
+                      "name": "pantry",
+                      "label": "Pantry"
+                    },
+                    {
+                      "kind": "option",
+                      "name": "other",
+                      "label": "Everything else"
+                    }
+                  ]
+                },
+                "optional": false,
+                "needed": false,
+                "starts": {
+                  "kind": "start",
+                  "value": "other",
+                  "needed": false
+                },
+                "unit": null,
+                "icon": null,
+                "done": null,
+                "failed": null
+              },
+              {
+                "kind": "field",
+                "name": "bought",
+                "doc": null,
+                "label": "Bought",
+                "type": {
+                  "kind": "yesOrNo"
+                },
+                "optional": false,
+                "needed": false,
+                "starts": {
+                  "kind": "start",
+                  "value": false,
+                  "needed": false
+                },
+                "unit": null,
+                "icon": null,
+                "done": null,
+                "failed": "The item did not change"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "diagnostics": []
+}

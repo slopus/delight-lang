@@ -1,0 +1,53 @@
+use "./ui"
+
+ui recipe {
+  page for a recipe {
+    title name
+    picture photo
+    facts minutes, serves, tags
+
+    main button "Plan this" adds a meal {
+      with this recipe
+      icon calendar
+    }
+
+    switch favourite
+
+    button "Edit" edits this recipe
+
+    button "Delete" deletes this recipe {
+      confirm "Delete this recipe?" {
+        hint "Meals planned with it are removed too."
+      }
+      done "Recipe deleted"
+      failed "The recipe was not deleted"
+    }
+
+    bullets ingredients
+    numbered steps
+
+    loading "Opening the recipe"
+    failed "The recipe did not load"
+    gone "This recipe was deleted"
+  }
+
+  form for a recipe {
+    title "New recipe"
+    title when editing "Edit recipe"
+
+    ask name
+    ask photo
+    ask minutes
+    ask serves
+    ask tags
+    ask ingredients
+    ask steps
+
+    save "Save recipe"
+    done "Recipe saved"
+    failed "The recipe was not saved"
+    unsaved "Discard what you wrote?"
+  }
+}
+
+import "app.delight"

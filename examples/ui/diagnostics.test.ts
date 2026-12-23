@@ -33,221 +33,191 @@ function check(body: string, block = ''): void {
   }
 }
 
-const theme = `theme { accent: "#AA0000" dark "#FFAAAA", danger: "#AA0000" dark "#FFAAAA", text: "#000000" dark "#FFFFFF", muted: "#555555" dark "#AAAAAA", surface: "#FFFFFF" dark "#000000", spacing: 8, corner: 12 }`;
-const layouts = `phone { tabs: bar, pages: push, forms: sheet, cards: column }
-desktop { tabs: sidebar, pages: beside, forms: dialog, cards: grid }`;
-const base = ` ${theme} ${layouts.replace('\n', ' ')}`;
+const colours = (scheme: string) =>
+  `colours ${scheme} { accent "#AA0000" danger "#AA0000" text "#000000" muted "#555555" surface "#FFFFFF" }`;
+const look = `${colours('light')} ${colours('dark')} spacing 8 corners 12`;
+const phone = 'on a phone { tabs at the bottom pages cover the screen forms slide up cards in a column }';
+const desktop = 'on a desktop { tabs at the side pages beside the screen forms in a dialog cards in a grid }';
+const app = ` tabs { Home } ${phone} ${desktop} ${look}`;
+const states = 'loading "Loading" failed "Failed"';
 
-/** A complete list, to make one part of it wrong. */
-const states = `loading: "Loading" empty: "None" failed: "Failed"`;
-
-test('a list says what it shows while loading, when empty, when it failed and when nothing matches', () => {
+test('a list says what it shows while loading, when it failed, when it is empty and when nothing matches', () => {
   check(`
-  screen Home "Home" icon home { show notes show found }
-  thing Note named .text {
-    text: Text "Text"
-    row { }
-    list notes "Notes" { } #> needs-loading(notes) needs-empty(notes) needs-failed(notes)
-    list found "Found" { search: .text ${states} } #> needs-unmatched(found)
-  }
-`, base);
+  screen Home { icon home show notes show found show about }
+  thing note { text is text }
+  each note { title text }
+  list notes { title "Notes" holds every note } #> needs-loading(notes) needs-failed(notes) needs-empty(notes)
+  list found { title "Found" holds every note search in text ${states} empty "None" } #> needs-no-match(found)
+  list about { ${states} empty "None" } #> needs-title(about) needs-thing(about)
+`, app);
 });
 
-test('a page says what it shows while loading, when it failed and when the thing is gone', () => {
+test('a page says what it shows while loading, when it failed and when its thing is gone', () => {
   check(`
-  screen Home "Home" icon home { show notes }
-  thing Note named .text {
-    text: Text "Text"
-    row { opens: note }
-    list notes "Notes" { ${states} }
-    page note { facts: .text } #> needs-loading(note) needs-failed(note) needs-gone(note)
-  }
-`, base);
+  screen Home { icon home show notes }
+  thing note { text is text }
+  each note { title text opens the note }
+  list notes { title "Notes" holds every note ${states} empty "None" }
+  page for a note { title text } #> needs-loading(note) needs-failed(note) needs-gone(note)
+`, app);
 });
 
-test('an action says what to tell people when it fails, and asks before it destroys', () => {
+test('what deletes asks first or says that it does not, and says when it fails', () => {
   check(`
-  screen Home "Home" icon home { button "Clear" sends clear show notes }
-  command clear destroys { } #> needs-failed(clear) needs-confirm(clear)
-  thing Note named .text {
-    text: Text "Text"
-    row { button "Pin" sends pin button "Delete" sends remove }
-    list notes "Notes" { ${states} }
-    action pin { } #> needs-failed(pin)
-    action remove destroys { failed: "Not deleted" } #> needs-confirm(remove)
+  screen Home { icon home show notes
+    button "Clear" deletes every done note { } #> needs-confirm(deletes every done note { }) needs-failed(deletes every done note { })
   }
-`, base);
+  thing note { text is text done is yes or no { starts with no } }
+  each note { title text
+    button "Delete" deletes this note { confirm "Delete it?" failed "Not deleted" }
+    button "Both" deletes this note { confirm "Delete it?" without asking failed "Not deleted" } #> needs-confirm(confirm "Delete it?")
+    switch done #> needs-failed(done)
+  }
+  list notes { title "Notes" holds every note ${states} empty "None" }
+`, app);
 });
 
-test('everything has a label', () => {
+test('a form asks for everything a new thing needs, and says when saving fails', () => {
   check(`
-  screen Home "Home" icon home {
-    primary icon add opens write #> needs-label(primary icon add opens write)
-    show notes
+  screen Home { icon home button "New" adds a note button "Other" adds an extra }
+  thing note { text is text size is a number when is a date, optional done is yes or no { starts with no } }
+  form for a note { #> must-ask
+    title "New note"
+    ask text
+    ask text #> duplicate(text)
+    ask colour #> unresolved(colour)
+    save "Save"
+    failed "Not saved"
   }
-  thing Note named .text {
-    text: Text #> needs-label(text)
-    row { }
-    list notes "Notes" { loading: "Loading" failed: "Failed" empty: "None" button opens write } #> needs-label(button opens write)
-    form write "Write" { submit "Save" sends save }
-    action save { failed: "Not saved" }
-  }
-`, base);
+  thing extra { text is text }
+  form for an extra { ask text } #> needs-title(extra) needs-save(extra) needs-failed(extra)
+`, app);
 });
 
 test('names that are not declared, or are something else', () => {
   check(`
-  screen Home "Home" icon home {
-    show note #> wrong-kind(note)
+  screen Home { icon home
     show nothing #> unresolved(nothing)
     show notes
+    button "Go" opens Nowhere #> unresolved(Nowhere)
     button "Read" opens note #> wrong-kind(note)
-    button "Go" opens nowhere #> unresolved(nowhere)
-    button "Save" sends save #> unresolved(save)
+    button "Add" adds a note #> wrong-kind(note)
   }
-  thing Note named .title { #> unresolved(title)
-    text: Text "Text"
-    kind: Kind "Kind" #> unresolved(Kind)
-    about: Note "About" #> wrong-kind(Note)
-    parent: one of thoughts "Parent" #> unresolved(thoughts)
-    row { detail: .tex, opens: note } #> unresolved(tex)
-    list notes "Notes" { loading: "Loading" failed: "Failed" empty: "None" button "Read" opens note } #> wrong-kind(note)
-    page note {
-      facts: .text .size #> unresolved(size)
-      loading: "Loading" failed: "Failed" gone: "Gone"
-      button "Write" opens write
-    }
-    form write "Write" { submit "Save" sends clear } #> wrong-kind(clear)
-    action save { failed: "Not saved" } #> never-used(save)
+  thing note { text is text from is picked from thoughts } #> unresolved(thoughts)
+  each note { title txt detail "{text} {size}" opens the note } #> unresolved(txt) unresolved(size)
+  page for a note { facts text, size ${states} gone "Gone" } #> unresolved(size)
+  list notes { title "Notes" holds every note where day is today group by aisle ${states} empty "None" } #> unresolved(day) unresolved(aisle)
+  list others { title "Others" holds every other ${states} empty "None" } #> unresolved(other) never-used(others)
+`, app);
+});
+
+test('only a row and a page have a thing of their own', () => {
+  check(`
+  screen Home { icon home show notes
+    button "Edit" edits this note #> no-this(edits this note)
+    button "Copy" adds a note { with this note } #> no-this(note) field-type(note)
+    button "Delete" deletes this note { without asking failed "Not deleted" } #> no-this(note)
   }
-  thing Other named .text { text: Text "Text" row { button "Save" sends save } } #> unresolved(save)
-  command clear { failed: "Not cleared" } #> never-used(clear)
-`, base);
+  thing note { note is text }
+  each note { title note }
+  list notes { title "Notes" holds every note ${states} empty "None" }
+  form for a note { title "New" ask note save "Save" failed "Not saved" }
+`, app);
 });
 
 test('names declared twice', () => {
   check(`
-  screen Home "Home" icon home { show notes }
-  screen Home "Again" icon home { show notes } #> duplicate(Home)
-  choice Kind { a "A", a "B" } #> duplicate(a)
-  thing Kind named .text { text: Text "Text" } #> duplicate(Kind)
-  thing Note named .text {
-    text: Text "Text"
-    text: Text "Text" #> duplicate(text)
-    row { opens: notes } #> wrong-kind(notes)
-    row { } #> duplicate(row { })
-    list notes "Notes" { ${states} loading: "Again" } #> duplicate-key(loading: "Again")
-    page notes { loading: "L" failed: "F" gone: "G" } #> duplicate(notes) never-used(notes)
-  }
-`, base);
+  screen Home { icon home show notes icon star } #> duplicate(star)
+  screen Home { icon home } #> duplicate(Home) never-used(Home)
+  thing note { text is text text is a date } #> duplicate(text)
+  thing note { } #> duplicate(note)
+  each note { title text title text } #> duplicate(text)
+  each note { title text } #> duplicate(note)
+  list notes { title "Notes" holds every note ${states} empty "None" }
+  list notes { title "Notes" holds every note ${states} empty "None" } #> duplicate(notes) never-used(notes)
+  thing kind { of is one of { a a } } #> duplicate(a)
+`, app);
 });
 
 test('a field used for what its type cannot do', () => {
   check(`
-  choice Kind { a "A" }
-  screen Home "Home" icon home { show notes }
-  thing Note named .text {
-    text: Text "Text"
-    lines: [Text] "Lines"
-    kinds: [Kind] "Kinds"
-    photo: Image "Photo"
-    row {
-      picture: .text #> field-type(text)
-      toggle .text sends save #> field-type(text)
-      opens: note
-    }
-    list notes "Notes" {
-      search: .text .kinds #> field-type(kinds)
-      filter: .text #> field-type(text)
-      group: .lines #> field-type(lines)
-      unmatched: "None"
-      ${states}
-    }
-    page note {
-      picture: .lines #> field-type(lines)
-      bullets: .text #> field-type(text)
-      steps: .photo #> field-type(photo)
-      button "Write" opens write
-      loading: "Loading" failed: "Failed" gone: "Gone"
-    }
-    form write "Write" {
-      skips: .text .lines #> needs-default(text) needs-default(lines)
-      submit "Save" sends save
-    }
-    action save { failed: "Not saved" }
+  screen Home { icon home show notes }
+  thing note { text is text lines are lines kinds are any of { a } photo is a picture done is yes or no { failed "No" } }
+  each note {
+    picture text #> field-type(text)
+    title lines #> field-type(lines)
+    switch text #> field-type(text)
+    opens the note
   }
-`, base);
+  list notes { title "Notes" holds every text note #> field-type(text)
+    where text is today #> field-type(text)
+    and text is a #> field-type(text)
+    and photo is in the next 7 days #> field-type(photo)
+    search in text, kinds #> field-type(kinds)
+    filter by text #> field-type(text)
+    group by lines #> field-type(lines)
+    no match "None"
+    ${states} empty "None"
+  }
+  page for a note {
+    title photo #> field-type(photo)
+    picture lines #> field-type(lines)
+    bullets text #> field-type(text)
+    numbered photo #> field-type(photo)
+    ${states} gone "Gone"
+  }
+`, app);
 });
 
-test('ranges and defaults that do not fit the type', () => {
+test('icons, starting choices, titles and one main button', () => {
   check(`
-  choice Kind { a "A" }
-  thing Note named .text {
-    text: Text(..80) = "x" "Text"
-    size: Number(1..5) = "big" "Size" #> default("big")
-    lines: [Text](..3) = "x" "Lines" #> default("x")
-    kind: Kind = 3 "Kind" #> default(3)
-    best: Kind = a "Best"
-    done: Bool(1..2) = false "Done" #> range(Bool(1..2))
-    day: Date = 5 "Day" #> default(5)
+  screen Home { #> needs-icon(Home)
+    main button "One" adds a note { icon spaceship } #> unknown-icon(spaceship)
+    main button "Two" adds a note #> one-main(main)
   }
-`, base);
-});
-
-test('parts that must be there, and one primary button', () => {
-  check(`
-  screen Home "Home" icon house { #> unknown-icon(house)
-    primary "One" opens write
-    primary "Two" opens write #> one-primary(primary)
-    show notes
-  }
-  thing Note named .text { #> needs-row(Note)
-    text: Text "Text"
-    list notes "Notes" { ${states} }
-    form write "Write" { } #> needs-submit(write)
-  }
-`, base);
+  thing note { text is text kind is one of { a b starts with c } } #> unresolved(c)
+  each note { opens the note } #> needs-title(note)
+  page for a note { ${states} gone "Gone" }
+  form for a note { title "New" ask text save "Save" failed "Not saved" }
+`, app);
 });
 
 test('what nothing leads to', () => {
   check(`
-  thing Note named .text {
-    text: Text "Text"
-    row { }
-    list notes "Notes" { ${states} } #> never-used(notes)
-    page note { loading: "L" failed: "F" gone: "G" } #> never-used(note)
-    form write "Write" { submit "Save" sends save } #> never-used(write)
-    action save { failed: "Not saved" }
-    action drop { failed: "Not dropped" } #> never-used(drop)
-  }
-  command clear { failed: "Not cleared" } #> never-used(clear)
-`, base);
+  screen Home { icon home }
+  screen Lost { icon star } #> never-used(Lost)
+  thing note { text is text }
+  each note { title text }
+  list notes { title "Notes" holds every note ${states} empty "None" } #> never-used(notes)
+  page for a note { ${states} gone "Gone" } #> never-used(note)
+  form for a note { title "New" ask text save "Save" failed "Not saved" } #> never-used(note)
+`, app);
 });
 
-test('the theme and the layouts', () => {
-  check('', ` ${theme} #> needs-layout`);
+test('the look of the app and its layouts', () => {
+  const home = '\n  screen Home { icon home }\n';
+  check(home, ` tabs { Home } ${look} ${phone} #> needs-layout(Home)`);
+  check(home, ` tabs { Home } ${phone} ${desktop} #> needs-look(Home)`);
+  check(home, ` tabs { Home } ${look} ${phone} on a desktop { tabs at the side } #> needs-layout({ tabs at the side })`);
   check(`
-  phone { tabs: bar, pages: push } #> needs-layout(phone { tabs: bar, pages: push })
-  desktop { tabs: sidebar, pages: beside, forms: dialog, cards: grid }
-`, ` ${theme}`);
-  check(`${layouts.replace('\n', ' #> needs-theme\n')}
+  tabs { Home, } #> syntax
 `);
   check(`
-  theme {
-    accent: "red" dark "#F00" #> needs-theme colour("red") colour("#F00")
-    spacing: 4, spacing: 8 #> duplicate-key(spacing)
-  }
-${layouts}`);
+  tabs { Home Gone } ${phone} ${desktop} spacing 8 corners 12 ${colours('dark')} #> unresolved(Gone)
+  colours light { accent "red" danger "#AA0000" text "#000000" muted "#555555" } #> colour("red") needs-look(colours light { accent "red" danger "#AA0000" text "#000000" muted "#555555" })
+  screen Home { icon home }
+`);
 });
 
 test('what the language has no words for is a syntax error', () => {
   for (const wrong of [
-    'screen Home "Home" icon home { show notes width: 320 }',
-    'screen Home "Home" icon home { button "Save" colour "#FF0000" opens x }',
-    'thing T named .a { row { toggle .a sends b(not a) } }',
-    'phone { tabs: 48 }',
-    'theme { accent: "#AA0000" }',
-    'thing T named .a { list l "L" { loadng: "Loading" } }',
+    'screen Home { icon home width 320 }',
+    'screen Home { button "Save" colour "#FF0000" opens Home }',
+    'each note { title text if done }',
+    'on a phone { tabs at the top }',
+    'list notes { loadng "Loading" }',
+    'screen Home { main button adds a note }',
+    'colours light { accent red }',
   ]) {
     const { diagnostics } = compile(`use "./ui"\nui app {\n${wrong}\n}\n`, { file: `${dir}/test.delight` });
     assert.deepEqual(diagnostics.map((d) => `${d.range.start.line}:${d.code}`), ['3:syntax'], wrong);

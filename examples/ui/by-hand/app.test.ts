@@ -168,7 +168,7 @@ test('a switch flips at once, and back when its action fails', async () => {
   const ui = start();
   await ui.press('tab', 'Shopping');
   ui.outcome.fails = true;
-  const toggle = () => ui.get('toggle', 'Bought: Flour 500 g');
+  const toggle = () => ui.get('toggle', 'Bought: Flour');
   toggle().props.onPress!();
   assert.equal(toggle().props.selected, true);
   await new Promise((done) => setImmediate(done));

@@ -1,0 +1,61 @@
+use "./ui"
+
+/// A household's recipes, dinners and shopping list.
+ui supper {
+  tabs {
+    Today
+    Recipes
+    Plan
+    Shopping
+  }
+
+  screen Today {
+    icon sun
+
+    button "See the week" opens Plan {
+      icon calendar
+    }
+
+    show tonight
+    show favourites
+  }
+
+  on a phone {
+    tabs at the bottom
+    pages cover the screen
+    forms slide up
+    cards in a column
+  }
+
+  on a desktop {
+    tabs at the side
+    pages beside the screen
+    forms in a dialog
+    cards in a grid
+  }
+
+  colours light {
+    accent "#A63C12"
+    danger "#B3261E"
+    text "#231A16"
+    muted "#6B5A52"
+    surface "#FFF8F5"
+  }
+
+  colours dark {
+    accent "#FFB59A"
+    danger "#F2B8B5"
+    text "#F1DFD8"
+    muted "#BFA9A0"
+    surface "#1A110E"
+  }
+
+  spacing 8
+  corners 12
+}
+
+import "recipes.delight"
+import "recipe.delight"
+import "recipe-fields.delight"
+import "plan.delight"
+import "shopping.delight"
