@@ -293,8 +293,8 @@ function words(name: string): string {
 }
 
 function durationMs(text: string): number {
-  const m = /^(\d+)(?:(ms|s|m|h|d)|\s+(millisecond|second|minute|hour|day)s?)$/.exec(text);
+  const m = /^(\d+(?:\.\d+)?)(?:(ms|s|m|h|d)|\s+(millisecond|second|minute|hour|day)s?)$/.exec(text);
   if (!m) return Number.NaN;
   const unit = { ms: 1, s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 }[(m[2] ?? (m[3] === 'millisecond' ? 'ms' : m[3]![0])) as 'ms'];
-  return Number(m[1]) * unit;
+  return Math.round(Number(m[1]) * unit);
 }
