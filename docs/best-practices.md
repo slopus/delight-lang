@@ -25,7 +25,9 @@ library already does the hard part.
 | [App UI](../examples/ui) | 8.7x | 6.9x |
 | [AI agents](../examples/agent) | 8.4x | 2.6x |
 | [Distributed backend](../examples/backend) | 8.0x | 2.6x |
+| [Multiplayer arena](../examples/arena) | 7.8x | 1.1x |
 | [Events and reducers](../examples/events) | 7.3x | 5.4x |
+| [Durable workflows](../examples/workflow) | 7.0x | 2.8x |
 | [Deckbuilder](../examples/cards) | 5.5x | 1.5x |
 | [Actors](../examples/actors) | 4.8x | 2.0x |
 | [State machines](../examples/machine) | 3.1x | 2.5x |
@@ -58,12 +60,13 @@ Ask what people in the domain talk about.
 | what is on the screen | things, lists, pages and forms | [ui](../examples/ui) |
 | what is going on right now, and what may happen next | states | [machine](../examples/machine) |
 | what happened, what follows from it, and who can undo it | events in a journal | [events](../examples/events) |
+| a plan that takes weeks, and who does each step | steps, waiting, and how to undo them | [workflow](../examples/workflow) |
 | many things that live side by side and send messages | actors | [actors](../examples/actors) |
 | who decides, who may do what, and what it may cost | agents, tools and approvals | [agent](../examples/agent) |
 | what two sides may say to each other, and when | messages and stages | [protocol](../examples/protocol) |
 | services on many machines, and what they promise each other | promises, needs, and plans for failure | [backend](../examples/backend) |
 | devices that must agree, also after being offline | changes, and who wins | [chat](../examples/chat) |
-| content that designers keep adding | the content itself, as they would print or draw it | [cards](../examples/cards), [towers](../examples/towers) |
+| content that designers keep adding | the content itself, as they would print or draw it | [cards](../examples/cards), [towers](../examples/towers), [arena](../examples/arena) |
 
 ### Plain values, a reducer, a journal or a state machine
 
@@ -87,6 +90,19 @@ they press Save, the machine ends, and the journal gets one event: a cost was ad
 [machine](../examples/machine/README.md#flags-a-reducer-or-a-machine) show each choice in one
 app.
 
+### A workflow, a state machine, actors or an agent
+
+- There is a **plan with an end**, it takes longer than a computer stays on, and people do much of
+  the work: a workflow, such as for moving house or an insurance claim.
+- There is no plan, only **situations**: a state machine.
+- **Many things live at once**, each with its own memory, and none of them ends: actors, such as
+  for auctions or rooms.
+- **Nobody can write down the steps** beforehand, because the next one takes judgement: an agent.
+
+When most arrows of a workflow go back, it is a state machine. When a state machine is a line of
+states that each wait for one person, it is a workflow. A step of a workflow can be done by an
+agent, and an agent can start a workflow once the steps are known.
+
 ## How to make one
 
 **1. Write the program first.** Take a real case and write it in a text file, in the words
@@ -108,7 +124,7 @@ what it does and which lines they had to guess. Every example changed because of
 are useful readers here, since each new one has truly never seen the language.
 
 **3. Ask them to write.** Reading shows which words are unclear. Writing shows which words
-are missing. In the games, readers added cards, enemies and maps, and some of the lines they
+are missing. In the games, readers added cards, enemies, maps and heroes, and some of the lines they
 invented are in the language now.
 
 **4. Build it a second time from the spec alone.** Let someone who cannot see your code write
@@ -121,6 +137,10 @@ unclear, after its authors thought it was finished.
 **Name things and promises, not widgets and mechanisms.** `only the latest matters` is
 something anyone can decide. A buffer that is overwritten is one way to do it, and belongs to
 the implementor.
+
+**Ask for the wish.** In the arena game, `starts the moment you press` and `if they dodged on
+their screen, it misses` choose how the network behaves. A game designer can answer both without
+knowing any networking.
 
 **Put one idea on a line, with the most important word first.** The left edge alone should
 tell what a block covers:
@@ -138,6 +158,7 @@ empty "Nothing to buy"
 | `edit a message` | whose? | `edit their own message` |
 | `photo files for 30 days` | since when? | `pictures for 30 days after you last open them` |
 | `try again up to 3 times` | three in all, or four? | `at most 4 tries` |
+| `after 3 days`, then `after 7 days` | day 7, or day 10? | `after 3 days`, then `after 4 more days` |
 | `has 4 armour` | four what? | `armour takes 4 off each hit` |
 | `aims at the first` | the first to arrive? | `aims at whoever is closest to the goal` |
 
@@ -180,11 +201,18 @@ languages, and not a silent default.
 alone is an error. The plan for when there is no answer stands right under it, chosen from a few
 that have names: refuse, use the last answer, leave it out, keep trying.
 
+**Put the way back next to the way forward.** `to undo, release the crew` is a line of the step that
+books the crew. In a list at the end, someone would forget to add to it. Look for such pairs: start
+and stop, book and release, send and take back.
+
 **Turn facts into promises that can be compared.** `answers within 2 seconds` tells a reader
 something. It pays off again when a check holds it against the 5 seconds of what it depends on.
 
 **Let them say "on purpose".** `without asking`, `cannot fail`, `does nothing` and `stays`
 look superfluous. They tell a decision from something forgotten.
+
+**List what is allowed, not what is forbidden.** The arena game says who knows what, and
+anything not listed is told to nobody. A list of secrets would leak whatever it forgot.
 
 **Say the dangerous thing aloud.** `needs no approval unless the mode asks` is a line that
 someone will see in a review. Keep defaults for what is harmless.

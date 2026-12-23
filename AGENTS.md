@@ -15,11 +15,15 @@ Every project requirement must be documented in `INPUTS.md`.
 - `dsl/<module>/`: one definition per DSL: `<module>.ohm`, `dsl.yaml` and
   `README.md`, the module's spec.
 - `examples/`: `.delight` files, and the `.json` and `.yaml` expected for each program;
-  `examples/flags/` is a definition outside `dsl/`.
+  `examples/flags/` is a definition outside `dsl/`. The twelve best-practice examples
+  each have their definition, a `by-hand/` version in TypeScript with tests, and
+  `diagnostics.test.ts`. Their README tables come from `npm run measure`.
 - `happy/`: Happy's API (`happy/api/`) and its desktop app's state
   (`happy/desktop/`), described with the DSLs. They must compile without
   diagnostics.
-- `docs/`: the grammar decision, how to write definitions, the output format.
+- `docs/`: the grammar decision, how to write definitions, the output format, and
+  `best-practices.md`, the lessons of the examples. Its table repeats their numbers:
+  change it when they change.
 
 ## Rules
 

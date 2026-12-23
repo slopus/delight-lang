@@ -14,6 +14,7 @@
   <a href="#a-language-in-ten-lines">A language in ten lines</a> ·
   <a href="#install">Install</a> ·
   <a href="#a-first-file">A first file</a> ·
+  <a href="#examples">Examples</a> ·
   <a href="#make-your-own-dsl">Make your own</a> ·
   <a href="#documentation">Documentation</a>
 </p>
@@ -195,6 +196,48 @@ that folder ([examples/flags](examples/flags)).
 [happy/](happy/README.md) uses both DSLs at full size: every API Happy serves,
 and the state of its desktop app on top of it.
 
+## Examples
+
+A language can be made for anything people have words for. This is from a messenger:
+
+```delight
+to send a message {
+  works offline, waits up to 1 day
+  failed "Not sent"
+}
+```
+
+And this from the backend of a ticket shop:
+
+```delight
+all or nothing {
+  needs Payments to take payment
+  needs Seats to sell seats
+
+  if one fails, undo all
+  without an answer, refuse "Not sold. If you paid, you get it back."
+}
+```
+
+Each example has its own language, a program in it, and the same thing written by hand in
+TypeScript to compare it with.
+
+| | |
+|---|---|
+| [App UI](examples/ui) | an app for a household's recipes, dinners and shopping |
+| [State machines](examples/machine) | a video call, from dialling to hanging up |
+| [Events and reducers](examples/events) | the shared money of a flat, with undo and offline changes |
+| [Messenger](examples/chat) | chats that work offline and agree on every device |
+| [AI agents](examples/agent) | a team that fixes and releases a website, with approvals and budgets |
+| [Actors](examples/actors) | an online auction |
+| [Distributed backend](examples/backend) | a ticket shop on two continents, on the day a big show goes on sale |
+| [Durable workflows](examples/workflow) | moving house, from the first visit to the last bill |
+| [Network protocol](examples/protocol) | people who write one document together |
+| [Deckbuilder](examples/cards), [tower defense](examples/towers), [multiplayer arena](examples/arena) | three games, each in a language for its kind of game |
+
+[**Making a language people enjoy**](docs/best-practices.md) draws the lessons together: how much
+simpler it really is, which kind of language to choose, and when to write code instead.
+
 ## Make your own DSL
 
 A definition is a folder: `dsl.yaml` maps the parse to an AST and declares the
@@ -228,6 +271,7 @@ Start from [examples/flags](examples/flags) and
 
 ## Documentation
 
+- [Making a language people enjoy](docs/best-practices.md): best practices, from the examples
 - [Writing a definition](docs/definitions.md): grammar, mapping, checks
 - [Delight files and the output format](docs/output.md)
 - [Highlighting](docs/highlighting.md), and the generated tree-sitter grammars
@@ -246,7 +290,7 @@ happy/           Happy's API and its desktop app's state, in Delight
 generator/       tree-sitter's parser generator (Rust), built into src/generator.wasm
 scripts/         builds and tries the binary, builds generator.wasm
 tree-sitter/     generated grammars and highlight queries, for editors
-examples/        .delight files with their expected .json and .yaml
+examples/        worked examples: a language, a program, its output, and the same by hand
 test/            diagnostics, examples, happy/, the generated grammars and the binary
 ```
 
