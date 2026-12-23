@@ -1,0 +1,61 @@
+use "./arena"
+import "lanterns.delight"
+
+/// The burglar. You do not see her come. You see her leave.
+arena hush
+
+hero Hush {
+  says "You had two lanterns a moment ago."
+
+  has 200 health
+  moves 5.3 metres a second
+
+  ability Hook Knife {
+    cooldown 0.7 seconds
+
+    swing a knife 2.2 metres in front
+    every enemy hit takes 27 damage
+
+    starts the moment you press
+    if it hit on your screen, it hits
+  }
+
+  ability Into the Mist {
+    cooldown 14 seconds
+    winds up for 0.3 seconds
+
+    you are Hidden for 4 seconds
+
+    starts the moment you press
+  }
+
+  ability Smoke Pot {
+    cooldown 18 seconds
+
+    lob a pot up to 8 metres
+    it lands after 0.4 seconds
+    put smoke there for 5 seconds {
+      every 0.25 seconds {
+        you and friends within 3 metres are Hidden for 0.5 seconds
+        enemies within 3 metres are Chilled for 0.5 seconds
+      }
+    }
+
+    starts the moment you press
+    if they dodged on their screen, it misses
+  }
+
+  ability Behind You {
+    cooldown 24 seconds
+    winds up for 0.2 seconds
+
+    dash 6 metres in 0.25 seconds
+    every enemy you pass {
+      takes 40 damage
+      is Dazed for 0.6 seconds
+    }
+
+    starts the moment you press
+    if they dodged on their screen, it misses
+  }
+}

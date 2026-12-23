@@ -98,7 +98,7 @@ and get the right number of arguments, and attributes are known ones.
 | `{ $concat: [t1, t2] }` | the lists `t1` and `t2` as one list |
 | `{ $has: t }` | whether `t` is not `null`, such as whether an optional `"?"` was written |
 | `{ $words: t }` | the name `t` as people read it: `dueDate` is `Due date` |
-| `{ $duration: t }` | `t` (`30s`, or in words, such as `500 milliseconds`, `30 seconds`, `1 minute`, `2 hours`, `7 days`) in milliseconds |
+| `{ $duration: t }` | `t` (`30s`, or in words, such as `500 milliseconds`, `0.5 seconds`, `30 seconds`, `1 minute`, `2 hours`, `7 days`) in whole milliseconds |
 | `{ $object: t }` | `t`, a list of `{key, value}` objects, as one object; a repeated key is reported as `duplicate-key` |
 | `{ $get: t, field: f }` | field `f` of the object `t`, or `null` |
 | `{ $or: [t1, t2, ...] }` | the first that is not `null` |

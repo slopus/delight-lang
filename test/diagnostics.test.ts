@@ -444,7 +444,7 @@ test("names the whole block's node holds are shared too, and durations may be wo
   try {
     writeFileSync(
       join(dir, 'x.ohm'),
-      'X <: Base { X = Item* Item = Thing | Use Thing = kw<"thing"> ident Time "{" Item* "}" Use = kw<"use"> ident Time = digits unit digits (a number) = digit+ unit = letter+ }',
+      'X <: Base { X = Item* Item = Thing | Use Thing = kw<"thing"> ident Time "{" Item* "}" Use = kw<"use"> ident Time = digits unit digits (a number) = digit+ ("." digit+)? unit = letter+ }',
     );
     writeFileSync(
       join(dir, 'dsl.yaml'),
@@ -463,7 +463,7 @@ checks:
 `,
     );
     const files: Record<string, string> = {
-      'b.delight': `use "${dir}" as x\nx b { thing far 2 minutes { thing soon 5 milliseconds { } thing inner 1 day { } } thing both 1 second { } }`,
+      'b.delight': `use "${dir}" as x\nx b { thing far 2 minutes { thing soon 5 milliseconds { } thing half 0.55 seconds { } thing inner 1 day { } } thing both 1 second { } }`,
       'c.delight': `use "${dir}" as x\nx c { thing both 3 hours { } thing near 5 seconds { } }`,
     };
     const output = compile(
@@ -471,7 +471,7 @@ checks:
       { file: '/app/a.delight', read: (path) => files[path.replace('/app/', '')]! },
     );
     assert.deepEqual(output.diagnostics.map((d) => `${d.range.start.line}:${d.code}`), ['2:duplicate', '5:duplicate', '9:unresolved', '10:unresolved']);
-    assert.match(JSON.stringify(output.blocks), /"far","ms":120000.*"soon","ms":5,.*"inner","ms":86400000.*"both","ms":10800000/);
+    assert.match(JSON.stringify(output.blocks), /"far","ms":120000.*"soon","ms":5,.*"half","ms":550,.*"inner","ms":86400000.*"both","ms":10800000/);
   } finally {
     rmSync(dir, { recursive: true });
   }

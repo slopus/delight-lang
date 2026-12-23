@@ -1,0 +1,40 @@
+use "./arena"
+import "lanterns.delight"
+
+/// What each player may see and know. Nobody's computer is sent the rest.
+arena sight
+
+you see an enemy {
+  within 16 metres
+  with no wall between you
+  in mist, only within 3 metres
+}
+
+you also see every enemy your friends see
+
+everyone knows {
+  the points and the time
+  who holds what
+  who carries what
+  who plays which hero
+  who is defeated
+}
+
+enemies who see you know {
+  where you are
+  what you do
+  how much health you have
+  which effects you have
+}
+
+your team always knows {
+  where you are
+  what you do
+  how much health you have
+  which effects you have
+  when you come back
+}
+
+only you know {
+  when your abilities are ready
+}
