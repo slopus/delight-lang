@@ -1,0 +1,37 @@
+use "./actors"
+import "lots.delight"
+import "outside.delight"
+import "usual.delight"
+import "values.delight"
+
+/// One sale, with all its lots.
+actors sales
+
+one sale for each sale number
+
+remembers {
+  status for each lot, at first waiting
+  price for each lot, at first 0
+}
+
+on add lot from the staff, with lot, opening price, closing time {
+  is never lost or repeated
+
+  when status for the lot is waiting {
+    status for the lot becomes open
+    send opening to the lot
+  }
+}
+
+on result, with lot, status, price {
+  is never lost or repeated
+
+  remember status for the lot
+  remember price for the lot
+}
+
+on tally from the staff {
+  can answer totals, with lots still open, total paid
+
+  answer totals
+}

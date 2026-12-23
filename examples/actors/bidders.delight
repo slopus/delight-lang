@@ -1,0 +1,57 @@
+use "./actors"
+import "lots.delight"
+import "outside.delight"
+import "usual.delight"
+import "values.delight"
+
+/// One person who bids. Money set aside for one lot cannot be bid on another.
+actors bidders
+
+one bidder for each paddle number
+
+remembers {
+  limit, at first 0
+  pledge for each lot, at first 0
+}
+
+remembers while awake {
+  times outbid, at first 0
+  notice time
+}
+
+on register from the staff, with limit {
+  is never lost or repeated
+
+  remember limit
+}
+
+on set money aside, with lot, amount {
+  can answer set aside
+  can answer refused
+
+  when amount is above money left, answer refused
+
+  pledge for the lot becomes amount
+  answer set aside
+}
+
+on outbid, with lot {
+  is never lost or repeated
+
+  forget pledge for the lot
+  when times outbid is 0 {
+    notice time becomes 10 seconds from now
+  }
+  times outbid goes up by 1
+}
+
+on release, with lot {
+  is never lost or repeated
+
+  forget pledge for the lot
+}
+
+at notice time {
+  send outbid notice to the phone
+  times outbid becomes 0
+}

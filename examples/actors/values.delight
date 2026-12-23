@@ -1,0 +1,53 @@
+use "./actors"
+import "bidders.delight"
+import "lots.delight"
+
+/// What the values are, and which ones are worked out by a rule.
+actors values
+
+/// Never used again, in this sale or another.
+lot number is text
+
+paddle number is text
+sale number is text
+visit is text
+
+opening price is money
+price is money
+amount is money
+limit is money
+pledge is money
+
+closing time is a time
+notice time is a time
+next try is a time
+
+times outbid is a number
+times declined is a number
+
+leading bidder is a bidder
+
+status is one of {
+  waiting
+  open
+  passed
+  sold
+  paid
+  unpaid
+}
+
+/// The opening price, and after the first bid one step above the price. The
+/// house has a table of steps.
+lowest bid is money, worked out from opening price, price
+
+/// The limit, less the pledges for all other lots. The premium does not count.
+money left is money, worked out from limit, pledge, lot
+
+/// The price and the buyer's premium.
+total due is money, worked out from price
+
+/// How many lots have the status open.
+lots still open is a number, worked out from status
+
+/// The prices of the lots that are paid, added up.
+total paid is money, worked out from status, price
