@@ -1,8 +1,8 @@
 # `machine`: statecharts
 
 The states something can be in, and what moves it from one to another. A
-program names the effects, activities and tasks it needs. What they do is up to
-whoever implements it from the AST.
+program names the work it needs, such as playing a tone. How that is done is up
+to whoever implements it from the AST.
 
 Definition: [dsl.yaml](dsl.yaml), grammar: [machine.ohm](machine.ohm). A
 complete program: [call.delight](../call.delight).
@@ -11,187 +11,244 @@ complete program: [call.delight](../call.delight).
 use "./machine"
 
 machine door {
-  event push, lock(code: String), unlock(code: String)
-  effect beep
-  activity light
-
   state closed {
     on push -> open
-    on lock(code) -> locked(code)
+    on lock -> locked
   }
+
   state open {
-    while light
-    after 10s do beep -> closed
+    meanwhile, shine the light
+    after 10 seconds -> closed
   }
-  state locked(code: String) {
-    on push do beep
+
+  state locked {
+    knows code
+
+    on push, beep
     on unlock -> closed
   }
+
+  hears from the visitor {
+    push
+    lock, with code
+    unlock
+  }
+
+  can do {
+    beep
+  }
+
+  can do meanwhile {
+    shine the light
+  }
+
+  a code is text
 }
 ```
 
-## Declarations
+## Names
 
-They come in this order: declarations, the machine's own `on` lines, states.
+A name is one or more words with one space between them, on one line: `hang up`,
+`in call`. A name after `->`, `when`, `unless`, `a` or `an`, or of a detail, ends before
+the words `as`, `is`, `or` and `has`, so those names cannot contain them.
+
+A program may be split over files that `import` each other. A name then means
+what this file declares, or else what an imported file declares at its top.
+
+## The shape
+
+In this order, each of them optional:
 
 | Declaration | Meaning |
 |---|---|
-| `type`, `enum` | Types for what states and events hold. A case is written `.lost`, without its enum, so its name is unique in the machine. |
-| `event name(params), ...` | What the machine can be told. |
-| `effect name(params), ...` | Something done at one moment, without an answer. |
-| `activity name(params), ...` | Something that goes on until it is stopped, such as a sound. |
-| `task name(params): Type, ...` | Something that takes time and ends as `ok`, with a result if it has a type, or `failed`. |
-| `state name(params) { ... }` | A state and its context: the values it holds while it is active. |
-| `final name(params) { enter ... }` | A state that ends what holds it. It has no way out. |
-| `region name { ... }` | One of several parts of a state that are active together, each in one of its own states. |
-
-A state holds nothing more, or states, or regions. Of several states exactly
-one is active, and the first one written is where it starts.
+| `state name { ... }` | A state. Exactly one of the states of a machine is active, and the first one written is where it starts. One file of a program has them. |
+| `in any other state { ... }` | `on` and `when` lines for every state that does not handle the event itself. |
+| `part name { ... }` | States that are active together with those of other parts. A state uses it by its name. |
+| the words | What the machine hears, can do and knows. See [below](#the-words). |
 
 ## Inside a state
 
 | Line | Meaning |
 |---|---|
-| `enter effect, ...` | Done when the state is entered. |
-| `exit effect, ...` | Done when the state is left, whichever way. |
-| `while activity` | Started on entry, stopped on leaving. |
-| `run task { ok(result) ... failed ... }` | Started on entry, and cancelled on leaving. A result that comes later is ignored. |
-| `run task retry 5 every 1s up to 8s { ... }` | After a failure, tried up to 5 more times. The wait starts at 1s and doubles, up to 8s. Without `up to` it stays the same. |
-| `on event(names) ...` | When this event arrives. It names the parameters it uses, and may leave out the others. |
-| `after 45s ...` | When the state has been active this long without being left. |
-| `done ...` | When the inner state is `final`, or the state of every region is. |
-| `stays` | Nothing in this state leads out of it, on purpose: an outer state does, or nothing ever does. |
+| `knows person, call id` | The values it holds. They are filled in by name, see [Values](#values). |
+| `knows reason, one of { ... }` | A value that each `->` to this state gives with `as`. |
+| `at the start, <work>` | Done when the state is entered. |
+| `meanwhile, <work>` | Started on entry, and stopped on leaving. |
+| `at the end, <work>` | Done when the state is left, whichever way. |
+| `at the end unless answered or declined, <work>` | The same, but not when one of these events is why. |
+| `try to <work>` | Started on entry, and given up on leaving. `on success` and `on failure` follow it, in that order. |
+| `at the same time, try to { ... }` | Several at once. `on success` is when all have succeeded, `on failure` when the first one fails for good. |
+| `at the same time { ... }` | The parts that are active while this state is. |
+| `on <event>` | When this event arrives. |
+| `when speed is below 150 <unit>` | When a new measurement arrives and this holds. Also `above`, `at least` and `at most`. |
+| `after 45 seconds` | When the state has been active this long. |
+| `stays` | Nothing in this state leads out of it, on purpose. |
+| `state name { ... }` | A state inside this one. One of them is active while this one is, at first the first. |
 
-What follows is `do effect, ...`, `-> state`, or both. `if` before it makes it
-conditional: `if kbps < 150`, `if peer.muted`, `if not peer.muted`. The
-comparisons are `=`, `!=`, `<`, `<=`, `>` and `>=`.
+A state has inner states or parts, not both.
 
-`-> state(args)` enters a state afresh. `-> back to state` enters it as it was
-when last left, with everything inside it, or afresh the first time. What is
-remembered is forgotten when the state around it is entered afresh.
+A try can be repeated. `at most 4 tries` counts the first one. The time is what
+passes between a failure and the next try, and `doubling up to` makes it twice as
+long after each:
 
-An argument is `name: value`, or just `name` for `name: name`. A value is a
-literal, a `.case`, or a name in scope with an optional path: `peer.name`. In
-scope are the parameters of the state and of every state around it, and the
-names bound by `on` or `ok`.
+```delight
+try to enter the room {
+  at most 6 tries
+  1 second apart, doubling up to 8 seconds
+}
+```
 
-A target is a state inside this one, next to it, or next to a state around it.
-A transition cannot name a state inside some other state.
+After `on`, `when` and `after` comes one of these:
+
+| Form | Meaning |
+|---|---|
+| `on dial -> inviting` | Goes to a state, afresh. |
+| `on phone call ends -> back to sending` | Goes to it as it was when last left, with everything inside it. The first time, afresh. |
+| `on hang up -> ended as hung up` | Goes to it, and gives the value it is `one of`. |
+| `on invited, turn the new call down` | Does some work and stays. |
+| `on decline { ... }` | Work, one per line, and then perhaps a `->`. |
+
+A target is a state inside this one, next to it, or next to something around it.
+A state inside some other state cannot be named.
+
+## The words
+
+| Declaration | Meaning |
+|---|---|
+| `hears from <whom> { ... }` | Events. `with` lists the values one brings. |
+| `measures { speed, in <unit> }` | A number that is reported again and again. |
+| `can do { ... }` | Work done at one moment, without an answer: `at the start`, `at the end`, and after `on`, `when` and `after`. |
+| `can do meanwhile { ... }` | Work that goes on until it is stopped. |
+| `can try to { ... }` | Work that takes time and ends well or badly. `giving` names the value a success brings. |
+| `a person has { ... }` | A value with parts, each `text` or `number`. |
+| `a call id is text` | A value. |
+
+`with` after work lists the values it needs.
+
+## Values
+
+Nobody passes values along. They are found by name:
+
+- **When something happens**, the values at hand are those of the event or the
+  success, and then those known by the state it happens in and by every state
+  around it. What the event brings goes first, so in a call, `turn the other
+  caller away` gets the ID of the call that just came in.
+- **Work** gets the values it is declared `with`, from those at hand.
+- **A state that is entered** gets the values it `knows`, from those at hand, and
+  sees those of the states around it. `-> back to` keeps the values it had.
+- `at the start`, `meanwhile`, `at the end` and `try to` have what the
+  state knows and what the states around it know.
 
 ## What happens, in order
 
-1. An event goes to the innermost active states first, region by region in the
-   order written. When one of them handles it, the states around them do not
-   see it. The machine's own `on` lines come last. An event nobody handles is
-   dropped.
-2. In a state, the first `on` for the event whose `if` holds is taken. The same
-   goes for `after`, `done`, `ok` and `failed`.
-3. Its `do` effects happen. With a target, states are left up to the level where
-   the target is, and the target is entered. This applies to a state that leads
-   to itself, too.
-4. States are left from the inside out, the last region first: tasks and timers
-   are cancelled, activities stop in reverse order, then `exit` happens.
-5. States are entered from the outside in, the first region first: `enter`,
-   `while`, `after`, `run`, then what is inside.
+1. An event goes to the innermost active states first, part by part in the order
+   listed. When one of them handles it, the states around them do not see it. `in
+   any other state` comes last. An event nobody handles is dropped. So is a
+   measurement that fits no `when`.
+2. In a state, the first `on` or `when` that fits is taken.
+3. Its work is done. With a `->`, states are left up to the level where the target
+   is, and the target is entered. This applies to a state that leads to itself,
+   too.
+4. States are left from the inside out, the last part first. Tries and times are
+   given up, `meanwhile` work stops in reverse order, then `at the end` work
+   is done.
+5. States are entered from the outside in, the first part first: `at the start`,
+   `meanwhile`, `after`, `try to`, then what is inside.
 
 ## AST
 
-Every key is always present. Durations are milliseconds.
+Every key is always present. Times are milliseconds. A program over several
+files has one block for each, and names in one may be declared in another.
 
 ```ts
 type Machine = {
   kind: "machine";
-  types: TypeDecl[]; enums: Enum[];
-  events: Signature<"event">[]; effects: Signature<"effect">[];
-  activities: Signature<"activity">[];
-  tasks: (Signature<"task"> & { returns: Type | null })[];
-  on: On[];
-  initial: Initial; states: (State | Final)[];
+  initial: Initial | null; states: State[];        // null and [] in a file without states
+  otherwise: (On | When)[];                        // `in any other state`
+  parts: Part[];
+  events: Word<"event">[]; effects: Word<"effect">[]; activities: Word<"activity">[];
+  tasks: (Word<"task"> & { giving: ValueUse | null })[];
+  measures: { kind: "measure"; name: string; unit: string }[];
+  values: Value[];
 }
-
-type Signature<K> = { kind: K; name: string; doc: string | null; params: Param[] }
-type Param = { kind: "param"; name: string; type: Type }
 type Initial = { kind: "initial"; state: string }
+type Part = { kind: "part"; name: string; doc: string | null; initial: Initial; states: State[] }
 
 type State = {
-  kind: "state"; name: string; doc: string | null; params: Param[];
+  kind: "state"; name: string; doc: string | null;
+  knows: ValueUse[];
+  reason: { kind: "reason"; name: string; cases: { kind: "case"; name: string }[] } | null;
   stays: boolean;
-  enter: Do[]; exit: Do[];
-  while: { kind: "while"; activity: string; args: Args }[];
-  run: Run[]; on: On[]; after: After[]; done: Done[];
-  initial: Initial | null; states: (State | Final)[];   // null and [] without inner states
-  regions: Region[];
-}
-type Final = { kind: "final"; name: string; doc: string | null; params: Param[]; enter: Do[] }
-type Region = {
-  kind: "region"; name: string; doc: string | null;
-  initial: Initial; states: (State | Final)[];
+  start: { kind: "start"; do: Do }[];
+  end: { kind: "end"; unless: { kind: "eventUse"; name: string }[]; do: Do }[];
+  meanwhile: { kind: "meanwhile"; activity: string }[];
+  attempt: Attempt | null;
+  on: On[]; when: When[]; after: (Then & { kind: "after"; ms: number })[];
+  parts: { kind: "partUse"; name: string }[];
+  initial: Initial | null; states: State[];        // null and [] without inner states
 }
 
-type Run = {
-  kind: "run"; task: string; args: Args;
-  retry: { times: number; waitMs: number; maxWaitMs: number };   // times: 0 without `retry`
-  ok: (Then & { kind: "ok"; result: Bind | null })[];
-  failed: (Then & { kind: "failed" })[];
+type Attempt = { kind: "attempt"; try: Try[]; success: Then; failure: Then }
+type Try = {
+  kind: "try"; task: string;
+  times: number;                                   // the first one included; 1 without `at most`
+  waitMs: number; maxWaitMs: number;               // equal unless `doubling`
 }
-type On = Then & { kind: "on"; event: string; binds: Bind[] }
-type After = Then & { kind: "after"; ms: number }
-type Done = Then & { kind: "done" }
-type Bind = { kind: "bind"; name: string }
+type On = Then & { kind: "on"; event: string }
+type When = Then & {
+  kind: "when"; measure: string;
+  is: "below" | "above" | "at least" | "at most"; value: number; unit: string;
+}
 
-type Then = { if: Condition | null; do: Do[]; to: Goto | null }   // to: null stays here
-type Do = { kind: "do"; effect: string; args: Args }
-type Goto = { kind: "goto"; state: string; args: Args; back: boolean }
+type Then = { do: Do[]; to: Goto | null }          // to: null stays here
+type Do = { kind: "do"; effect: string }
+type Goto = {
+  kind: "goto"; state: string; back: boolean;
+  as: { kind: "as"; case: string } | null;
+}
 
-type Condition =
-  | Ref
-  | { kind: "not"; of: Ref }
-  | { kind: "compare"; left: Expr; op: "=" | "!=" | "<" | "<=" | ">" | ">="; right: Expr }
-
-type Args = Record<string, Expr>
-type Expr = string | number | boolean | null | Ref | { kind: "caseRef"; name: string }
-type Ref = { kind: "ref"; name: string; path: string[] }   // `peer.name`: "peer", ["name"]
+type Word<K> = { kind: K; name: string; with: ValueUse[] }
+type ValueUse = { kind: "valueUse"; name: string }
+type Value = {
+  kind: "value"; name: string; type: "thing" | "text" | "number";
+  details: { kind: "detail"; name: string; type: "text" | "number" }[];   // of a thing
+}
 ```
-
-`Type` and `TypeDecl` are those of
-[`delight/api`](../../../dsl/api/README.md#ast). `Enum` is too, except that its
-members have the kind `case`.
 
 ## Diagnostics
 
 | Code | Severity | When |
 |---|---|---|
-| `syntax` | error | The text does not match the grammar. This includes a machine that starts in a `final` state, and a way out of a `final` state. |
-| `unreachable` | error | No transition names a state, and it is not where its level starts. |
-| `dead-end` | error | A state without inner states has no transition, is not `final` and does not say `stays`; or a state can finish and has no `done`, `on` or `after` that leads out. |
-| `never-done` | error | A state has `done`, but no `final` state inside. |
-| `outcome` | error | A `run` does not say what follows both `ok` and `failed`. |
-| `ambiguous` | error | A state handles an event twice without an `if`, so the second is never taken. |
-| `unresolved` | error | A state, event, effect, activity, task, case, type or name is not declared, or a target is inside another state. |
-| `wrong-kind` | error | A name is something else, such as an event after `->`. |
-| `arguments` | error | An argument is missing or unknown, or `on` names a parameter the event does not have. |
-| `duplicate` | error | A name is declared twice in one place, or `stays` is said twice. |
-| `duplicate-key` | error | An argument is given twice. |
-| `unhandled` | warning | No state handles a declared event. |
-| `unused` | warning | An effect, activity or task is declared and never used. |
+| `syntax` | error | The text does not match the grammar. |
+| `unreachable` | error | No `->` names a state and it is not where its level starts, or no state uses a part. |
+| `dead-end` | error | A state without inner states or parts has no `->` and does not say `stays`. |
+| `outcome` | error | A `try` does not say what follows both `on success` and `on failure`. |
+| `ambiguous` | error | A state handles an event twice, so the second is never taken; or several imported files declare a name. |
+| `reason` | error | A `->` gives no `as` to a state that needs one, or gives one to a state that does not. |
+| `unit` | error | A `when` uses another unit than the one measured in. |
+| `mixed` | error | A state has both inner states and parts. |
+| `unresolved` | error | A name is not declared, or a target is inside another state. |
+| `wrong-kind` | error | A name is something else, such as a value after `->`. |
+| `duplicate` | error | A name is declared twice in one place, or a line is given twice that a state can have once. |
+| `unhandled` | warning | No state handles an event, or looks at a measure. |
+| `unused` | warning | Work, a value or a reason is declared and never used. |
 
 ### What the checks cannot see
 
 The check language looks at one node, or at who refers to a name. It does not
-follow a path of transitions or compare types, so these are not reported:
+follow a path of transitions, so these are not reported:
 
-- **Islands.** Two states that lead only to each other count as reachable. So
-  does a state that leads only to itself.
-- **Loops with no way out.** A state counts as having a way out when any
-  transition leaves it, even one back to itself.
-- **A wrong `stays`.** Nothing checks that an outer state really leads out.
-- **Types.** An argument's name is checked, its type is not. The same goes for
-  `peer.nmae` and for comparing a number with text.
-- **Guards.** `if` conditions that overlap, leave a gap or can never hold; an
-  `on` with an `if` after one without; several unconditional `after`, `done`,
-  `ok` or `failed` lines in one place.
-- **Missed events.** `unhandled` means no state handles an event. That one
-  state ignores it may be right or wrong, and only a person can tell.
-
-An implementor has the whole graph and can report the first three in a few
-lines.
+- **Missing values.** A state knows a call ID, and some way in does not bring one.
+  An implementor should refuse the program: it can follow every `->` and compare
+  names.
+- **Islands.** Two states that lead only to each other count as reachable. So does
+  a state that leads only to itself.
+- **Loops with no way out.** Any `->` counts as a way out, even one back to the
+  same state.
+- **A wrong `stays`.** Nothing checks that something around it leads out.
+- **Reasons of another state.** `as` must name a declared reason, not one of the
+  state it goes to.
+- **Overlapping `when` lines**, or a gap between them. In the call the gap is on
+  purpose.
+- **Missed events.** `unhandled` means no state handles an event. That one state
+  ignores it may be right or wrong, and only a person can tell.

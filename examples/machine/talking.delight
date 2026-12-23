@@ -1,0 +1,77 @@
+use "./machine"
+
+import "call.delight"
+import "phone.delight"
+
+/// What goes on at the same time while two people talk.
+machine talking {
+  part connection {
+    state connected {
+      on connection lost -> reconnecting
+    }
+
+    state reconnecting {
+      try to get back into the room {
+        at most 6 tries
+        1 second apart, doubling up to 8 seconds
+      }
+      on success -> connected
+      on failure -> ended as lost
+      after 30 seconds -> ended as lost
+    }
+  }
+
+  part media {
+    state sending {
+      at the same time {
+        microphone
+        picture
+      }
+      on phone call starts -> on hold
+    }
+
+    state on hold {
+      meanwhile, show the hold screen
+
+      on phone call ends -> back to sending
+      after 10 minutes -> ended as lost
+    }
+  }
+
+  part microphone {
+    state open {
+      meanwhile, send sound
+      on microphone button -> muted
+    }
+
+    state muted {
+      on microphone button -> open
+    }
+  }
+
+  part picture {
+    state camera {
+      on share screen -> screen
+
+      state showing {
+        meanwhile, send the camera picture
+        on camera button -> off
+        when speed is below 150 kilobits per second -> paused
+      }
+
+      state paused {
+        on camera button -> off
+        when speed is above 400 kilobits per second -> showing
+      }
+
+      state off {
+        on camera button -> showing
+      }
+    }
+
+    state screen {
+      meanwhile, send the screen
+      on stop sharing -> back to camera
+    }
+  }
+}

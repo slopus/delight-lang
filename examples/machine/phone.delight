@@ -1,0 +1,68 @@
+use "./machine"
+
+import "call.delight"
+
+/// What a call hears from the phone, and what it can ask of it.
+machine phone {
+  hears from the person {
+    dial, with person
+    accept
+    decline
+    hang up
+    dismiss
+    microphone button
+    camera button
+    share screen
+    stop sharing
+  }
+
+  hears from the other side {
+    invited, with person, call id
+    cancelled
+    answered
+    declined
+    answered elsewhere
+    other person left
+  }
+
+  hears from the phone itself {
+    connection lost
+    phone call starts
+    phone call ends
+  }
+
+  measures {
+    speed, in kilobits per second
+  }
+
+  can do {
+    cancel the invitation, with call id
+    decline the call, with call id
+    turn the other caller away, with call id
+    leave the room, with call id
+    add the call to the history, with person, reason
+  }
+
+  can do meanwhile {
+    play the ringback tone
+    play the ringtone, with person
+    keep the screen awake
+    show the hold screen, with call id
+    send sound
+    send the camera picture
+    send the screen
+  }
+
+  can try to {
+    send the invitation, giving call id, with person
+    open the camera and microphone
+    enter the room, with call id
+    get back into the room, with call id
+  }
+
+  a person has {
+    name is text
+    id is text
+  }
+  a call id is text
+}
