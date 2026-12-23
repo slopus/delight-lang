@@ -1,0 +1,79 @@
+use "./actors"
+import "bidders.delight"
+import "invoices.delight"
+import "sales.delight"
+import "screens.delight"
+import "outside.delight"
+import "usual.delight"
+import "values.delight"
+
+/// One lot in an online auction, from opening until the hammer falls.
+actors lots
+
+one lot for each lot number
+
+other messages wait while it asks the bidder
+
+remembers {
+  sale
+  opening price
+  closing time
+  status, at first waiting
+  price, at first 0
+  leading bidder, at first nobody
+}
+
+on opening, with sale, opening price, closing time {
+  is never lost or repeated
+
+  remember sale, opening price, closing time
+  status becomes open
+  send news to every screen watching the lot
+}
+
+on bid from the website, with bidder, amount {
+  can answer leading
+  can answer already leading
+  can answer too low, with lowest bid
+  can answer over your limit
+  can answer not open
+  can answer try again
+
+  when status is not open, answer not open
+  when bidder is the leading bidder, answer already leading
+  when amount is below lowest bid, answer too low
+
+  ask the bidder to set money aside {
+    on set aside {
+      send outbid to the leading bidder
+      price becomes amount
+      leading bidder becomes bidder
+      when closing time is within 2 minutes {
+        closing time becomes 2 minutes from now
+      }
+      send news to every screen watching the lot
+      answer leading
+    }
+    on refused, answer over your limit
+    on no answer in 2 seconds {
+      send release to the bidder
+      answer try again
+    }
+  }
+}
+
+at closing time {
+  when leading bidder is nobody {
+    status becomes passed
+    send result to the sale
+  }
+  otherwise {
+    status becomes sold
+    send winning bid to the invoice
+  }
+  send news to every screen watching the lot
+}
+
+on news wanted, with screen {
+  send news to the screen
+}

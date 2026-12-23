@@ -1,0 +1,32 @@
+use "./actors"
+import "lots.delight"
+import "outside.delight"
+import "usual.delight"
+import "values.delight"
+
+/// One open page of the website, on which someone watches lots.
+actors screens
+
+one screen for each visit
+
+can be watching a lot
+
+on watch from the website, with lot {
+  start watching the lot
+  send news wanted to the lot
+}
+
+on leave from the website, with lot {
+  stop watching the lot
+}
+
+on news, with lot, status, price, closing time {
+  send show to the website
+}
+
+if it fails, give up
+
+mailbox {
+  at most 10 messages
+  when full, drop the oldest
+}
